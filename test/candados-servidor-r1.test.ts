@@ -276,10 +276,11 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
     process.env.FR8BID_ESCRITURAS_REALES = "si";
     const enviados: any[] = [];
+    let estado = "open";
     vi.stubGlobal("fetch", async (_u: string, init: any) => {
       const b = JSON.parse(init.body);
       enviados.push(b);
-      if (b.action === "list_rfx_detail") return new Response(JSON.stringify(evento("open", [lv()], "2099-01-01")), { status: 200 });
+      if (b.action === "list_rfx_detail") return new Response(JSON.stringify(evento(estado, [lv()], "2099-01-01")), { status: 200 });
       if (b.action === "list_outreach_campaigns") {
         const rows = Array.from({ length: 150 }, (_, i) => ({ id: `c${i}`, rfx_event_id: EV }));
         return new Response(JSON.stringify({ rows, total: 150, complete: true, has_more: false, campaign_read_version: 1, rfx_event_id: EV, organization_id: "org" }), { status: 200 });
@@ -291,6 +292,11 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     const generar = enviados.find((b) => b.action === "generate_outreach_drafts");
     expect(generar).toMatchObject({ campaign_id: "c120", channel: "email" });
     expect(generar).not.toHaveProperty("rfx_event_id");
+    // Tercera ronda de Codex: el lanzamiento prepara en borrador, antes de publicar.
+    estado = "draft";
+    expect((await llamar({ action: "generate_outreach_drafts", campaign_id: "c3", rfx_event_id: EV, channel: "email", operation_id: OP })).code).toBe(200);
+    estado = "archived";
+    expect((await llamar({ action: "generate_outreach_drafts", campaign_id: "c3", rfx_event_id: EV, channel: "email", operation_id: OP })).body.code).toBe("EVENTO_CERRADO");
   });
 
   it("el WhatsApp de la Cola pasa por los candados: evento, canal, versión y evento abierto", async () => {
@@ -298,19 +304,22 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
     process.env.FR8BID_ESCRITURAS_REALES = "si";
     let due = "2099-01-01";
+    let revisado = true;
     const llamadas: string[] = [];
     vi.stubGlobal("fetch", async (_u: string, init: any) => {
       const b = JSON.parse(init.body);
       llamadas.push(b.action);
       if (b.action === "list_rfx_detail") return new Response(JSON.stringify(evento("open", [lv()], due)), { status: 200 });
       if (b.action === "list_outreach_messages") return new Response(JSON.stringify({ rows: [
-        { id: "w1", channel: "whatsapp", rfx_event_id: EV, updated_at: "v1" },
-        { id: "e1", channel: "email", rfx_event_id: EV, updated_at: "v1" }
+        { id: "w1", channel: "whatsapp", rfx_event_id: EV, updated_at: "v1", vendor_id: "v1" },
+        { id: "e1", channel: "email", rfx_event_id: EV, updated_at: "v1", vendor_id: "v1" }
       ] }), { status: 200 });
+      if (b.action === "list_rfx_invitation_wave_reviews") return new Response(JSON.stringify({ rows: revisado ? [revision("v1", true)] : [revision("v1", true), revision("v1", false, "2026-11-28T12:00:00Z")] }), { status: 200 });
       return new Response(JSON.stringify({ sent: 1 }), { status: 200 });
     });
     const enviar = (ids: string[], versiones: any[], extra: Record<string, unknown> = {}) =>
       llamar({ action: "send_whatsapp_outreach_messages", rfx_event_id: EV, ids, expected_versions: versiones, confirmed: true, confirmation_action: "send_whatsapp_outreach_messages", operation_id: OP, ...extra });
+    const revision = (vendor_id: string, reviewed: boolean, reviewed_at = "2026-11-27T12:00:00Z") => ({ vendor_id, reviewed, reviewed_at });
     const aprobada = (id: string, updated_at = "v1") => ({ id, updated_at, whatsapp_approval: { fingerprint: "f", signature: "s" } });
     expect((await enviar(["w1"], [aprobada("w1")], { rfx_event_id: null })).body.code).toBe("FALTA_EVENTO");
     expect((await enviar(["w1"], [{ id: "w1", updated_at: "v1" }])).body.code).toBe("SIN_VERSION");
@@ -319,8 +328,12 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     expect((await enviar(["w1"], [aprobada("w1", "v0")])).body.code).toBe("VERSION_CAMBIO");
     due = "2020-01-01";
     expect((await enviar(["w1"], [aprobada("w1")])).body.code).toBe("EVENTO_CERRADO");
-    expect(llamadas.filter((a) => !a.startsWith("list_"))).toEqual([]);
     due = "2099-01-01";
+    // Tercera ronda de Codex: si quitaron «Revisado» después de aprobar el mensaje, no sale.
+    revisado = false;
+    expect((await enviar(["w1"], [aprobada("w1")])).body.code).toBe("CARRIER_SIN_REVISION");
+    revisado = true;
+    expect(llamadas.filter((a) => !a.startsWith("list_"))).toEqual([]);
     expect((await enviar(["w1"], [aprobada("w1")])).code).toBe(200);
     expect(llamadas).toContain("send_whatsapp_outreach_messages");
   });

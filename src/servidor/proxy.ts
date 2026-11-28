@@ -266,7 +266,9 @@ export async function candadosDeFuncion(body: Record<string, unknown>, autorizac
     // La Cola de Bidware prepara por campaña: el evento se toma de la campaña, nunca del cliente.
     const evento = await eventoDeLaCampana(body, autorizacion, op);
     if ("status" in evento) return evento;
-    return guardaEventoAbierto({ ...body, event_id: evento.id }, autorizacion, op);
+    // El lanzamiento prepara los borradores antes de publicar: en borrador también se vale
+    // (preparar no envía; enviar exige el evento abierto).
+    return guardaEventoAbierto({ ...body, event_id: evento.id }, autorizacion, op, { tambienBorrador: true });
   }
   if (action === "send_whatsapp_outreach_messages") return guardaWhatsappDeLaCola(body, autorizacion, op);
   if (action !== "update_rfx_event") return null;
@@ -332,7 +334,10 @@ async function guardaWhatsappDeLaCola(body: Record<string, unknown>, autorizacio
     if (m.updated_at !== versiones.get(id).updated_at)
       return error(409, "VERSION_CAMBIO", "Un mensaje cambió desde que lo revisaste. Revísalo otra vez; no se envió nada.");
   }
-  return guardaEventoAbierto({ event_id: eventId }, autorizacion, op);
+  const abierto = await guardaEventoAbierto({ event_id: eventId }, autorizacion, op);
+  if (abierto) return abierto;
+  // La marca «Revisado» pudo quitarse después de aprobar el mensaje.
+  return comprobarRevisados(eventId, ids.map((id) => String(porId.get(id)?.vendor_id || "")), autorizacion, op, "No se envió nada.");
 }
 
 export async function manejar(
@@ -973,14 +978,14 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
   return comprobarRevisados(eventId, vendorIds, autorizacion, op, "No se envió nada.");
 }
 
-export async function guardaEventoAbierto(body: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy): Promise<Respuesta | null> {
+export async function guardaEventoAbierto(body: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy, { tambienBorrador = false } = {}): Promise<Respuesta | null> {
   const eventId = body.event_id ?? body.rfx_event_id;
   if (!eventId) return error(400, "FALTA_EVENTO", "Preparar invitaciones necesita el evento.");
   const lectura = await leerDetalle(eventId, autorizacion, op);
   if (lectura === "sin_respuesta") return error(504, "SIN_RESPUESTA", "No se pudo comprobar el evento. No se preparó nada.");
   if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
   const estado = detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico() }).evento.estado;
-  if (estado !== "abierto")
+  if (estado !== "abierto" && !(tambienBorrador && estado === "borrador"))
     return error(409, "EVENTO_CERRADO", "El evento ya no recibe ofertas: no se preparan invitaciones. Reábrelo o extiende el plazo.");
   return null;
 }
