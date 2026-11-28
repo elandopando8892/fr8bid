@@ -416,9 +416,12 @@ export async function sendOutreachMessages(
   channel: "email" | "whatsapp",
   operationId: string,
   expectedVersions: ApprovedMessageVersion[] = [],
+  eventId?: string,
 ) {
   const action = channel === "email" ? "send_outreach_messages" : "send_whatsapp_outreach_messages";
   return await callRatewareApi<SendResult>(action, {
+    // Fr8Bid comprueba con el evento que cada correo sea suyo y siga abierto.
+    ...(eventId ? { rfx_event_id: eventId } : {}),
     ids,
     expected_versions: expectedVersions,
     ...(channel === "email" ? { channel: "email", provider: "gmail" } : {}),

@@ -685,8 +685,9 @@ export class MesaApi {
     return this.rw({ action: "set_rfx_lane_no_award", rfx_event_id: eventId, lane_ids: [rutaId], no_award: false, confirmed: true, confirmation_action: "set_rfx_lane_no_award" });
   }
 
-  quitarAdjudicacion(participacionId: string) {
-    return this.rw({ action: "clear_rfx_award", rfx_lane_vendor_id: participacionId });
+  // event_id: el servidor comprueba que el evento siga sin entregar.
+  quitarAdjudicacion(participacionId: string, eventId: string) {
+    return this.rw({ action: "clear_rfx_award", event_id: eventId, rfx_lane_vendor_id: participacionId });
   }
 
   // Paso 9, fase 1: cero escrituras externas. Calcula la operación y comprueba

@@ -12,7 +12,7 @@
 
 import { needOf } from "../bidware/lib/needs.js";
 import { UUID_RATEWARE } from "../dominio/operacion.js";
-import { EVENTOS_PROTEGIDOS, esProtegido } from "../dominio/protegidos.js";
+import { esProtegido, mencionaProtegido } from "../dominio/protegidos.js";
 import { SOLO_BORRADORES, type ModoEscrituras } from "./proxy.js";
 
 export type Funcion =
@@ -48,8 +48,22 @@ const LECTURAS_LIGA: Partial<Record<Funcion, Set<string>>> = {
     "customer_rfi_search_locations"
   ]),
   "carrier-profile-api": new Set(["get_profile"]),
-  "shipper-profile-api": new Set(["get_profile"])
+  "shipper-profile-api": new Set(["get_profile"]),
+  // Solo las lecturas del CRM de shippers que usan los módulos; cualquier otra
+  // acción de shipper-directory-api cuenta como escritura.
+  "shipper-directory-api": new Set([
+    "shipper_account_activity",
+    "shipper_action_queue",
+    "shipper_commercial_work",
+    "shipper_crm_summary",
+    "shipper_intelligence",
+    "shipper_relationship_pipeline"
+  ])
 };
+
+// «Buscar mis invitaciones» con send_links manda correo con las ligas: es escritura.
+const ENVIA_CORREO = (fn: Funcion, action: string, body: Record<string, unknown>) =>
+  fn === "rfx-bid-api" && action === "public_bid_room_find_invitations" && body.send_links === true;
 
 export const EN_LA_MESA = new Set([
   "award_rfx_lane_vendor",
@@ -63,7 +77,35 @@ export const EN_LA_MESA = new Set([
 // Por /api/funcion llegaría con rutas y precios del navegador.
 export const SOLO_EN_LA_PAGINA = new Set(["publish_rfx_shipper_proposal"]);
 
-const ESTADOS_DE_ENTREGA = new Set(["closed", "awarded"]);
+// Acciones con candados del servidor (proxy.ts) que ningún módulo de Bidware usa:
+// por /api/funcion se saltarían esos candados (oferta sobre una adjudicada,
+// rechazo sin motivo, archivar con adjudicación, plazo sin la versión leída…).
+// Se hacen en la página del evento o desde el MCP.
+export const CON_CANDADOS_DE_LA_PAGINA = new Set([
+  "update_rfx_bid",
+  "capture_rfx_bid_if_empty",
+  "mark_rfx_replied_if_empty",
+  "invite_rfx_lane_vendors",
+  "archive_rfx_event",
+  "delete_rfx_event",
+  "reject_rfx_bid",
+  "set_rfx_lane_no_award",
+  "set_rfx_bid_commercial_model",
+  "save_rfx_lane_conditions",
+  "draft_bid_room_carrier_message",
+  "extend_rfx_due_date_if_unchanged",
+  "reopen_rfx_event_if_unchanged",
+  "prepare_whatsapp_rfx_reminder",
+  "mark_rfx_reply_reading"
+]);
+
+// Envíos de la Cola: /api/funcion los pasa por los mismos candados del servidor
+// que la página del evento (versión exacta, «Revisado» vigente, evento abierto).
+// WhatsApp de la Cola sigue su propio paso: Rateware exige la aprobación de cada mensaje.
+export const ENVIOS_CON_CANDADOS = new Set(["send_outreach_messages"]);
+
+// «archived» y «draft» tampoco: archivar y restaurar tienen sus candados en la página.
+const ESTADOS_DE_ENTREGA = new Set(["closed", "awarded", "archived", "draft"]);
 
 export function esFuncion(fn: string): fn is Funcion {
   return Object.prototype.hasOwnProperty.call(FUNCIONES, fn);
@@ -71,7 +113,7 @@ export function esFuncion(fn: string): fn is Funcion {
 
 export function esLectura(fn: Funcion, action: string, body: Record<string, unknown>): boolean {
   if (fn === "rateware-api" || fn === "quotedesk-api") return needOf(fn, action, body) === "read";
-  if (fn === "shipper-directory-api") return true;
+  if (ENVIA_CORREO(fn, action, body)) return false;
   return LECTURAS_LIGA[fn]?.has(action) ?? false;
 }
 
@@ -92,13 +134,6 @@ const rechazo = (status: number, code: string, error: string, action?: string): 
   status,
   body: { error, code, ...(action ? { action } : {}) }
 });
-
-function mencionaProtegido(x: unknown): boolean {
-  if (typeof x === "string") return [...EVENTOS_PROTEGIDOS].some((id) => x.toLowerCase().includes(id));
-  if (Array.isArray(x)) return x.some(mencionaProtegido);
-  if (x && typeof x === "object") return Object.entries(x).some(([k, v]) => esProtegido(k) || mencionaProtegido(v));
-  return false;
-}
 
 // null = pasa. Lo demás se responde sin llamar a Rateware.
 export function revisar(l: Llamada): Rechazo | null {
@@ -137,10 +172,13 @@ export function revisar(l: Llamada): Rechazo | null {
   if (fn === "rateware-api" && SOLO_EN_LA_PAGINA.has(action))
     return rechazo(409, "EN_LA_MESA", "La propuesta al shipper se publica desde la página del evento, que calcula la tarifa de venta.", action);
 
+  if (fn === "rateware-api" && CON_CANDADOS_DE_LA_PAGINA.has(action))
+    return rechazo(409, "EN_LA_MESA", "Este paso se hace desde la página del evento, que comprueba sus candados.", action);
+
   if (fn === "rateware-api" && action === "update_rfx_event") {
     const patch = body.patch && typeof body.patch === "object" ? (body.patch as Record<string, unknown>) : {};
-    if (ESTADOS_DE_ENTREGA.has(String(patch.status ?? "").toLowerCase()))
-      return rechazo(409, "CIERRE_POR_ENTREGA", "Cerrar el evento en Rateware es la entrega: hazlo desde la página del evento, que lleva su operation_id.", action);
+    if (ESTADOS_DE_ENTREGA.has(String(patch.status ?? "").trim().toLowerCase()))
+      return rechazo(409, "CIERRE_POR_ENTREGA", "Cerrar, archivar o restaurar el evento se hace desde la página del evento, con sus candados.", action);
   }
 
   if (body.operation_id != null && !UUID_RATEWARE.test(String(body.operation_id)))
@@ -179,6 +217,12 @@ const RUTA_PUBLICA = [
   "equipment", "trailer", "config", "operation", "service", "weekly_volume", "currency", "no_award"
 ];
 
+// Lo demás de cada fila: solo lo que pinta el tablero (nada de carriers, shipper ni notas).
+const FILA_PUBLICA = [
+  "id", "event_id", "board_status", "is_bid_available", "due_state", "visibility", "fit_tags",
+  "quote_count", "best_rate", "currency", "total_weekly_capacity", "last_quote_at", "quote_visibility"
+];
+
 const pick = (o: any, claves: string[]) => Object.fromEntries(claves.filter((k) => o && k in o).map((k) => [k, o[k]]));
 const corredorPublico = (ciudad: unknown, estado: unknown, mercado: unknown) =>
   [ciudad, estado].map((x) => String(x ?? "").trim()).filter(Boolean).join(", ") || String(mercado ?? "").trim() || "—";
@@ -193,7 +237,10 @@ export function tableroPublico(datos: any): any {
       lane.destination = corredorPublico(lane.destination_city, lane.destination_state, lane.destination_market);
       const evento: any = pick(r?.event, EVENTO_PUBLICO);
       evento.name = String(evento.rfx_id || "Evento");
-      const { event: _e, lane: _l, ...resto } = r ?? {};
+      const resto: any = pick(r, FILA_PUBLICA);
+      if (resto.due_state && typeof resto.due_state === "object") resto.due_state = pick(resto.due_state, ["due_date", "days_remaining", "status"]);
+      if (resto.visibility && typeof resto.visibility === "object") resto.visibility = pick(resto.visibility, ["mode"]);
+      if (Array.isArray(resto.fit_tags)) resto.fit_tags = resto.fit_tags.filter((t: unknown) => typeof t === "string");
       return { ...resto, event: evento, lane, route_label: `${lane.origin} -> ${lane.destination}` };
     })
   };

@@ -2330,7 +2330,7 @@ function Respaldo({ d, ruta, p, ctx, accion }: { d: Detalle; ruta: Ruta; p: Part
           etiqueta="Anular respaldo"
           clase="btn-texto"
           advertencia={<>Solo antes de entregar. {ADVERTENCIA_REAL(s, d)}</>}
-          onConfirmar={() => accion(() => s.api.quitarAdjudicacion(p.id), "Respaldo anulado.")}
+          onConfirmar={() => accion(() => s.api.quitarAdjudicacion(p.id, d.evento.id), "Respaldo anulado.")}
         />
       )}
     </div>
@@ -2361,7 +2361,7 @@ function PrimarioActual({ d, ruta, p, ctx, accion }: { d: Detalle; ruta: Ruta; p
           etiqueta="Anular adjudicación"
           clase="btn-texto"
           advertencia={<>Solo antes de entregar. En Rateware esta acción no es transaccional (C3). {ADVERTENCIA_REAL(s, d)}</>}
-          onConfirmar={() => accion(() => s.api.quitarAdjudicacion(p.id), "Adjudicación anulada.")}
+          onConfirmar={() => accion(() => s.api.quitarAdjudicacion(p.id, d.evento.id), "Adjudicación anulada.")}
         />
       )}
     </>

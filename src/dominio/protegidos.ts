@@ -4,7 +4,16 @@
 export const EVENTOS_PROTEGIDOS = new Set(["5894a5f1-f523-40b1-963e-445ab780b5f9"]);
 
 export function esProtegido(id: unknown): boolean {
-  return typeof id === "string" && EVENTOS_PROTEGIDOS.has(id.toLowerCase());
+  return typeof id === "string" && EVENTOS_PROTEGIDOS.has(id.trim().toLowerCase());
+}
+
+// En cualquier lugar del cuerpo (texto, arreglo o clave), sin importar mayúsculas
+// ni espacios: un id protegido dentro de ids[], lane_ids[] o una nota tampoco pasa.
+export function mencionaProtegido(x: unknown): boolean {
+  if (typeof x === "string") return [...EVENTOS_PROTEGIDOS].some((id) => x.toLowerCase().includes(id));
+  if (Array.isArray(x)) return x.some(mencionaProtegido);
+  if (x && typeof x === "object") return Object.entries(x).some(([k, v]) => esProtegido(k) || mencionaProtegido(v));
+  return false;
 }
 
 // PRIMA (RFx-1021-PRIMAPro): nunca se cierra ni se rechaza desde el chat, y desde

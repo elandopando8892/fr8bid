@@ -1,0 +1,187 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { manejar } from "../src/servidor/proxy";
+import { CON_CANDADOS_DE_LA_PAGINA, revisar, tableroPublico } from "../src/servidor/paso";
+import handler from "../api/funcion";
+
+// Paquete R1 de la revisión del 28-nov-2026: candados del servidor que fallaban abiertos.
+const EV = "11111111-1111-4111-8111-111111111111";
+const HD = "5894a5f1-f523-40b1-963e-445ab780b5f9";
+const OP = "3f0e7a52-9c4b-4c1e-8f6a-2b7d9e1a0c55";
+const HOY = "2026-11-28";
+
+const lv = (x: Record<string, unknown> = {}) => ({ id: "lv-1", vendor_id: "v1", bid_rate: 1000, award_role: null, ...x });
+const evento = (status: string, invitations: Record<string, unknown>[], due_date = "2026-12-31") => ({
+  event: { id: EV, status, due_date },
+  lanes: [{ id: "l1", lane_number: 1, invitations }]
+});
+
+function op(det: unknown, enviados: string[] = []) {
+  return {
+    permitirEscrituras: true,
+    real: true,
+    hoy: () => HOY,
+    enviar: async (_s: string, b: Record<string, unknown>) => {
+      enviados.push(String(b.action));
+      return b.action === "list_rfx_detail" ? { status: 200, body: det, headers: {} } : { status: 200, body: { ok: true }, headers: {} };
+    }
+  } as any;
+}
+
+async function pasa(body: Record<string, unknown>, det: unknown) {
+  const env: string[] = [];
+  const r = await manejar("rateware-api", body, "Bearer x", op(det, env));
+  return { status: r.status, code: r.body?.code, escribio: env.includes(String(body.action)) };
+}
+
+describe("R1 · /api/funcion ya no salta los candados de la página del evento", () => {
+  const llamada = (fn: string, json: Record<string, unknown>, modo: "no" | "borradores" | "si" = "si") => revisar({ fn, json, autorizacion: "Bearer x", modo });
+
+  it("las acciones con candados de la página se rechazan por /api/funcion", () => {
+    for (const action of CON_CANDADOS_DE_LA_PAGINA) expect(llamada("rateware-api", { action, event_id: EV })?.body.code).toBe("EN_LA_MESA");
+    // Las que usan los módulos de Bidware siguen pasando.
+    for (const action of ["update_vendor", "list_rfx_detail", "generate_outreach_drafts", "send_whatsapp_outreach_messages"])
+      expect(llamada("rateware-api", { action, rfx_event_id: EV })).toBeNull();
+  });
+
+  it("«Buscar mis invitaciones» que manda correo es escritura; la búsqueda sola no", () => {
+    expect(llamada("rfx-bid-api", { action: "public_bid_room_find_invitations", email: "a@b.mx" }, "no")).toBeNull();
+    expect(llamada("rfx-bid-api", { action: "public_bid_room_find_invitations", email: "a@b.mx", send_links: true }, "no")?.status).toBe(423);
+    expect(llamada("rfx-bid-api", { action: "public_bid_room_find_invitations", email: "a@b.mx", send_links: true }, "si")).toBeNull();
+  });
+
+  it("el tablero público solo deja pasar lo que pinta", () => {
+    const fuera = tableroPublico({
+      rows: [{
+        id: "l1", event_id: EV, board_status: "live", is_bid_available: true, quote_count: 2, best_rate: 1500, currency: "USD",
+        total_weekly_capacity: 3, last_quote_at: null, quote_visibility: "open", fit_tags: ["dry_van", { x: 1 }],
+        due_state: { due_date: "2026-12-31", days_remaining: 3, shipper_note: "x" },
+        shipper_name: "Shipper SA", vendor_names: ["Carrier A"], notes: "interno", best_vendor_id: "v1",
+        event: { id: EV, rfx_id: "RFx-1", name: "Shipper SA 2026" }, lane: { id: "l1", origin_city: "Laredo", origin_state: "TX", origin_facility: "Bodega Norte" }
+      }]
+    });
+    const fila = fuera.rows[0];
+    expect(Object.keys(fila)).not.toEqual(expect.arrayContaining(["shipper_name"]));
+    for (const k of ["shipper_name", "vendor_names", "notes", "best_vendor_id"]) expect(fila).not.toHaveProperty(k);
+    expect(fila.due_state).toEqual({ due_date: "2026-12-31", days_remaining: 3 });
+    expect(fila.fit_tags).toEqual(["dry_van"]);
+    expect(fila.event.name).toBe("RFx-1");
+    expect(fila.lane).not.toHaveProperty("origin_facility");
+    expect(fila).toMatchObject({ best_rate: 1500, quote_count: 2, route_label: "Laredo, TX -> —" });
+  });
+});
+
+describe("R1 · candados del proxy", () => {
+  it("HDships en cualquier parte del cuerpo no llega a Rateware", async () => {
+    for (const body of [
+      { action: "invite_rfx_lane_vendors", event_id: EV, ids: [HD], confirmed: true, confirmation_action: "invite_rfx_lane_vendors" },
+      { action: "list_rfx_detail", event_id: ` ${HD.toUpperCase()} ` },
+      { action: "set_rfx_lane_no_award", rfx_event_id: EV, lane_ids: [HD] }
+    ]) {
+      const env: string[] = [];
+      const r = await manejar("rateware-api", body, "Bearer x", op(evento("open", [lv()]), env));
+      expect(r.status).toBe(404);
+      expect(env).toEqual([]);
+    }
+  });
+
+  it("update_rfx_event solo cambia estado, plazo, nota y modelos aceptados", async () => {
+    expect(await pasa({ action: "update_rfx_event", event_id: EV, patch: { shipper_id: "otro" } }, evento("open", []))).toMatchObject({ code: "CAMPOS_NO_PERMITIDOS", escribio: false });
+    expect(await pasa({ action: "update_rfx_event", event_id: EV, patch: { status: " Closed " } }, evento("open", []))).toMatchObject({ code: "CIERRE_POR_ENTREGA", escribio: false });
+    expect(await pasa({ action: "update_rfx_event", event_id: EV, patch: { status: "cancelled" } }, evento("open", []))).toMatchObject({ code: "ESTADO_INVALIDO", escribio: false });
+    expect(await pasa({ action: "update_rfx_event", event_id: EV, patch: { due_date: "2026-11-27", notes: "cierre" } }, evento("open", []))).toMatchObject({ status: 200, escribio: true });
+  });
+
+  it("una tarifa nueva no entra sobre una oferta adjudicada ni en un evento entregado", async () => {
+    const tarifa = (x: Record<string, unknown> = {}) => ({ action: "update_rfx_bid", event_id: EV, id: "lv-1", patch: { bid_rate: 900, currency: "USD" }, ...x });
+    expect(await pasa(tarifa(), evento("open", [lv({ award_role: "primary" })]))).toMatchObject({ code: "OFERTA_ADJUDICADA", escribio: false });
+    expect(await pasa(tarifa(), evento("open", [lv({ award_role: "backup" })]))).toMatchObject({ code: "OFERTA_ADJUDICADA", escribio: false });
+    expect(await pasa(tarifa(), evento("awarded", [lv()]))).toMatchObject({ code: "EVENTO_ENTREGADO", escribio: false });
+    expect(await pasa({ action: "capture_rfx_bid_if_empty", event_id: EV, id: "lv-1", patch: { bid_rate: 900 } }, evento("archived", [lv({ bid_rate: null })]))).toMatchObject({ code: "EVENTO_ENTREGADO", escribio: false });
+    expect(await pasa(tarifa(), evento("open", [lv()]))).toMatchObject({ status: 200, escribio: true });
+    // Cerrado a ofertas (plazo vencido) el equipo todavía captura lo que llegó por correo.
+    expect(await pasa(tarifa(), evento("open", [lv()], "2026-11-20"))).toMatchObject({ status: 200, escribio: true });
+  });
+
+  it("no se invita ni se insiste con el evento cerrado a ofertas", async () => {
+    const invitar = { action: "invite_rfx_lane_vendors", event_id: EV, ids: ["lv-1"], confirmed: true, confirmation_action: "invite_rfx_lane_vendors" };
+    const insistir = { action: "draft_bid_room_carrier_message", event_id: EV, rfx_event_id: EV, rfx_lane_vendor_id: "lv-1", body: "¿Nos comparte su tarifa?", idempotency_key: "fr8bid-intento-2-x", confirmed: true, confirmation_action: "draft_bid_room_carrier_message" };
+    for (const b of [invitar, insistir]) {
+      expect(await pasa(b, evento("open", [lv()], "2026-11-20"))).toMatchObject({ code: "EVENTO_CERRADO", escribio: false });
+      expect(await pasa(b, evento("archived", [lv()])))
+        .toMatchObject({ code: "EVENTO_CERRADO", escribio: false });
+      expect(await pasa(b, evento("open", [lv()]))).toMatchObject({ status: 200, escribio: true });
+    }
+    const preparar = { action: "generate_outreach_drafts", event_id: EV, channel: "email", vendor_ids: ["v1"] };
+    const env: string[] = [];
+    const r = await manejar("rateware-api", preparar, "Bearer x", { ...op(evento("open", [lv()], "2026-11-20"), env), real: false });
+    expect(r.body?.code).toBe("EVENTO_CERRADO");
+    expect(env).not.toContain("generate_outreach_drafts");
+  });
+
+  it("no se archiva un evento con rutas adjudicadas aunque aún no se entregue", async () => {
+    const archivar = { action: "archive_rfx_event", id: EV, confirmed: true, confirmation_action: "archive_rfx_event" };
+    expect(await pasa(archivar, evento("open", [lv({ award_role: "primary" })]))).toMatchObject({ code: "EVENTO_CON_ADJUDICACION", escribio: false });
+    expect(await pasa(archivar, evento("open", [lv()], "2026-10-01"))).toMatchObject({ status: 200, escribio: true });
+  });
+
+  it("la entrega exige que cada oferta adjudicada siga en la versión adjudicada", async () => {
+    const entregar = { action: "closeout_awarded_rfx_to_rateware", event_id: EV, operation_id: OP };
+    const rev = (n: number, rate: number, en: string) => ({ revision: n, bid_rate: rate, all_in_rate: rate, currency: "USD", created_at: en });
+    const adjudicada = (revs: unknown[]) => lv({ bid_rate: 1700, award_role: "primary", awarded_at: "2026-11-20T10:00:00.000Z", awarded_by: "admin", bid_revisions: revs });
+    const cambio = adjudicada([rev(1, 1800, "2026-11-10T10:00:00.000Z"), rev(2, 1700, "2026-11-21T10:00:00.000Z")]);
+    expect(await pasa(entregar, evento("open", [cambio], "2026-11-20"))).toMatchObject({ code: "OFERTA_CAMBIO_TRAS_ADJUDICAR", escribio: false });
+    const igual = adjudicada([rev(1, 1800, "2026-11-10T10:00:00.000Z"), rev(2, 1700, "2026-11-15T10:00:00.000Z")]);
+    expect(await pasa(entregar, evento("open", [igual], "2026-11-20"))).toMatchObject({ status: 200, escribio: true });
+  });
+
+  it("la adjudicación no se quita después de entregar", async () => {
+    const quitar = { action: "clear_rfx_award", event_id: EV, rfx_lane_vendor_id: "lv-1" };
+    expect(await pasa(quitar, evento("awarded", [lv({ award_role: "primary" })]))).toMatchObject({ code: "EVENTO_ENTREGADO", escribio: false });
+    expect(await pasa({ action: "clear_rfx_award", rfx_lane_vendor_id: "lv-1" }, evento("open", []))).toMatchObject({ code: "FALTA_EVENTO", escribio: false });
+    expect(await pasa(quitar, evento("open", [lv({ award_role: "primary" })], "2026-11-20"))).toMatchObject({ status: 200, escribio: true });
+  });
+});
+
+describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
+  const env0 = { ...process.env };
+  afterEach(() => {
+    process.env = { ...env0 };
+    vi.unstubAllGlobals();
+  });
+
+  function llamar(body: Record<string, unknown>, fn = "rateware-api") {
+    const res: any = { code: 0, body: null as any, headers: {} as Record<string, string> };
+    res.status = (c: number) => ((res.code = c), res);
+    res.json = (b: unknown) => ((res.body = b), res);
+    res.send = (b: unknown) => ((res.body = b), res);
+    res.setHeader = (k: string, v: string) => (res.headers[k] = v);
+    const req: any = { method: "POST", query: { fn }, headers: { "content-type": "application/json", authorization: "Bearer x" }, body };
+    return handler(req, res).then(() => res);
+  }
+
+  it("devuelve las filas del equipo sin tokens de liga", async () => {
+    process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
+    process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
+    process.env.FR8BID_ESCRITURAS_REALES = "si";
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ lanes: [{ invitations: [{ id: "lv", invitation_token: "secreto", text_body: "https://x/rfx-bid.html?token=abc" }] }] }), { status: 200 }));
+    const r = await llamar({ action: "list_rfx_detail", event_id: EV });
+    expect(JSON.stringify(r.body)).not.toContain("secreto");
+    expect(JSON.stringify(r.body)).not.toContain("token=abc");
+  });
+
+  it("send_outreach_messages exige el evento y la versión exacta, como en la página", async () => {
+    process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
+    process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
+    process.env.FR8BID_ESCRITURAS_REALES = "si";
+    const llamadas: string[] = [];
+    vi.stubGlobal("fetch", async (_u: string, init: any) => {
+      llamadas.push(JSON.parse(init.body).action);
+      return new Response(JSON.stringify({ sent: 1 }), { status: 200 });
+    });
+    const sinEvento = await llamar({ action: "send_outreach_messages", ids: ["m1"], expected_versions: [{ id: "m1", updated_at: "v1" }], provider: "gmail", channel: "email", confirmed: true, confirmation_action: "send_outreach_messages", operation_id: OP });
+    expect(sinEvento.body.code).toBe("FALTA_EVENTO");
+    const sinVersion = await llamar({ action: "send_outreach_messages", rfx_event_id: EV, ids: ["m1"], provider: "gmail", channel: "email", confirmed: true, confirmation_action: "send_outreach_messages", operation_id: OP });
+    expect(sinVersion.body.code).toBe("FALTA_VERSION");
+    expect(llamadas).not.toContain("send_outreach_messages");
+  });
+});

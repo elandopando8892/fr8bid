@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { modoEscrituras } from "../src/servidor/proxy.js";
-import { esRespuestaProtegida, revisar, sinProtegidos, tableroPublico } from "../src/servidor/paso.js";
+import { enviarAEdgeFunctions, manejar, modoEscrituras, sinSecretos } from "../src/servidor/proxy.js";
+import { ENVIOS_CON_CANDADOS, FUNCIONES, esFuncion, esRespuestaProtegida, revisar, sinProtegidos, tableroPublico } from "../src/servidor/paso.js";
 
 // POST /api/funcion?fn=<función> → Edge Function de rateware-prod para los
 // módulos traídos de Bidware. Las reglas están en src/servidor/paso.ts.
@@ -17,6 +17,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const autorizacion = req.headers.authorization || null;
   const bloqueo = revisar({ fn, json, autorizacion, modo: modoEscrituras(process.env.FR8BID_ESCRITURAS_REALES) });
   if (bloqueo) return res.status(bloqueo.status).json(bloqueo.body);
+
+  // Los envíos de la Cola pasan por los candados de la página del evento (proxy.ts).
+  if (fn === "rateware-api" && json && ENVIOS_CON_CANDADOS.has(String(json.action || ""))) {
+    const modo = modoEscrituras(process.env.FR8BID_ESCRITURAS_REALES);
+    const r = await manejar("rateware-api", json, autorizacion, {
+      enviar: enviarAEdgeFunctions(base, anon),
+      permitirEscrituras: modo === "si",
+      soloBorradores: modo === "borradores",
+      real: true
+    });
+    for (const [k, v] of Object.entries(r.headers)) res.setHeader(k, v);
+    return res.status(r.status).json(r.body);
+  }
 
   const headers: Record<string, string> = { apikey: anon, "content-type": tipo || "application/json" };
   if (autorizacion) headers.authorization = autorizacion;
@@ -43,7 +56,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(r.status).send(texto);
   }
   if (esRespuestaProtegida(datos)) return res.status(404).json({ error: "No encontrado.", code: "NOT_FOUND" });
-  const salida = sinProtegidos(datos);
+  // Las funciones del equipo no devuelven tokens de liga (la liga del carrier sí
+  // necesita el suyo para cotizar).
+  const salida = esFuncion(fn) && FUNCIONES[fn] === "equipo" ? sinSecretos(sinProtegidos(datos)) : sinProtegidos(datos);
   return res.status(r.status).json(fn === "rfx-bid-api" && json?.action === "public_bid_room_board" ? tableroPublico(salida) : salida);
 }
 

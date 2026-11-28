@@ -208,7 +208,7 @@ describe("§9 recorrido de la rebanada", () => {
 
   it("modo «solo borradores»: pasa el borrador de la Cola; invitar, ofertas, adjudicar y enviar no", async () => {
     expect([modoEscrituras("si"), modoEscrituras("borradores"), modoEscrituras("no"), modoEscrituras(undefined), modoEscrituras("SI")]).toEqual(["si", "borradores", "no", "no", "no"]);
-    const op = { enviar: (sv: any, b: any, a: any) => sim.llamar(sv, b, a), permitirEscrituras: false, soloBorradores: true };
+    const op = { enviar: (sv: any, b: any, a: any) => sim.llamar(sv, b, a), permitirEscrituras: false, soloBorradores: true, hoy: () => sim.hoy() };
     const borrador = { action: "draft_bid_room_carrier_message", event_id: eventId, rfx_event_id: eventId, rfx_lane_vendor_id: ids.A, body: "¿Nos comparte su oferta?", idempotency_key: `fr8bid-intento-3-${eventId}-${ids.A}`, confirmed: true, confirmation_action: "draft_bid_room_carrier_message" };
     expect((await manejar("rateware-api", borrador, "Bearer sim:admin", op)).status).toBe(200);
     const antes = sim.llamadas.length;
@@ -325,7 +325,7 @@ describe("§9 recorrido de la rebanada", () => {
   it("7b · si las decisiones cambian entre preparar y confirmar, Fr8Bid no envía", async () => {
     const d = await cerrarYAdjudicarB();
     const prep = admin.prepararEntrega(d);
-    await admin.quitarAdjudicacion(ids.B);
+    await admin.quitarAdjudicacion(ids.B, eventId);
     const llamadas = sim.llamadas.filter((l) => l.action === "closeout_awarded_rfx_to_rateware").length;
     const r = await admin.confirmarEntrega(eventId, prep.operationId!);
     expect(r.entrega.estado).toBe("rechazada");
@@ -1162,13 +1162,14 @@ describe("proxy de /api", () => {
 
   it("contra Rateware real, el aviso sale con la versión exacta y la invitación solo a revisados", async () => {
     const enviados: Record<string, unknown>[] = [];
+    let estadoDelEvento = "awarded";
     const mensajes = [
       { id: "m-inv", rfx_event_id: "e1", rfx_lane_vendor_id: "lv1", status: "drafted", updated_at: "v1", metadata: {} },
       { id: "m-adj", rfx_event_id: "e1", rfx_lane_vendor_id: "lv1", status: "drafted", updated_at: "v2", text_body: "Bid Room: https://x/rfx-bid.html?token=abc123", metadata: { notice_type: "rfx_award_closeout", award_summary: { awarded: 1 } } }
     ];
     const enviar = async (_s: string, b: Record<string, unknown>) => {
       enviados.push(b);
-      if (b.action === "list_rfx_detail") return { status: 200, body: { event: { id: "e1", status: "awarded" }, lanes: [] }, headers: {} };
+      if (b.action === "list_rfx_detail") return { status: 200, body: { event: { id: "e1", status: estadoDelEvento, due_date: "2026-12-31" }, lanes: [] }, headers: {} };
       if (b.action === "list_outreach_messages") return { status: 200, body: { rows: mensajes }, headers: {} };
       return { status: 200, body: { sent: 1 }, headers: {} };
     };
@@ -1184,7 +1185,11 @@ describe("proxy de /api", () => {
     expect((await manejar("rateware-api", enviarAviso("m-adj", "v2", { confirmed: false }), "Bearer x", op)).body.code).toBe("SIN_CONFIRMAR");
     // Desde el 24-oct-2026 las invitaciones también salen desde la Mesa, pero
     // solo a carriers con «Revisado» vigente.
-    expect((await manejar("rateware-api", enviarAviso("m-inv", "v1"), "Bearer x", op)).body.code).toBe("CARRIER_SIN_REVISION");
+    // Con el evento ya adjudicado, una invitación no sale (la liga ya no deja cotizar).
+    expect((await manejar("rateware-api", enviarAviso("m-inv", "v1"), "Bearer x", op)).body.code).toBe("EVENTO_CERRADO");
+    estadoDelEvento = "open";
+    expect((await manejar("rateware-api", enviarAviso("m-inv", "v1"), "Bearer x", { ...op, hoy: () => "2026-11-28" })).body.code).toBe("CARRIER_SIN_REVISION");
+    estadoDelEvento = "awarded";
     expect((await manejar("rateware-api", enviarAviso("m-adj", "v1"), "Bearer x", op)).body.code).toBe("OUTREACH_VERSION_CONFLICT");
     expect(enviados.some((b) => b.action === "send_outreach_messages")).toBe(false);
     expect((await manejar("rateware-api", enviarAviso("m-adj", "v2"), "Bearer x", op)).status).toBe(200);
