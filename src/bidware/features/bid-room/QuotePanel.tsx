@@ -24,7 +24,7 @@ import {
   offerProblems,
   offerGaps,
   offerWarnings,
-  parseAmount,
+  parseRate,
   submitBid,
   withdrawBid,
   type BookLane,
@@ -342,7 +342,7 @@ export function QuotePanel({
         <button
           type="button"
           className="primary"
-          disabled={busy || (tried && problems.length > 0) || parseAmount(form.bid_rate) === null}
+          disabled={busy || (tried && problems.length > 0) || parseRate(form.bid_rate) === null}
           onClick={send}
         >
           {busy ? q("form.sending") : revision ? q("form.update") : next ? q("form.sendNext", laneLabel(next)) : q("form.send")}
@@ -531,7 +531,7 @@ export function QuotePanelEmpty() {
 
 /** The amount as it will be sent, so "17,50" is never read as 1,750 by surprise. */
 function RatePreview({ value, currency }: { value: string; currency: string }) {
-  const n = parseAmount(value);
+  const n = parseRate(value);
   if (n === null) return null;
   return (
     <small id="croom-rate-preview" className={Number.isNaN(n) ? "croom-rate-preview is-bad" : "croom-rate-preview"} aria-live="polite">

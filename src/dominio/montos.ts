@@ -9,8 +9,34 @@
  * ambiguous or malformed is NaN, never a guess. Blank is no number.
  */
 export function leerMonto(value: string): number | null {
-  let text = String(value ?? "").replace(/[\s$\u00a0]/g, "").replace(/(USD|MXN|CAD)$/i, "");
-  if (!text) return null;
+  return leerNumero(value, 2);
+}
+
+const CODIGOS = /USD|MXN|CAD/gi;
+
+/** La moneda escrita junto al monto («17500 MXN», «MXN $17,500», «17500 mxn $»), si la hay. */
+export function monedaEscrita(value: string): "USD" | "MXN" | "CAD" | null {
+  const codigos = new Set((String(value ?? "").match(CODIGOS) || []).map((c) => c.toUpperCase()));
+  return codigos.size === 1 ? ([...codigos][0] as "USD" | "MXN" | "CAD") : null;
+}
+
+/** «17500 MXN» con USD elegido: se dice antes de guardar, nunca se guarda en la moneda equivocada. */
+export function monedaDistinta(texto: string, elegida: string): string | null {
+  const escrita = monedaEscrita(texto);
+  return escrita && elegida && escrita !== elegida.toUpperCase() ? `Escribiste ${escrita} pero la moneda elegida es ${elegida}: corrige una de las dos.` : null;
+}
+
+/**
+ * Cualquier número que escribe una persona (cargas, peso, porcentaje) con las mismas
+ * reglas de separadores que leerMonto; `decimales` limita la precisión (los importes, a centavos).
+ */
+export function leerNumero(value: string, decimales = Infinity): number | null {
+  const crudo = String(value ?? "").replace(/[\s$\u00a0]/g, "");
+  const codigos = new Set((crudo.match(CODIGOS) || []).map((c) => c.toUpperCase()));
+  // Una sola moneda, al principio o al final; dos monedas distintas no son un monto.
+  if (codigos.size > 1) return NaN;
+  let text = crudo.replace(/^(USD|MXN|CAD)/i, "").replace(/(USD|MXN|CAD)$/i, "");
+  if (!text) return crudo ? NaN : null;
   const commas = (text.match(/,/g) || []).length;
   const dots = (text.match(/\./g) || []).length;
   if (commas && dots) {
@@ -32,14 +58,10 @@ export function leerMonto(value: string): number | null {
     if (/^\d{1,3}(\.\d{3})+$/.test(text)) text = text.replace(/\./g, "");
     else return NaN;
   }
-  // Hasta centavos: «1750.999» se mostraría 1,751 y se enviaría otro importe.
-  if (!/^-?\d+(\.\d{1,2})?$/.test(text)) return NaN;
+  // Importes hasta centavos: «1750.999» se mostraría 1,751 y se enviaría otro importe.
+  const m = /^-?\d+(?:\.(\d+))?$/.exec(text);
+  if (!m || (m[1] ?? "").length > decimales) return NaN;
   const n = Number(text);
   return Number.isFinite(n) ? n : NaN;
 }
 
-/** La moneda escrita junto al monto («17500 MXN»), si la hay. */
-export function monedaEscrita(value: string): "USD" | "MXN" | "CAD" | null {
-  const m = /(USD|MXN|CAD)\s*$/i.exec(String(value ?? "").trim());
-  return m ? (m[1].toUpperCase() as "USD" | "MXN" | "CAD") : null;
-}

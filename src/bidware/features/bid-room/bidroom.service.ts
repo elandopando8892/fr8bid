@@ -3,7 +3,7 @@ import { getLang } from "../../i18n/language";
 import { lockedBrokeragePolicy } from "../../../../packages/carrier-commercial/locked-policy.mjs";
 import { acceptedCommercialModels } from "../../../dominio/modelosAceptados";
 import { callRfxBidApi, ApiError } from "@/lib/api-client";
-import { leerMonto, monedaEscrita } from "../../../dominio/montos";
+import { leerMonto, leerNumero, monedaEscrita } from "../../../dominio/montos";
 
 /**
  * Carrier private Bid Room, over the token-based `rfx-bid-api`. The invitation
@@ -435,15 +435,27 @@ export function offerForm(lane: BookLane): OfferForm {
   };
 }
 
-/** See leerMonto: México and US formats, never a guess. */
+/** Any number the carrier types (capacity, %, units): México and US formats, never a guess. */
 export function parseAmount(value: string): number | null {
+  return leerNumero(value);
+}
+
+/** A percentage: "12.345" is twelve point three four five, never twelve thousand. */
+export function parsePct(value: string): number | null {
+  const text = String(value ?? "").replace(/[\s%]/g, "");
+  if (/^\d{1,3}\.\d+$/.test(text)) return Number(text);
+  return leerNumero(text);
+}
+
+/** The rate: same formats, and money stops at cents (see leerMonto). */
+export function parseRate(value: string): number | null {
   return leerMonto(value);
 }
 
 /** Commercial notice supplied by the owner; informational, not an invoicing scheduler. */
 export function billingNotice(form: Pick<OfferForm, "commercial_model" | "pct">): string | null {
   if (!form.commercial_model || form.commercial_model === "xbf_buy_sell") return null;
-  const pct = parseAmount(form.pct) ?? modelSpec(form.commercial_model).blank;
+  const pct = parsePct(form.pct) ?? modelSpec(form.commercial_model).blank;
   const amount = Number.isFinite(pct) ? ` (${pct} %)` : "";
   return q("billing.notice", amount);
 }
@@ -451,7 +463,7 @@ export function billingNotice(form: Pick<OfferForm, "commercial_model" | "pct">)
 /** What stops the form from being sent, in the carrier's words. */
 export function offerProblems(form: OfferForm): string[] {
   const problems: string[] = [];
-  const rate = parseAmount(form.bid_rate);
+  const rate = parseRate(form.bid_rate);
   if (rate !== null && Number.isNaN(rate)) problems.push(q("form.rateUnclear"));
   else if (rate === null || rate <= 0) problems.push(q("problem.rate"));
   const written = monedaEscrita(form.bid_rate);
@@ -467,7 +479,7 @@ export function offerProblems(form: OfferForm): string[] {
   }
   // An offer that already expired cannot be awarded: say so before it is sent.
   if (form.valid_through && /^\d{4}-\d{2}-\d{2}$/.test(form.valid_through) && form.valid_through < localToday()) problems.push(q("problem.validPast"));
-  const pct = parseAmount(form.pct);
+  const pct = parsePct(form.pct);
   if (!form.commercial_model) {
     // A percentage means nothing without the model it belongs to.
     if (pct !== null) problems.push(q("problem.pctNoModel"));
@@ -567,11 +579,11 @@ export function offerDraft(form: OfferForm, lane: BookLane): BidInput {
   const locked = isLockedBrokerage(lane);
   const chosen = form.commercial_model;
   const spec = chosen ? modelSpec(chosen) : null;
-  const pct = parseAmount(form.pct);
+  const pct = parsePct(form.pct);
   const num = (v: string) => parseAmount(v);
   const instant = (v: string) => (v ? new Date(v).toISOString() : null);
   return {
-    bid_rate: parseAmount(form.bid_rate) ?? 0,
+    bid_rate: parseRate(form.bid_rate) ?? 0,
     currency: form.currency,
     weekly_capacity: num(form.weekly_capacity),
     transit_days: num(form.transit_days),

@@ -115,6 +115,7 @@ export function versionMasReciente(p: Participacion): OfertaVersion | null {
 export function revisarCondiciones(ruta: Ruta, p: Participacion) {
   const bloquean: string[] = [];
   const marcadas: string[] = [];
+  const noAplica: string[] = [];
   let cumplidas = 0;
   for (const c of ruta.condiciones) {
     const r = p.condiciones[c.clave];
@@ -122,11 +123,14 @@ export function revisarCondiciones(ruta: Ruta, p: Participacion) {
     const falla = vieja || r.estado === "sin_respuesta" || r.estado === "no_puedo";
     if (falla) (c.obligatoria ? bloquean : marcadas).push(c.etiqueta);
     // «No aplica» en una obligatoria no la cumple: el equipo tiene que confirmarlo con el carrier.
-    else if (r.estado === "no_aplica") (c.obligatoria ? bloquean : marcadas).push(c.etiqueta);
+    else if (r.estado === "no_aplica") {
+      (c.obligatoria ? bloquean : marcadas).push(c.etiqueta);
+      if (c.obligatoria) noAplica.push(c.etiqueta);
+    }
     else if (r.estado === "excepcion") marcadas.push(c.etiqueta);
     else cumplidas += 1;
   }
-  return { bloquean, marcadas, cumplidas, total: ruta.condiciones.length };
+  return { bloquean, marcadas, noAplica, cumplidas, total: ruta.condiciones.length };
 }
 
 // I3, I4 y D4, a la vista antes de pulsar «Adjudicar».
@@ -166,11 +170,13 @@ export function candadosAdjudicacion(
     ...(ruta.condiciones.length
       ? [
           (() => {
-            const { bloquean } = revisarCondiciones(ruta, p);
+            const { bloquean, noAplica } = revisarCondiciones(ruta, p);
             return {
               regla: "I3",
               ok: bloquean.length === 0,
-              texto: bloquean.length ? `Condición obligatoria sin cumplir o por confirmar: ${bloquean.join(", ")}` : "Condiciones obligatorias cumplidas"
+              texto: bloquean.length
+                ? `Condición obligatoria sin cumplir o por confirmar: ${bloquean.join(", ")}${noAplica.length ? `. El carrier marcó «no aplica» en ${noAplica.join(", ")}: si con él confirmas que sí la cumple, reabre el evento con un plazo nuevo (en el chat con Claude: «reabre este evento») para que la corrija en su Bid Room; su respuesta anterior queda en el historial.` : ""}`
+                : "Condiciones obligatorias cumplidas"
             };
           })()
         ]

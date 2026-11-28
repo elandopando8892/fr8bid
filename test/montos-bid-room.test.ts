@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { offerProblems, parseAmount } from "@/features/bid-room/bidroom.service";
+import { offerProblems, parseAmount, parsePct, parseRate } from "@/features/bid-room/bidroom.service";
+import { monedaDistinta, monedaEscrita } from "../src/dominio/montos";
 import { moneyExact } from "@/components/ui";
 
 // Paquete R2 de la revisión del 28-nov-2026: «17,50» ya no se lee como 1 750.
@@ -48,9 +49,9 @@ describe("hallazgos de Codex sobre R2", () => {
   const forma = (bid_rate: string, currency = "USD") => ({ bid_rate, currency, commercial_model: "", pct: "", weekly_capacity: "", transit_days: "", deadhead_distance: "", alternative_units: "" }) as any;
 
   it("más de dos decimales no es un importe: se pide reescribirlo", () => {
-    expect(parseAmount("1750.999")).toBeNaN();
-    expect(parseAmount("1,750.505")).toBeNaN();
-    expect(parseAmount("1750.99")).toBe(1750.99);
+    expect(parseRate("1750.999")).toBeNaN();
+    expect(parseRate("1,750.505")).toBeNaN();
+    expect(parseRate("1750.99")).toBe(1750.99);
     expect(offerProblems(forma("1750.999")).join(" ")).toMatch(/No entendemos el monto/);
   });
 
@@ -58,5 +59,29 @@ describe("hallazgos de Codex sobre R2", () => {
     expect(offerProblems(forma("17500 MXN", "USD")).join(" ")).toMatch(/Escribiste MXN pero la moneda elegida es USD/);
     expect(offerProblems(forma("17500 mxn", "MXN"))).toEqual([]);
     expect(offerProblems(forma("1750", "USD"))).toEqual([]);
+  });
+
+  it("la moneda escrita se detecta con «$», espacios o al principio (segunda ronda de Codex)", () => {
+    for (const t of ["17500 MXN $", "MXN $17,500", "$ 17,500 mxn ", "17500MXN"]) {
+      expect([t, monedaEscrita(t)]).toEqual([t, "MXN"]);
+      expect([t, parseRate(t)]).toEqual([t, 17500]);
+      expect(offerProblems(forma(t, "USD")).join(" ")).toMatch(/Escribiste MXN/);
+    }
+    expect(parseRate("17500 MXN USD")).toBeNaN();
+    expect(monedaEscrita("17500 MXN USD")).toBeNull();
+  });
+
+  it("la captura del equipo usa la misma comparación", () => {
+    expect(monedaDistinta("17500 MXN", "USD")).toMatch(/Escribiste MXN pero la moneda elegida es USD/);
+    expect(monedaDistinta("17500 MXN", "MXN")).toBeNull();
+    expect(monedaDistinta("17500", "USD")).toBeNull();
+  });
+
+  it("un porcentaje con más de dos decimales sigue siendo válido: solo la tarifa se limita a centavos", () => {
+    expect(parsePct("12.345")).toBe(12.345);
+    expect(parsePct("3,5")).toBe(3.5);
+    expect(parsePct("12 %")).toBe(12);
+    const conPct = { ...forma("1750"), commercial_model: "direct_cost_plus", pct: "12.345" };
+    expect(offerProblems(conPct).join(" ")).not.toMatch(/No entendemos|número/);
   });
 });

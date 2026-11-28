@@ -40,8 +40,13 @@ export function hojaComparativo(d: Detalle, anonimo: boolean): Hoja {
     const base: Celda[] = [ruta.numero, ruta.origen, ruta.destino, ruta.equipo, ruta.volumenSemanal];
     const ofertas = ordenadas(ruta, anonimo);
     if (!ofertas.length) filas.push([...base, ...(anonimo ? ["Sin ofertas"] : [ruta.objetivo, null, "Sin ofertas"])]);
+    // El lugar se cuenta dentro de cada moneda: USD y MXN no se comparan entre sí.
+    const monedas = new Set(ofertas.map((p) => versionVigente(p)!.moneda));
+    const vistas: Record<string, number> = {};
     ofertas.forEach((p, i) => {
       const v = versionVigente(p)!;
+      vistas[v.moneda] = (vistas[v.moneda] ?? 0) + 1;
+      const lugar: Celda = monedas.size > 1 ? `${vistas[v.moneda]} en ${v.moneda}` : vistas[v.moneda];
       const venta = tarifaVenta(v);
       if (anonimo) {
         filas.push([...base, `Opción ${letra(i)}`, venta ? venta.venta : POR_DEFINIR, v.moneda, modeloConFamilia(v.modeloComercial), v.capacidadSemanal, v.transitoDias, v.vigenteHasta, cumplimiento(ruta, p)]);
@@ -50,7 +55,7 @@ export function hojaComparativo(d: Detalle, anonimo: boolean): Hoja {
       filas.push([
         ...base,
         ruta.objetivo,
-        i + 1,
+        lugar,
         p.carrier,
         v.tarifaAllIn,
         v.moneda,

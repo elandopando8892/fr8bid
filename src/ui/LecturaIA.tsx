@@ -13,7 +13,7 @@ import type { CorreoRespuesta, Detalle, Participacion, Ruta } from "../dominio/t
 import { Confirmar, dinero, plural } from "./comun";
 import * as I from "./Iconos";
 import { useSesion } from "./sesion";
-import { leerMonto } from "../dominio/montos";
+import { leerMonto, monedaDistinta } from "../dominio/montos";
 
 type Accion = <T>(f: () => Promise<T>, ok?: string | ((r: T) => string)) => Promise<void>;
 
@@ -450,7 +450,7 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
   };
   const cambiar = (i: number, c: Partial<Fila>) => setFilas(filas.map((f, j) => (j === i ? { ...f, ...c } : f)));
   const numero = (x: string) => (x.trim() === "" ? null : Number(x));
-  const valida = (f: Fila) => (leerMonto(f.tarifa) ?? NaN) > 0 && Boolean(f.moneda) && [f.capacidad, f.transito].every((x) => x.trim() === "" || Number.isFinite(Number(x)));
+  const valida = (f: Fila) => (leerMonto(f.tarifa) ?? NaN) > 0 && Boolean(f.moneda) && !monedaDistinta(f.tarifa, f.moneda) && [f.capacidad, f.transito].every((x) => x.trim() === "" || Number.isFinite(Number(x)));
   const elegidas = filas.filter((f) => f.incluir && f.p && !f.guardada);
   const yaGuardadas = filas.filter((f) => f.guardada).length;
   // Rechazo o pregunta: sale de los intentos en las rutas donde aún no oferta.
@@ -543,6 +543,7 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
                     <label className="campo"><span>Moneda</span>
                       <select value={f.moneda} onChange={(e) => cambiar(i, { moneda: e.target.value })}><option value="">Elige…</option><option>USD</option><option>MXN</option></select>
                     </label>
+                    {monedaDistinta(f.tarifa, f.moneda) && <p className="error" role="alert">{monedaDistinta(f.tarifa, f.moneda)}</p>}
                     <label className="campo"><span>Vigente hasta</span><input type="date" value={f.vigencia} onChange={(e) => cambiar(i, { vigencia: e.target.value })} /></label>
                     <label className="campo"><span>Capacidad semanal</span><input inputMode="numeric" value={f.capacidad} onChange={(e) => cambiar(i, { capacidad: e.target.value })} /></label>
                     <label className="campo"><span>Tránsito (días)</span><input inputMode="numeric" value={f.transito} onChange={(e) => cambiar(i, { transito: e.target.value })} /></label>

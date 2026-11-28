@@ -47,7 +47,7 @@ import { LecturaIA } from "./LecturaIA";
 import { Bw } from "./bidware";
 import { PanelPropuesta } from "./PropuestaShipper";
 import { cargarPantalla } from "./recargaVersion";
-import { leerMonto } from "../dominio/montos";
+import { leerMonto, leerNumero, monedaDistinta } from "../dominio/montos";
 
 // Corregir una ruta y ver la preselección de carriers: módulos de Bidware, cargados al usarse.
 const Preseleccion = lazy(() => cargarPantalla(() => import("../bidware/features/rfx-admin/CarrierPreselection")).then((m) => ({ default: m.CarrierPreselection })));
@@ -569,14 +569,14 @@ function EditorRuta({ eventoId, ruta, accion, onCerrar }: { eventoId: string; ru
   const cambiados = CAMPOS_EDITABLES_RUTA.filter((c) => valores[c.clave].trim() !== inicial[c.clave].trim());
   const numeroMalo = cambiados.find((c) => {
     const v = valores[c.clave].trim();
-    return c.numerico && v !== "" && !(Number.isFinite((leerMonto(v) ?? NaN)) && (leerMonto(v) ?? NaN) >= 0);
+    return c.numerico && v !== "" && !(Number.isFinite((leerNumero(v) ?? NaN)) && (leerNumero(v) ?? NaN) >= 0);
   });
   const puede = cambiados.length > 0 && valores.origin.trim() !== "" && valores.destination.trim() !== "" && !numeroMalo;
   const guardar = () => {
     const patch: Record<string, unknown> = {};
     for (const c of cambiados) {
       const v = valores[c.clave].trim();
-      patch[c.clave] = c.numerico ? (v ? (leerMonto(v) ?? NaN) : null) : v || null;
+      patch[c.clave] = c.numerico ? (v ? (leerNumero(v) ?? NaN) : null) : v || null;
     }
     onCerrar();
     return accion(() => s.api.corregirRuta(eventoId, ruta.id, patch), "Ruta corregida.");
@@ -1480,7 +1480,8 @@ function CapturaEquipo({ d, ruta, accion }: { d: Detalle; ruta: Ruta; accion: Pr
   if (!abierto) return <button className="btn-texto con-icono" onClick={() => setAbierto(true)}><I.Mas size={14} />Capturar oferta recibida por otro canal</button>;
   const tarifa = (leerMonto(f.tarifa) ?? NaN);
   const num = (x: string) => (x.trim() === "" ? null : Number(x));
-  const valido = f.id && tarifa > 0 && [f.capacidad, f.transito].every((x) => x.trim() === "" || Number.isFinite(Number(x))) && pct !== "mal";
+  const otraMoneda = monedaDistinta(f.tarifa, f.moneda);
+  const valido = f.id && tarifa > 0 && !otraMoneda && [f.capacidad, f.transito].every((x) => x.trim() === "" || Number.isFinite(Number(x))) && pct !== "mal";
   const elegida = candidatas.find((x) => x.id === f.id);
   // El modelo propio de la oferta que ese carrier ya tiene; el que solo viene del evento no cuenta.
   const vigente = elegida ? versionVigente(elegida) : null;
@@ -1500,6 +1501,7 @@ function CapturaEquipo({ d, ruta, accion }: { d: Detalle; ruta: Ruta; accion: Pr
         </label>
         <label className="campo"><span>Tarifa all-in</span><input inputMode="decimal" value={f.tarifa} onChange={(e) => setF({ ...f, tarifa: e.target.value })} /></label>
         <label className="campo"><span>Moneda</span><select value={f.moneda} onChange={(e) => setF({ ...f, moneda: e.target.value })}><option>USD</option><option>MXN</option></select></label>
+        {otraMoneda && <p className="error" role="alert">{otraMoneda}</p>}
         <label className="campo"><span>Vigente hasta</span><input type="date" value={f.vigencia} onChange={(e) => setF({ ...f, vigencia: e.target.value })} /></label>
         <label className="campo"><span>Capacidad semanal</span><input inputMode="numeric" value={f.capacidad} onChange={(e) => setF({ ...f, capacidad: e.target.value })} /></label>
         <label className="campo"><span>Tránsito (días)</span><input inputMode="numeric" value={f.transito} onChange={(e) => setF({ ...f, transito: e.target.value })} /></label>
