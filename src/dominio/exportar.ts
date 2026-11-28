@@ -13,7 +13,9 @@ const letra = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : `${String.f
 // Una oferta «sin elegir» no tiene tarifa de venta todavía: va al final.
 function ordenadas(ruta: Ruta, porVenta: boolean): Participacion[] {
   const clave = (p: Participacion) => (porVenta ? tarifaVenta(versionVigente(p)!)?.venta ?? Number.POSITIVE_INFINITY : versionVigente(p)!.tarifaAllIn);
-  return [...conOferta(ruta)].sort((a, b) => clave(a) - clave(b) || versionVigente(a)!.tarifaAllIn - versionVigente(b)!.tarifaAllIn);
+  // Montos en monedas distintas no se comparan: primero la moneda de la ruta, luego las demás.
+  const grupo = (p: Participacion) => (versionVigente(p)!.moneda === ruta.moneda ? "" : versionVigente(p)!.moneda);
+  return [...conOferta(ruta)].sort((a, b) => grupo(a).localeCompare(grupo(b)) || clave(a) - clave(b) || versionVigente(a)!.tarifaAllIn - versionVigente(b)!.tarifaAllIn);
 }
 
 // El shipper nunca ve el costo del carrier: sin modelo no hay venta que mostrar.

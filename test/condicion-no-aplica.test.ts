@@ -16,3 +16,15 @@ describe("condiciones de la ruta", () => {
     expect(revisarCondiciones(ruta(true), part("de_acuerdo"))).toMatchObject({ bloquean: [], cumplidas: 1 });
   });
 });
+
+import { hojaComparativo } from "../src/dominio/exportar";
+
+describe("Excel comparativo con monedas mezcladas", () => {
+  it("no pone una oferta en MXN como «la más baja» frente a dólares", () => {
+    const v = (tarifaAllIn: number, moneda: string) => ({ numero: 1, tarifaAllIn, moneda, modeloComercial: "brokerage", carrierSharePct: null, margenPct: 12, capacidadSemanal: null, transitoDias: null, vigenteHasta: null, huella: "h", creadaEn: "2026-11-01", fuente: "portal_carrier", esFinal: false });
+    const p = (id: string, carrier: string, tarifa: number, moneda: string) => ({ id, carrier, versiones: [v(tarifa, moneda)], rubros: {}, condiciones: {}, rol: null, estado: "respondida" });
+    const d = { evento: {}, avisos: [], recibo: null, rutas: [{ id: "r", numero: 1, origen: "A", destino: "B", equipo: "Caja seca", volumenSemanal: 1, objetivo: 2000, moneda: "USD", desiertaMotivo: null, condiciones: [], participaciones: [p("1", "Pesos SA", 1500, "MXN"), p("2", "Dólar Inc", 1900, "USD"), p("3", "Barato LLC", 1800, "USD")] }] } as any;
+    const filas = hojaComparativo(d, false).filas.slice(1).map((f) => [f[7], f[9]]);
+    expect(filas).toEqual([["Barato LLC", "USD"], ["Dólar Inc", "USD"], ["Pesos SA", "MXN"]]);
+  });
+});
