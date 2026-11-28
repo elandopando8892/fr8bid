@@ -198,7 +198,8 @@ const TOKENS_DE_INVITACION = /^(bid_link|invitation_token(_encrypted|_hash|_ciph
 // La liga del Bid Room dentro de un texto (borradores, mensajes) actúa como el carrier:
 // el equipo ve una marca estable en su lugar. Misma liga, misma marca, así la revisión
 // masiva sigue detectando una liga repetida entre carriers; el token no se puede recuperar.
-const LIGA_BID_ROOM = /(\/rfx-bid(?:\.html)?\/?\?(?:[^\s"'<>#]*?&(?:amp;)?)?token=)([^&#\s"'<>]+)/gi;
+// También codificada dentro de otra URL (el «body» de un enlace de Gmail: %2F, %3F, %26, %3D, y %25 si va doble).
+const LIGA_BID_ROOM = /((?:\/|%(?:25)?2F)rfx-bid(?:\.html)?(?:\/|%(?:25)?2F)?(?:\?|%(?:25)?3F)(?:[^\s"'<>#]*?(?:&|%(?:25)?26)(?:amp;)?)?token(?:=|%(?:25)?3D))([^&#\s"'<>%]+)/gi;
 function marca(token: string): string {
   // cyrb53: sin dependencias (este archivo también corre en el navegador en modo simulado).
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
@@ -282,6 +283,10 @@ export async function candadosDeFuncion(body: Record<string, unknown>, autorizac
   if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
   if (String(lectura.body?.event?.status || "").trim().toLowerCase() !== "draft")
     return error(409, "EVENTO_NO_BORRADOR", "El evento ya se publicó: cámbialo desde la página del evento.");
+  // La lectura no basta (otra sesión puede publicarlo entretanto): Rateware lo vuelve a comprobar al escribir.
+  if (body.expected_status != null && body.expected_status !== "draft")
+    return error(400, "ESTADO_ESPERADO_INVALIDO", "Desde aquí el evento solo se cambia en borrador.");
+  body.expected_status = "draft";
   return null;
 }
 
@@ -334,8 +339,21 @@ async function guardaWhatsappDeLaCola(body: Record<string, unknown>, autorizacio
     if (m.updated_at !== versiones.get(id).updated_at)
       return error(409, "VERSION_CAMBIO", "Un mensaje cambió desde que lo revisaste. Revísalo otra vez; no se envió nada.");
   }
-  const abierto = await guardaEventoAbierto({ event_id: eventId }, autorizacion, op);
-  if (abierto) return abierto;
+  const lectura = await leerDetalle(eventId, autorizacion, op);
+  if (lectura === "sin_respuesta") return error(504, "SIN_RESPUESTA", "No se pudo comprobar el evento. No se envió nada.");
+  if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
+  if (detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico() }).evento.estado !== "abierto")
+    return error(409, "EVENTO_CERRADO", "El evento ya no recibe ofertas: no se envían WhatsApp.");
+  // El carrier tiene que seguir invitado: una invitación retirada no recibe recordatorios.
+  const vigentes = new Map<string, string>();
+  for (const l of lectura.body?.lanes || []) for (const lv of l.invitations || [])
+    if (!["archived", "declined", "removed"].includes(String(lv?.invitation_status || "").toLowerCase())) vigentes.set(String(lv.id), String(lv.vendor_id));
+  for (const id of ids) {
+    const m = porId.get(id);
+    const vendor = String(m?.vendor_id || "");
+    const invitado = m?.rfx_lane_vendor_id ? vigentes.get(String(m.rfx_lane_vendor_id)) === vendor : [...vigentes.values()].includes(vendor);
+    if (!vendor || !invitado) return error(409, "CARRIER_NO_INVITADO", "Un carrier ya no está invitado a este evento. No se envió nada.");
+  }
   // La marca «Revisado» pudo quitarse después de aprobar el mensaje.
   return comprobarRevisados(eventId, ids.map((id) => String(porId.get(id)?.vendor_id || "")), autorizacion, op, "No se envió nada.");
 }
@@ -419,6 +437,8 @@ export async function manejar(
       if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
       if (String(lectura.body?.event?.status || "").trim().toLowerCase() !== "draft")
         return error(409, "EVENTO_NO_BORRADOR", "Solo se publica un evento en borrador. Para reabrir uno cerrado usa «Reabrir».");
+      // Y en la misma escritura: si otra sesión lo publicó o archivó entretanto, Rateware no aplica el cambio.
+      body!.expected_status = "draft";
     }
     // Los modelos que acepta el evento: solo la lista de claves o null (todos).
     // Rateware decide si todavía se pueden cambiar (bloqueo, adjudicaciones, estado).
@@ -968,6 +988,9 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
       return error(409, "OUTREACH_VERSION_CONFLICT", "El texto cambió desde que lo viste. Revísalo otra vez.");
   }
   if (!invitaciones.length) return null;
+  // Reintento de una tanda que ya salió (se perdió la respuesta): nada vuelve a enviarse y
+  // Rateware devuelve el recibo guardado de ese operation_id, aunque el plazo ya venció.
+  if (invitaciones.every((m) => m.send_completed_at || ["sent", "delivered"].includes(String(m.status || "").toLowerCase()))) return null;
   const estado = detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico() }).evento.estado;
   if (estado !== "abierto")
     return error(409, "EVENTO_CERRADO", "El evento no está recibiendo ofertas (en borrador o cerrado): no se envían invitaciones ni intentos.");

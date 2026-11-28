@@ -354,4 +354,73 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     expect(sinVersion.body.code).toBe("FALTA_VERSION");
     expect(llamadas).not.toContain("send_outreach_messages");
   });
+
+  it("cuarta ronda de Codex: publicar o editar en borrador manda expected_status; el token tampoco va codificado en Gmail", async () => {
+    process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
+    process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
+    process.env.FR8BID_ESCRITURAS_REALES = "si";
+    const enviados: any[] = [];
+    vi.stubGlobal("fetch", async (_u: string, init: any) => {
+      const b = JSON.parse(init.body);
+      enviados.push(b);
+      if (b.action === "list_rfx_detail") return new Response(JSON.stringify({ ...evento("draft", [lv()], "2099-01-01"),
+        notices: [{ gmail_compose_url: "https://mail.google.com/mail/?view=cm&body=Cotiza%20en%20https%3A%2F%2Fx%2Frfx-bid.html%3Flang%3Des%26token%3Dtok-secreto-777%20gracias" }] }), { status: 200 });
+      return new Response(JSON.stringify({ row: { id: EV } }), { status: 200 });
+    });
+    expect((await llamar({ action: "update_rfx_event", id: EV, patch: { name: "nuevo" } })).code).toBe(200);
+    expect(enviados.find((b) => b.action === "update_rfx_event")).toMatchObject({ expected_status: "draft" });
+    expect((await llamar({ action: "update_rfx_event", id: EV, patch: { name: "x" }, expected_status: "open" })).body.code).toBe("ESTADO_ESPERADO_INVALIDO");
+    const r = await llamar({ action: "list_rfx_detail", event_id: EV });
+    expect(JSON.stringify(r.body)).not.toContain("tok-secreto-777");
+    expect(r.body.notices[0].gmail_compose_url).toMatch(/token%3Doculto-[a-z0-9]+%20gracias$/);
+    // Por la página del evento (proxy), publicar también lleva expected_status.
+    const env: any[] = [];
+    const enviar = async (_s: string, b: any) => {
+      env.push(b);
+      if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("draft", [lv()], "2099-01-01") };
+      return { status: 200, headers: {}, body: { row: { id: EV } } };
+    };
+    await manejar("rateware-api", { action: "update_rfx_event", event_id: EV, patch: { status: "open" } }, "Bearer x", { enviar, permitirEscrituras: true, real: true, hoy: () => HOY } as any);
+    expect(env.find((b) => b.action === "update_rfx_event")).toMatchObject({ expected_status: "draft" });
+  });
+
+  it("cuarta ronda de Codex: el WhatsApp solo va a un carrier que sigue invitado", async () => {
+    process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
+    process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
+    process.env.FR8BID_ESCRITURAS_REALES = "si";
+    let invitacion: Record<string, unknown> = {};
+    vi.stubGlobal("fetch", async (_u: string, init: any) => {
+      const b = JSON.parse(init.body);
+      if (b.action === "list_rfx_detail") return new Response(JSON.stringify(evento("open", [lv(invitacion)], "2099-01-01")), { status: 200 });
+      if (b.action === "list_outreach_messages") return new Response(JSON.stringify({ rows: [{ id: "w1", channel: "whatsapp", rfx_event_id: EV, updated_at: "v1", vendor_id: "v1", rfx_lane_vendor_id: "lv-1" }] }), { status: 200 });
+      if (b.action === "list_rfx_invitation_wave_reviews") return new Response(JSON.stringify({ rows: [{ vendor_id: "v1", reviewed: true, reviewed_at: "2026-11-27T12:00:00Z" }] }), { status: 200 });
+      return new Response(JSON.stringify({ sent: 1 }), { status: 200 });
+    });
+    const enviar = () => llamar({ action: "send_whatsapp_outreach_messages", rfx_event_id: EV, ids: ["w1"], expected_versions: [{ id: "w1", updated_at: "v1", whatsapp_approval: { fingerprint: "f" } }], confirmed: true, confirmation_action: "send_whatsapp_outreach_messages", operation_id: OP });
+    invitacion = { invitation_status: "archived" };
+    expect((await enviar()).body.code).toBe("CARRIER_NO_INVITADO");
+    invitacion = { vendor_id: "otro" };
+    expect((await enviar()).body.code).toBe("CARRIER_NO_INVITADO");
+    invitacion = {};
+    expect((await enviar()).code).toBe(200);
+  });
+
+  it("cuarta ronda de Codex: repetir una tanda ya enviada recupera su recibo aunque el plazo venció", async () => {
+    const tanda = { action: "send_outreach_messages", rfx_event_id: EV, ids: ["m1"], expected_versions: [{ id: "m1", updated_at: "v1" }], provider: "gmail", channel: "email", confirmed: true, confirmation_action: "send_outreach_messages", operation_id: OP };
+    const correr = async (status: string) => {
+      const env: string[] = [];
+      const enviar = async (_s: string, b: any) => {
+        env.push(b.action);
+        if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("open", [lv()], "2020-01-01") };
+        if (b.action === "list_outreach_messages") return { status: 200, headers: {}, body: { rows: [{ id: "m1", rfx_event_id: EV, updated_at: "v1", vendor_id: "v1", status, metadata: {} }] } };
+        return { status: 200, headers: {}, body: { sent: 0, receipt: "guardado" } };
+      };
+      const r = await manejar("rateware-api", tanda, "Bearer x", { enviar, permitirEscrituras: true, real: true, hoy: () => HOY } as any);
+      return { code: r.body?.code ?? r.status, env };
+    };
+    expect(await correr("drafted")).toMatchObject({ code: "EVENTO_CERRADO" });
+    const repetida = await correr("sent");
+    expect(repetida.code).toBe(200);
+    expect(repetida.env).toContain("send_outreach_messages");
+  });
 });

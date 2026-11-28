@@ -770,6 +770,9 @@ export class RatewareSimulado {
         // lo usa nunca; el proxy lo bloquea. El cierre a ofertas es due_date.
         const event = this.evento(u, body.event_id || body.id);
         const patch: Fila = body.patch && typeof body.patch === "object" ? body.patch : {};
+        // Como rateware-api: expected_status se comprueba en la misma escritura.
+        if (body.expected_status != null && String(body.expected_status) !== String(event.status))
+          throw new Falla(409, `El evento está ${event.status}, no ${body.expected_status}.`, "RFX_STATUS_CHANGED");
         if (patch.status !== undefined) {
           const destino = String(patch.status);
           if (destino === "closed") {
