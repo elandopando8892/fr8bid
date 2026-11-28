@@ -63,7 +63,7 @@ const LECTURAS_LIGA: Partial<Record<Funcion, Set<string>>> = {
 
 // «Buscar mis invitaciones» con send_links manda correo con las ligas: es escritura.
 const ENVIA_CORREO = (fn: Funcion, action: string, body: Record<string, unknown>) =>
-  fn === "rfx-bid-api" && action === "public_bid_room_find_invitations" && body.send_links === true;
+  fn === "rfx-bid-api" && action === "public_bid_room_find_invitations" && Boolean(body.send_links) && body.send_links !== "false";
 
 export const EN_LA_MESA = new Set([
   "award_rfx_lane_vendor",

@@ -47,6 +47,7 @@ describe("R1 · /api/funcion ya no salta los candados de la página del evento",
     expect(llamada("rfx-bid-api", { action: "public_bid_room_find_invitations", email: "a@b.mx" }, "no")).toBeNull();
     expect(llamada("rfx-bid-api", { action: "public_bid_room_find_invitations", email: "a@b.mx", send_links: true }, "no")?.status).toBe(423);
     expect(llamada("rfx-bid-api", { action: "public_bid_room_find_invitations", email: "a@b.mx", send_links: true }, "si")).toBeNull();
+    for (const send_links of ["true", 1]) expect(llamada("rfx-bid-api", { action: "public_bid_room_find_invitations", email: "a@b.mx", send_links }, "no")?.status).toBe(423);
   });
 
   it("el tablero público solo deja pasar lo que pinta", () => {
@@ -134,10 +135,46 @@ describe("R1 · candados del proxy", () => {
     expect(await pasa(entregar, evento("open", [igual], "2026-11-20"))).toMatchObject({ status: 200, escribio: true });
   });
 
+  it("el reintento de una entrega ya hecha no se bloquea: Rateware devuelve el recibo", async () => {
+    const entregar = { action: "closeout_awarded_rfx_to_rateware", event_id: EV, operation_id: OP };
+    const roto = lv({ award_role: "primary", awarded_at: "2026-11-20T10:00:00.000Z", bid_revisions: [{ revision: 1, bid_rate: 1, created_at: "2026-11-25T00:00:00.000Z" }] });
+    expect(await pasa(entregar, evento("awarded", [roto]))).toMatchObject({ status: 200, escribio: true });
+  });
+
+  it("el envío encuentra el aviso aunque el evento pase de 200 mensajes", async () => {
+    const pagina = (offset: number) => Array.from({ length: offset === 0 ? 200 : 5 }, (_x, i) => ({ id: `m${offset + i}`, rfx_event_id: EV, updated_at: "v", metadata: { notice_type: "rfx_award_closeout" } }));
+    const vistos: unknown[] = [];
+    const r = await manejar("rateware-api", { action: "send_outreach_messages", rfx_event_id: EV, ids: ["m203"], expected_versions: [{ id: "m203", updated_at: "v" }], provider: "gmail", channel: "email", confirmed: true, confirmation_action: "send_outreach_messages", operation_id: OP }, "Bearer x", {
+      ...op(null), enviar: async (_s: string, b: Record<string, unknown>) => {
+        vistos.push(b.action);
+        if (b.action === "list_rfx_detail") return { status: 200, body: evento("awarded", []), headers: {} };
+        if (b.action === "list_outreach_messages") return { status: 200, body: { rows: pagina(Number(b.offset || 0)) }, headers: {} };
+        return { status: 200, body: { sent: 1 }, headers: {} };
+      }
+    });
+    expect(r.status).toBe(200);
+    expect(vistos.filter((a) => a === "list_outreach_messages")).toHaveLength(2);
+  });
+
+  it("publicar («open») solo desde borrador", async () => {
+    const publicar = { action: "update_rfx_event", event_id: EV, patch: { status: "open" } };
+    for (const st of ["archived", "awarded", "open"]) expect(await pasa(publicar, evento(st, []))).toMatchObject({ code: "EVENTO_NO_BORRADOR", escribio: false });
+    expect(await pasa(publicar, evento("draft", []))).toMatchObject({ status: 200, escribio: true });
+  });
+
+  it("no se invita con el evento en borrador", async () => {
+    const invitar = { action: "invite_rfx_lane_vendors", event_id: EV, ids: ["lv-1"], confirmed: true, confirmation_action: "invite_rfx_lane_vendors" };
+    expect(await pasa(invitar, evento("draft", [lv()]))).toMatchObject({ code: "EVENTO_CERRADO", escribio: false });
+  });
+
   it("la adjudicación no se quita después de entregar", async () => {
     const quitar = { action: "clear_rfx_award", event_id: EV, rfx_lane_vendor_id: "lv-1" };
     expect(await pasa(quitar, evento("awarded", [lv({ award_role: "primary" })]))).toMatchObject({ code: "EVENTO_ENTREGADO", escribio: false });
     expect(await pasa({ action: "clear_rfx_award", rfx_lane_vendor_id: "lv-1" }, evento("open", []))).toMatchObject({ code: "FALTA_EVENTO", escribio: false });
+    // Una participación de otro evento (o ya entregada) no pasa con el event_id de uno abierto.
+    expect(await pasa({ ...quitar, rfx_lane_vendor_id: "ajena" }, evento("open", [lv({ award_role: "primary" })]))).toMatchObject({ status: 404, escribio: false });
+    expect(await pasa(quitar, evento("closed", [lv({ award_role: "primary" })]))).toMatchObject({ code: "EVENTO_ENTREGADO", escribio: false });
+    expect(await pasa(quitar, evento("open", [lv({ award_role: "primary", rateware_closeout_at: "2026-11-21T00:00:00Z" })]))).toMatchObject({ code: "EVENTO_ENTREGADO", escribio: false });
     expect(await pasa(quitar, evento("open", [lv({ award_role: "primary" })], "2026-11-20"))).toMatchObject({ status: 200, escribio: true });
   });
 });
@@ -166,7 +203,41 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ lanes: [{ invitations: [{ id: "lv", invitation_token: "secreto", text_body: "https://x/rfx-bid.html?token=abc" }] }] }), { status: 200 }));
     const r = await llamar({ action: "list_rfx_detail", event_id: EV });
     expect(JSON.stringify(r.body)).not.toContain("secreto");
-    expect(JSON.stringify(r.body)).not.toContain("token=abc");
+    // La revisión masiva compara las ligas dentro de los borradores: el texto queda igual.
+    expect(r.body.lanes[0].invitations[0].text_body).toBe("https://x/rfx-bid.html?token=abc");
+  });
+
+  it("las ligas que el equipo genera (perfil, RFI) salen completas para poder mandarlas", async () => {
+    process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
+    process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
+    process.env.FR8BID_ESCRITURAS_REALES = "si";
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ url: "https://app/carrier-profile.html?token=abc123", token: "rfi-tok", link: "https://app/customer-rfi.html?token=rfi-tok" }), { status: 200 }));
+    for (const action of ["create_vendor_profile_request", "create_rfx_rfi_magic_link"]) {
+      const r = await llamar({ action, vendor_id: "v1" });
+      expect(r.body).toEqual({ url: "https://app/carrier-profile.html?token=abc123", token: "rfi-tok", link: "https://app/customer-rfi.html?token=rfi-tok" });
+    }
+  });
+
+  it("por /api/funcion el evento solo se edita o publica en borrador y no se preparan invitaciones cerrado", async () => {
+    process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
+    process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
+    process.env.FR8BID_ESCRITURAS_REALES = "si";
+    let estado = "archived";
+    const llamadas: string[] = [];
+    vi.stubGlobal("fetch", async (_u: string, init: any) => {
+      const b = JSON.parse(init.body);
+      llamadas.push(b.action);
+      if (b.action === "list_rfx_detail") return new Response(JSON.stringify(evento(estado, [lv()], "2020-01-01")), { status: 200 });
+      return new Response(JSON.stringify({ row: { id: EV } }), { status: 200 });
+    });
+    expect((await llamar({ action: "update_rfx_event", id: EV, patch: { status: "open" } })).body.code).toBe("EVENTO_NO_BORRADOR");
+    expect((await llamar({ action: "update_rfx_event", id: EV, patch: { name: "otro", customer_id: "c2" } })).body.code).toBe("EVENTO_NO_BORRADOR");
+    estado = "open";
+    expect((await llamar({ action: "generate_outreach_drafts", rfx_event_id: EV, channel: "email" })).body.code).toBe("EVENTO_CERRADO");
+    expect(llamadas.filter((a) => a !== "list_rfx_detail")).toEqual([]);
+    estado = "draft";
+    expect((await llamar({ action: "update_rfx_event", id: EV, patch: { name: "otro" } })).code).toBe(200);
+    expect(llamadas).toContain("update_rfx_event");
   });
 
   it("send_outreach_messages exige el evento y la versión exacta, como en la página", async () => {
