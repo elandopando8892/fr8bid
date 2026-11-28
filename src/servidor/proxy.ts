@@ -193,9 +193,30 @@ export function sinSecretos(x: any): any {
 
 // Para /api/funcion: solo se quitan los tokens de invitación de los carriers. Las ligas
 // que el equipo genera (perfil, RFI, hoja web) viajan en `token`/`url` y se copian
-// para mandarlas, y la revisión masiva compara las ligas dentro de los textos.
+// para mandarlas; la del Bid Room dentro de un texto sale con una marca (ver abajo).
 const TOKENS_DE_INVITACION = /^(bid_link|invitation_token(_encrypted|_hash|_ciphertext|_digest)?)$/i;
+// La liga del Bid Room dentro de un texto (borradores, mensajes) actúa como el carrier:
+// el equipo ve una marca estable en su lugar. Misma liga, misma marca, así la revisión
+// masiva sigue detectando una liga repetida entre carriers; el token no se puede recuperar.
+const LIGA_BID_ROOM = /(\/rfx-bid(?:\.html)?\/?\?(?:[^\s"'<>#]*?&(?:amp;)?)?token=)([^&#\s"'<>]+)/gi;
+function marca(token: string): string {
+  // cyrb53: sin dependencias (este archivo también corre en el navegador en modo simulado).
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < token.length; i++) {
+    const c = token.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `oculto-${(4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)}`;
+}
+export function ocultarLigasBidRoom(texto: string): string {
+  return texto.replace(LIGA_BID_ROOM, (_, antes: string, token: string) => `${antes}${token.startsWith("oculto-") ? token : marca(token)}`);
+}
+
 export function sinTokensDeInvitacion(x: any): any {
+  if (typeof x === "string") return ocultarLigasBidRoom(x);
   if (Array.isArray(x)) return x.map(sinTokensDeInvitacion);
   if (x && typeof x === "object") {
     const out: Record<string, unknown> = {};
@@ -247,6 +268,7 @@ export async function candadosDeFuncion(body: Record<string, unknown>, autorizac
     if ("status" in evento) return evento;
     return guardaEventoAbierto({ ...body, event_id: evento.id }, autorizacion, op);
   }
+  if (action === "send_whatsapp_outreach_messages") return guardaWhatsappDeLaCola(body, autorizacion, op);
   if (action !== "update_rfx_event") return null;
   const patch = body.patch && typeof body.patch === "object" ? (body.patch as Record<string, unknown>) : null;
   if (body.id != null && body.event_id != null && String(body.id) !== String(body.event_id))
@@ -261,22 +283,56 @@ export async function candadosDeFuncion(body: Record<string, unknown>, autorizac
   return null;
 }
 
+// La campaña se busca en la lectura completa del evento (el catálogo global se corta en 100).
 async function eventoDeLaCampana(body: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy): Promise<{ id: string } | Respuesta> {
   if (!body.campaign_id) return error(400, "FALTA_CAMPANA", "Preparar invitaciones necesita la campaña.");
+  if (body.event_id != null && body.rfx_event_id != null && String(body.event_id) !== String(body.rfx_event_id))
+    return error(400, "EVENTO_CONTRADICTORIO", "La solicitud trae dos eventos distintos.");
+  const pedido = body.rfx_event_id ?? body.event_id;
+  if (!pedido) return error(400, "FALTA_EVENTO", "Preparar invitaciones necesita el evento de la campaña.");
+  if (esProtegido(pedido)) return error(404, "NOT_FOUND", "No encontrado.");
   let campanas: Respuesta;
   try {
-    campanas = await conLimite(op.enviar("rateware-api", { action: "list_outreach_campaigns" }, autorizacion), op.timeoutMs ?? 25000);
+    campanas = await conLimite(op.enviar("rateware-api", { action: "list_outreach_campaigns", rfx_event_id: pedido }, autorizacion), op.timeoutMs ?? 25000);
   } catch {
     return error(504, "SIN_RESPUESTA", "No se pudo comprobar la campaña. No se preparó nada.");
   }
   if (campanas.status !== 200) return { ...campanas, body: sinSecretos(campanas.body) };
-  const c = ((campanas.body?.rows || []) as any[]).find((x) => x?.id === body.campaign_id);
-  if (!c?.rfx_event_id) return error(409, "CAMPANA_NO_VERIFICADA", "No pude comprobar a qué evento pertenece la campaña. No se preparó nada.");
-  const pedido = body.event_id ?? body.rfx_event_id;
-  if (pedido != null && String(pedido) !== String(c.rfx_event_id))
-    return error(409, "CAMPANA_DE_OTRO_EVENTO", "La campaña es de otro evento. No se preparó nada.");
-  if (esProtegido(c.rfx_event_id)) return error(404, "NOT_FOUND", "No encontrado.");
-  return { id: String(c.rfx_event_id) };
+  const b = campanas.body ?? {};
+  if (b.complete !== true || b.has_more === true || String(b.rfx_event_id ?? "") !== String(pedido))
+    return error(409, "CAMPANA_NO_VERIFICADA", "No pude leer completas las campañas del evento. No se preparó nada.");
+  const c = ((b.rows || []) as any[]).find((x) => x?.id === body.campaign_id);
+  if (!c) return error(409, "CAMPANA_DE_OTRO_EVENTO", "La campaña no es de este evento. No se preparó nada.");
+  if (String(c.rfx_event_id ?? "") !== String(pedido)) return error(409, "CAMPANA_DE_OTRO_EVENTO", "La campaña es de otro evento. No se preparó nada.");
+  return { id: String(pedido) };
+}
+
+// WhatsApp de la Cola: cada mensaje del evento indicado, por WhatsApp, con su versión y
+// su aprobación, y el evento abierto. Rateware además exige la aprobación firmada.
+async function guardaWhatsappDeLaCola(body: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy): Promise<Respuesta | null> {
+  const eventId = body.rfx_event_id;
+  if (!eventId) return error(400, "FALTA_EVENTO", "Enviar WhatsApp necesita el evento.");
+  const ids: unknown[] = Array.isArray(body.ids) ? body.ids : [];
+  const versiones = new Map<unknown, any>((Array.isArray(body.expected_versions) ? body.expected_versions : []).map((v: any) => [v?.id, v]));
+  if (!ids.length || ids.some((id) => !id || !versiones.get(id)?.updated_at || !versiones.get(id)?.whatsapp_approval))
+    return error(400, "SIN_VERSION", "Cada WhatsApp necesita su versión y su aprobación.");
+  if (body.confirmed !== true || body.confirmation_action !== "send_whatsapp_outreach_messages") return error(400, "SIN_CONFIRMAR", "Enviar requiere confirmación explícita.");
+  let mensajes: Respuesta;
+  try {
+    mensajes = await conLimite(leerMensajes(eventId, ids, autorizacion, op), op.timeoutMs ?? 25000);
+  } catch {
+    return error(504, "SIN_RESPUESTA", "No se pudieron comprobar los mensajes. No se envió nada.");
+  }
+  if (mensajes.status !== 200) return { ...mensajes, body: sinSecretos(mensajes.body) };
+  const porId = new Map(((mensajes.body?.rows || []) as any[]).map((m) => [m?.id, m]));
+  for (const id of ids) {
+    const m = porId.get(id);
+    if (!m || m.channel !== "whatsapp" || String(m.rfx_event_id ?? "") !== String(eventId))
+      return error(409, "MENSAJE_AJENO", "Un mensaje no es un WhatsApp de este evento. No se envió nada.");
+    if (m.updated_at !== versiones.get(id).updated_at)
+      return error(409, "VERSION_CAMBIO", "Un mensaje cambió desde que lo revisaste. Revísalo otra vez; no se envió nada.");
+  }
+  return guardaEventoAbierto({ event_id: eventId }, autorizacion, op);
 }
 
 export async function manejar(

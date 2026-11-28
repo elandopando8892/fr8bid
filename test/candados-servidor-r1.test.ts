@@ -201,11 +201,24 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
     process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
     process.env.FR8BID_ESCRITURAS_REALES = "si";
-    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ lanes: [{ invitations: [{ id: "lv", invitation_token: "secreto", text_body: "https://x/rfx-bid.html?token=abc" }] }] }), { status: 200 }));
+    const liga = (t: string) => `Cotiza aquí: https://x/rfx-bid.html?token=${t}&lang=es`;
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ lanes: [{ invitations: [
+      { id: "lv", invitation_token: "secreto", text_body: liga("tok-carrier-uno-123456"), html_body: `<a href="https://x/rfx-bid.html?lang=en&amp;token=tok-carrier-uno-123456">Bid</a>` },
+      { id: "lw", text_body: liga("tok-carrier-dos-987654") }
+    ] }] }), { status: 200 }));
     const r = await llamar({ action: "list_rfx_detail", event_id: EV });
-    expect(JSON.stringify(r.body)).not.toContain("secreto");
-    // La revisión masiva compara las ligas dentro de los borradores: el texto queda igual.
-    expect(r.body.lanes[0].invitations[0].text_body).toBe("https://x/rfx-bid.html?token=abc");
+    const json = JSON.stringify(r.body);
+    expect(json).not.toContain("secreto");
+    // Segunda ronda de Codex: el token del Bid Room tampoco viaja dentro del texto.
+    expect(json).not.toContain("tok-carrier-uno-123456");
+    expect(json).not.toContain("tok-carrier-dos-987654");
+    const [a, b] = r.body.lanes[0].invitations;
+    const marcaDe = (t: string) => /token=(oculto-[a-z0-9]+)/.exec(t)?.[1];
+    // La revisión masiva sigue comparando ligas: misma liga, misma marca; otra liga, otra marca.
+    expect(marcaDe(a.text_body)).toBeTruthy();
+    expect(marcaDe(a.text_body)).toBe(marcaDe(a.html_body));
+    expect(marcaDe(a.text_body)).not.toBe(marcaDe(b.text_body));
+    expect(a.text_body).toMatch(/^Cotiza aquí: https:\/\/x\/rfx-bid\.html\?token=oculto-[a-z0-9]+&lang=es$/);
   });
 
   it("las ligas que el equipo genera (perfil, RFI) salen completas para poder mandarlas", async () => {
@@ -229,17 +242,23 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
       const b = JSON.parse(init.body);
       llamadas.push(b.action);
       if (b.action === "list_rfx_detail") return new Response(JSON.stringify(evento(estado, [lv()], "2020-01-01")), { status: 200 });
-      if (b.action === "list_outreach_campaigns") return new Response(JSON.stringify({ rows: [{ id: "c1", rfx_event_id: EV }, { id: "c2", rfx_event_id: "otro" }] }), { status: 200 });
+      // Lectura completa por evento, como rateware-api con rfx_event_id; «incompleto» simula una respuesta parcial.
+      if (b.action === "list_outreach_campaigns") {
+        const rows = b.rfx_event_id === EV ? [{ id: "c1", rfx_event_id: EV }] : [{ id: "c2", rfx_event_id: b.rfx_event_id }];
+        return new Response(JSON.stringify({ rows, total: rows.length, complete: b.rfx_event_id !== "incompleto", has_more: false, campaign_read_version: 1, rfx_event_id: b.rfx_event_id, organization_id: "org" }), { status: 200 });
+      }
       if (b.action === "list_outreach_messages") return new Response(JSON.stringify({ rows: [{ id: "m-adj", rfx_event_id: EV, updated_at: "v", metadata: { notice_type: "rfx_award_closeout" } }] }), { status: 200 });
       return new Response(JSON.stringify({ row: { id: EV } }), { status: 200 });
     });
     expect((await llamar({ action: "update_rfx_event", id: EV, patch: { status: "open" } })).body.code).toBe("EVENTO_NO_BORRADOR");
     expect((await llamar({ action: "update_rfx_event", id: EV, patch: { name: "otro", customer_id: "c2" } })).body.code).toBe("EVENTO_NO_BORRADOR");
     estado = "open";
-    // El evento sale de la campaña, nunca del cliente.
-    expect((await llamar({ action: "generate_outreach_drafts", campaign_id: "c1", channel: "email" })).body.code).toBe("EVENTO_CERRADO");
+    // La campaña se comprueba en la lectura completa de su evento.
+    expect((await llamar({ action: "generate_outreach_drafts", campaign_id: "c1", rfx_event_id: EV, channel: "email" })).body.code).toBe("EVENTO_CERRADO");
     expect((await llamar({ action: "generate_outreach_drafts", campaign_id: "c2", rfx_event_id: EV, channel: "email" })).body.code).toBe("CAMPANA_DE_OTRO_EVENTO");
-    expect((await llamar({ action: "generate_outreach_drafts", campaign_id: "nueva", channel: "email" })).body.code).toBe("CAMPANA_NO_VERIFICADA");
+    expect((await llamar({ action: "generate_outreach_drafts", campaign_id: "c2", rfx_event_id: "incompleto", channel: "email" })).body.code).toBe("CAMPANA_NO_VERIFICADA");
+    expect((await llamar({ action: "generate_outreach_drafts", campaign_id: "c1", channel: "email" })).body.code).toBe("FALTA_EVENTO");
+    expect((await llamar({ action: "generate_outreach_drafts", campaign_id: "c1", rfx_event_id: EV, event_id: "otro", channel: "email" })).body.code).toBe("EVENTO_CONTRADICTORIO");
     expect((await llamar({ action: "generate_outreach_drafts", channel: "email" })).body.code).toBe("FALTA_CAMPANA");
     expect((await llamar({ action: "update_rfx_event", id: EV, event_id: "otro", patch: { status: "open" } })).body.code).toBe("EVENTO_CONTRADICTORIO");
     // La Cola no envía avisos de adjudicación: solo la página del evento.
@@ -251,6 +270,61 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     expect((await llamar({ action: "update_rfx_event", id: EV, patch: { name: "otro" } })).code).toBe(200);
     expect(llamadas).toContain("update_rfx_event");
   });
+
+  it("una campaña fuera de las primeras 100 se encuentra en la lectura del evento y Rateware recibe el cuerpo de siempre", async () => {
+    process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
+    process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
+    process.env.FR8BID_ESCRITURAS_REALES = "si";
+    const enviados: any[] = [];
+    vi.stubGlobal("fetch", async (_u: string, init: any) => {
+      const b = JSON.parse(init.body);
+      enviados.push(b);
+      if (b.action === "list_rfx_detail") return new Response(JSON.stringify(evento("open", [lv()], "2099-01-01")), { status: 200 });
+      if (b.action === "list_outreach_campaigns") {
+        const rows = Array.from({ length: 150 }, (_, i) => ({ id: `c${i}`, rfx_event_id: EV }));
+        return new Response(JSON.stringify({ rows, total: 150, complete: true, has_more: false, campaign_read_version: 1, rfx_event_id: EV, organization_id: "org" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    const r = await llamar({ action: "generate_outreach_drafts", campaign_id: "c120", rfx_event_id: EV, channel: "email", operation_id: OP });
+    expect(r.code).toBe(200);
+    const generar = enviados.find((b) => b.action === "generate_outreach_drafts");
+    expect(generar).toMatchObject({ campaign_id: "c120", channel: "email" });
+    expect(generar).not.toHaveProperty("rfx_event_id");
+  });
+
+  it("el WhatsApp de la Cola pasa por los candados: evento, canal, versión y evento abierto", async () => {
+    process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
+    process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
+    process.env.FR8BID_ESCRITURAS_REALES = "si";
+    let due = "2099-01-01";
+    const llamadas: string[] = [];
+    vi.stubGlobal("fetch", async (_u: string, init: any) => {
+      const b = JSON.parse(init.body);
+      llamadas.push(b.action);
+      if (b.action === "list_rfx_detail") return new Response(JSON.stringify(evento("open", [lv()], due)), { status: 200 });
+      if (b.action === "list_outreach_messages") return new Response(JSON.stringify({ rows: [
+        { id: "w1", channel: "whatsapp", rfx_event_id: EV, updated_at: "v1" },
+        { id: "e1", channel: "email", rfx_event_id: EV, updated_at: "v1" }
+      ] }), { status: 200 });
+      return new Response(JSON.stringify({ sent: 1 }), { status: 200 });
+    });
+    const enviar = (ids: string[], versiones: any[], extra: Record<string, unknown> = {}) =>
+      llamar({ action: "send_whatsapp_outreach_messages", rfx_event_id: EV, ids, expected_versions: versiones, confirmed: true, confirmation_action: "send_whatsapp_outreach_messages", operation_id: OP, ...extra });
+    const aprobada = (id: string, updated_at = "v1") => ({ id, updated_at, whatsapp_approval: { fingerprint: "f", signature: "s" } });
+    expect((await enviar(["w1"], [aprobada("w1")], { rfx_event_id: null })).body.code).toBe("FALTA_EVENTO");
+    expect((await enviar(["w1"], [{ id: "w1", updated_at: "v1" }])).body.code).toBe("SIN_VERSION");
+    expect((await enviar(["otro"], [aprobada("otro")])).body.code).toBe("MENSAJE_AJENO");
+    expect((await enviar(["e1"], [aprobada("e1")])).body.code).toBe("MENSAJE_AJENO");
+    expect((await enviar(["w1"], [aprobada("w1", "v0")])).body.code).toBe("VERSION_CAMBIO");
+    due = "2020-01-01";
+    expect((await enviar(["w1"], [aprobada("w1")])).body.code).toBe("EVENTO_CERRADO");
+    expect(llamadas.filter((a) => !a.startsWith("list_"))).toEqual([]);
+    due = "2099-01-01";
+    expect((await enviar(["w1"], [aprobada("w1")])).code).toBe(200);
+    expect(llamadas).toContain("send_whatsapp_outreach_messages");
+  });
+
 
   it("send_outreach_messages exige el evento y la versión exacta, como en la página", async () => {
     process.env.RATEWARE_SUPABASE_URL = "https://rw.example";

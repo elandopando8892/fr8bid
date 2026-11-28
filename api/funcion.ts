@@ -30,6 +30,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (fn === "rateware-api" && json) {
     const candado = await candadosDeFuncion(json, autorizacion, op);
     if (candado) return res.status(candado.status).json(candado.body);
+    // El evento solo sirve al candado: Rateware prepara por campaña, como antes.
+    if (json.action === "generate_outreach_drafts") delete json.rfx_event_id;
   }
 
   const headers: Record<string, string> = { apikey: anon, "content-type": tipo || "application/json" };
