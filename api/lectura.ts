@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { leerConClaude } from "../src/servidor/claude.js";
-import { leerRespuesta, secretoValido } from "../src/servidor/lectura.js";
+import { leerRespuesta, puedeLeerConIA, secretoValido } from "../src/servidor/lectura.js";
 
 // Leer un PDF o una imagen tarda más que el texto: se da hasta un minuto.
 export const config = { maxDuration: 60 };
@@ -19,6 +19,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!valida && base && anon && auth.startsWith("Bearer ")) {
     try {
       const r = await fetch(`${base}/auth/v1/user`, { headers: { apikey: anon, authorization: auth } });
+      if (r.ok && !puedeLeerConIA(await r.json().catch(() => null)))
+        return res.status(403).json({ error: "Leer con IA es para el Operador o el Administrador.", code: "ROL_REQUERIDO" });
       valida = r.ok;
     } catch {
       valida = false;
