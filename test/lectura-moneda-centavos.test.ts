@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { aceptarLectura, monedasEnTexto, tarifaEnTexto } from "../src/dominio/lectura";
+
+// Paquete R2 de la revisión del 28-nov-2026: la IA no inventa centavos ni moneda.
+const rutas = [{ id: "r1", numero: 1, origen: "Laredo", destino: "Monterrey" }] as any;
+const leer = (texto: string, oferta: Record<string, unknown>) => aceptarLectura(texto, rutas, { tipo: "oferta", ofertas: [{ ruta_id: "r1", ...oferta }] }).ofertas[0];
+
+describe("lectura con IA: tarifa y moneda sostenidas por el texto", () => {
+  it("los centavos tienen que estar en el texto", () => {
+    expect(tarifaEnTexto(1750.5, "Nuestra tarifa es 1,750.50 USD")).toBe(true);
+    expect(tarifaEnTexto(1750.5, "Nuestra tarifa es 1750,5 USD")).toBe(true);
+    expect(tarifaEnTexto(1750.99, "Nuestra tarifa es 1750 USD")).toBe(false);
+    expect(tarifaEnTexto(1750, "Nuestra tarifa es 1,750 USD")).toBe(true);
+    expect(leer("Tarifa 1750 USD", { tarifa: 1750.99, moneda: "USD" }).tarifa).toBeNull();
+  });
+
+  it("si el texto dice pesos, la IA no la convierte en dólares", () => {
+    const o = leer("Les cotizo 17,500 pesos más IVA", { tarifa: 17500, moneda: "USD" });
+    expect(o.tarifa).toBe(17500);
+    expect(o.moneda).toBeNull();
+    expect(o.dudas.join(" ")).toMatch(/elige la moneda a mano/);
+    expect(leer("Les cotizo 17,500 MXN", { tarifa: 17500, moneda: "MXN" }).moneda).toBe("MXN");
+  });
+
+  it("sin moneda en el texto, la que supone la IA queda marcada para confirmar", () => {
+    const o = leer("Les cotizo $1,750 all in", { tarifa: 1750, moneda: "USD" });
+    expect(o.moneda).toBe("USD");
+    expect(o.dudas.join(" ")).toMatch(/la IA supuso USD/);
+  });
+
+  it("reconoce cómo escriben la moneda los carriers", () => {
+    expect([...monedasEnTexto("1,750 dlls")]).toEqual(["USD"]);
+    expect([...monedasEnTexto("1,750 dólares")]).toEqual(["USD"]);
+    expect([...monedasEnTexto("17,500 M.N.")]).toEqual(["MXN"]);
+    expect([...monedasEnTexto("17,500 m.n. o 1,000 usd")].sort()).toEqual(["MXN", "USD"]);
+    expect(monedasEnTexto("$1,750 all in").size).toBe(0);
+  });
+});

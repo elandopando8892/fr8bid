@@ -3,6 +3,7 @@ import { getLang } from "../../i18n/language";
 import { lockedBrokeragePolicy } from "../../../../packages/carrier-commercial/locked-policy.mjs";
 import { acceptedCommercialModels } from "../../../dominio/modelosAceptados";
 import { callRfxBidApi, ApiError } from "@/lib/api-client";
+import { leerMonto } from "../../../dominio/montos";
 
 /**
  * Carrier private Bid Room, over the token-based `rfx-bid-api`. The invitation
@@ -434,12 +435,9 @@ export function offerForm(lane: BookLane): OfferForm {
   };
 }
 
-/** "17,200" and "17200.00" are the same number; blank is no number. */
+/** See leerMonto: México and US formats, never a guess. */
 export function parseAmount(value: string): number | null {
-  const text = value.replace(/[,\s$]/g, "");
-  if (!text) return null;
-  const n = Number(text);
-  return Number.isFinite(n) ? n : NaN;
+  return leerMonto(value);
 }
 
 /** Commercial notice supplied by the owner; informational, not an invoicing scheduler. */
@@ -454,7 +452,8 @@ export function billingNotice(form: Pick<OfferForm, "commercial_model" | "pct">)
 export function offerProblems(form: OfferForm): string[] {
   const problems: string[] = [];
   const rate = parseAmount(form.bid_rate);
-  if (rate === null || Number.isNaN(rate) || rate <= 0) problems.push(q("problem.rate"));
+  if (rate !== null && Number.isNaN(rate)) problems.push(q("form.rateUnclear"));
+  else if (rate === null || rate <= 0) problems.push(q("problem.rate"));
   for (const [value, label] of [
     [form.weekly_capacity, q("problem.capacity")],
     [form.transit_days, q("problem.transit")],
@@ -464,6 +463,8 @@ export function offerProblems(form: OfferForm): string[] {
     const n = parseAmount(value);
     if (n !== null && (Number.isNaN(n) || n < 0)) problems.push(q("problem.number", label));
   }
+  // An offer that already expired cannot be awarded: say so before it is sent.
+  if (form.valid_through && /^\d{4}-\d{2}-\d{2}$/.test(form.valid_through) && form.valid_through < localToday()) problems.push(q("problem.validPast"));
   const pct = parseAmount(form.pct);
   if (!form.commercial_model) {
     // A percentage means nothing without the model it belongs to.
@@ -475,6 +476,12 @@ export function offerProblems(form: OfferForm): string[] {
     problems.push(q("problem.pct", spec.min, spec.max));
   }
   return problems;
+}
+
+/** Today's calendar date where the carrier is (the date input is local too). */
+export function localToday(now = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
 }
 
 /** Advisory completeness, separate from errors: missing context never blocks a bid. */

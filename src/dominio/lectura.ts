@@ -136,8 +136,24 @@ function fechaValida(x: unknown): string | null {
 export function tarifaEnTexto(tarifa: number, original: string): boolean {
   const entero = String(Math.trunc(tarifa));
   const pegado = original.replace(/(\d)[,.\u00a0 ](?=\d{3}(\D|$))/g, "$1");
+  const centavos = Math.round((tarifa - Math.trunc(tarifa)) * 100);
+  // Con centavos, también tienen que estar en el texto («1750.50» o «1750,50»): la IA no los inventa.
+  if (centavos) {
+    const dec = String(centavos).padStart(2, "0");
+    const variantes = dec.endsWith("0") ? [dec, dec[0]] : [dec];
+    return variantes.some((d) => new RegExp(`(^|\\D)${entero}[.,]${d}(\\D|$)`).test(pegado));
+  }
   // No basta con que los dígitos estén dentro de otro número más largo.
   return new RegExp(`(^|\\D)${entero}(\\D|$)`).test(pegado);
+}
+
+// Qué monedas menciona el texto. «$» solo no dice cuál (en México es peso y dólar).
+export function monedasEnTexto(original: string): Set<"USD" | "MXN"> {
+  const t = original.toLowerCase();
+  const out = new Set<"USD" | "MXN">();
+  if (/\busd\b|\bus\s?\$|\bdlls?\b|d[oó]lar(es)?|\bdollars?\b|\bu\.s\.d/.test(t)) out.add("USD");
+  if (/\bmxn\b|\bmxp\b|\bpesos?\b|\bm\.?\s?n\.?(?=\s|$|[),.;])|moneda nacional/.test(t)) out.add("MXN");
+  return out;
 }
 
 // Limpia lo que devolvió la IA. Todo lo que no se puede sostener con el texto o
@@ -169,7 +185,16 @@ export function aceptarLectura(original: string, rutas: RutaLectura[], cruda: an
         tarifa = null;
       }
     }
-    const moneda = o?.moneda === "USD" || o?.moneda === "MXN" ? o.moneda : null;
+    let moneda: "USD" | "MXN" | null = o?.moneda === "USD" || o?.moneda === "MXN" ? o.moneda : null;
+    const enTexto = monedasEnTexto(original);
+    if (moneda && enTexto.size && !enTexto.has(moneda)) {
+      propias.push(`La IA propuso ${moneda}, pero el texto habla de ${[...enTexto].join(" y ")}: elige la moneda a mano.`);
+      moneda = null;
+    } else if (moneda && !enTexto.size && !conAdjuntos) {
+      propias.push(`El texto no dice la moneda; la IA supuso ${moneda}. Confírmala antes de guardar.`);
+    } else if (moneda && enTexto.size > 1) {
+      propias.push("El texto menciona pesos y dólares: confirma la moneda de esta ruta.");
+    }
     if (tarifa !== null && !moneda) propias.push("El texto no dice la moneda.");
     if (o?.vigencia && !fechaValida(o.vigencia)) propias.push("La vigencia no se pudo leer como fecha.");
     ofertas.push({

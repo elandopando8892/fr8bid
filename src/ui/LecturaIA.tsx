@@ -13,6 +13,7 @@ import type { CorreoRespuesta, Detalle, Participacion, Ruta } from "../dominio/t
 import { Confirmar, dinero, plural } from "./comun";
 import * as I from "./Iconos";
 import { useSesion } from "./sesion";
+import { leerMonto } from "../dominio/montos";
 
 type Accion = <T>(f: () => Promise<T>, ok?: string | ((r: T) => string)) => Promise<void>;
 
@@ -61,7 +62,7 @@ function coincidencia(p: Participacion | null, importes: Importe[], desde: strin
   return v ? `Rateware ya tiene una oferta de ${dinero(v.tarifaAllIn, v.moneda)} capturada por el equipo el ${fecha(v.creadaEn)}, después de este correo. Puede ser esta misma: revisa antes de guardar otra.` : null;
 }
 const importe = (tarifa: string, moneda: string): Importe[] => {
-  const n = Number(tarifa.replace(/,/g, ""));
+  const n = (leerMonto(tarifa) ?? NaN);
   return n > 0 && moneda ? [{ tarifa: n, moneda }] : [];
 };
 
@@ -449,7 +450,7 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
   };
   const cambiar = (i: number, c: Partial<Fila>) => setFilas(filas.map((f, j) => (j === i ? { ...f, ...c } : f)));
   const numero = (x: string) => (x.trim() === "" ? null : Number(x));
-  const valida = (f: Fila) => Number(f.tarifa.replace(/,/g, "")) > 0 && Boolean(f.moneda) && [f.capacidad, f.transito].every((x) => x.trim() === "" || Number.isFinite(Number(x)));
+  const valida = (f: Fila) => (leerMonto(f.tarifa) ?? NaN) > 0 && Boolean(f.moneda) && [f.capacidad, f.transito].every((x) => x.trim() === "" || Number.isFinite(Number(x)));
   const elegidas = filas.filter((f) => f.incluir && f.p && !f.guardada);
   const yaGuardadas = filas.filter((f) => f.guardada).length;
   // Rechazo o pregunta: sale de los intentos en las rutas donde aún no oferta.
@@ -557,7 +558,7 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
               <Confirmar
                 etiqueta={`Guardar ${plural(elegidas.length, "oferta")} como nueva versión`}
                 deshabilitado={!elegidas.length || !elegidas.every(valida)}
-                advertencia={<>{carrier}: {elegidas.map((f) => `ruta ${f.ruta.numero}, ${dinero(Number(f.tarifa.replace(/,/g, "")), f.moneda)}`).join("; ")}. Cada una queda como una versión más; las anteriores no cambian. {advertenciaReal}</>}
+                advertencia={<>{carrier}: {elegidas.map((f) => `ruta ${f.ruta.numero}, ${dinero((leerMonto(f.tarifa) ?? NaN), f.moneda)}`).join("; ")}. Cada una queda como una versión más; las anteriores no cambian. {advertenciaReal}</>}
                 onConfirmar={async () => {
                   // Solo queda lista si todo se guardó: con un error el borrador sigue a la vista.
                   let hecho = false;
@@ -565,11 +566,11 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
                   await accion(async () => {
                     // Una por una; cada una que entra se marca, para que un reintento tras un error no la repita.
                     for (const f of elegidas) {
-                      recordar(f.ruta.id, { intento: { tarifa: Number(f.tarifa.replace(/,/g, "")), moneda: f.moneda } });
+                      recordar(f.ruta.id, { intento: { tarifa: (leerMonto(f.tarifa) ?? NaN), moneda: f.moneda } });
                       await s.api.capturarOferta({
                         eventId: d.evento.id,
                         participacionId: f.p!.id,
-                        tarifa: Number(f.tarifa.replace(/,/g, "")),
+                        tarifa: (leerMonto(f.tarifa) ?? NaN),
                         moneda: f.moneda,
                         vigencia: f.vigencia || null,
                         capacidadSemanal: numero(f.capacidad),

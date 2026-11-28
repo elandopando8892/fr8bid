@@ -133,6 +133,11 @@ export const quoteCopy = {
     en: "{0}. Sending again counts as a revision, not a separate offer.",
   },
   "form.rate": { es: "Tarifa all-in *", en: "All-in rate *" },
+  "form.ratePreview": { es: "Se enviará: {0}", en: "You will send: {0}" },
+  "form.rateUnclear": {
+    es: "No entendemos el monto. Escríbelo sin separadores, por ejemplo 17200 o 17200.50.",
+    en: "We can't read the amount. Type it without separators, for example 17200 or 17200.50.",
+  },
   "form.currency": { es: "Moneda", en: "Currency" },
   "form.capacity": { es: "Capacidad/sem", en: "Capacity/wk" },
   "form.transitDays": { es: "Tránsito (días)", en: "Transit (days)" },
@@ -257,6 +262,7 @@ export const quoteCopy = {
 
   // Validaciones, avisos y faltantes (servicio)
   "problem.rate": { es: "Escribe tu tarifa all-in.", en: "Enter your all-in rate." },
+  "problem.validPast": { es: "La vigencia ya pasó: elige una fecha de hoy en adelante.", en: "The validity date has passed: choose today or a later date." },
   "problem.capacity": { es: "La capacidad", en: "Capacity" },
   "problem.transit": { es: "El tránsito", en: "Transit" },
   "problem.deadhead": { es: "El vacío", en: "Deadhead" },
