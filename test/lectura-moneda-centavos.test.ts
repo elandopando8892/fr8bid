@@ -15,6 +15,9 @@ describe("lectura con IA: tarifa y moneda sostenidas por el texto", () => {
     expect(tarifaEnTexto(1750, "Nuestra tarifa es 1750.50 USD")).toBe(false);
     expect(tarifaEnTexto(1750, "Nuestra tarifa es 1,750.50 USD")).toBe(false);
     expect(tarifaEnTexto(1750, "1750. Saludos")).toBe(true);
+    // Cuarta ronda de Codex: centavos en cero sí respaldan el entero.
+    expect(tarifaEnTexto(1750, "Nuestra tarifa es 1,750.00 USD")).toBe(true);
+    expect(tarifaEnTexto(1750, "Nuestra tarifa es 1750,0 USD")).toBe(true);
     expect(leer("Tarifa 1750 USD", { tarifa: 1750.99, moneda: "USD" }).tarifa).toBeNull();
   });
 

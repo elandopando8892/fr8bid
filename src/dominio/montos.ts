@@ -51,7 +51,9 @@ export function leerNumero(value: string, decimales = Infinity): number | null {
     if (!new RegExp(`^\\d{1,3}(\\${thousands}\\d{3})*$`).test(whole)) return NaN;
     text = `${whole.split(thousands).join("")}.${frac}`;
   } else if (commas) {
-    if (/^\d{1,3}(,\d{3})+$/.test(text)) text = text.replace(/,/g, "");
+    // «0,125» es cero coma ciento veinticinco: un cero no lleva separador de miles.
+    if (/^-?0,\d+$/.test(text)) text = text.replace(",", ".");
+    else if (/^\d{1,3}(,\d{3})+$/.test(text)) text = text.replace(/,/g, "");
     else if (commas === 1 && /^\d+,\d{1,2}$/.test(text)) text = text.replace(",", ".");
     else return NaN;
   } else if (dots === 1 && /^[1-9]\d{0,2}\.\d{3}$/.test(text)) {

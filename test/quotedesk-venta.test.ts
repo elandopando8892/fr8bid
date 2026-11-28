@@ -25,5 +25,8 @@ describe("cotización guardada antes del candado (tercera ronda de Codex)", () =
     expect(lanePriced({ all_in_rate: null })).toBe(false);
     expect(lanePriced({ all_in_rate: "1100", markup_amount: "100" })).toBe(true);
     expect(lanePriced({ all_in_rate: 1000, markup_amount: null })).toBe(true);
+    // Cuarta ronda de Codex: sin markup guardado se compara con el costo guardado.
+    expect(lanePriced({ all_in_rate: 900, markup_amount: null, base_cost: 1000, accessorials_total: 0 })).toBe(false);
+    expect(lanePriced({ all_in_rate: "1100", markup_amount: null, base_cost: "1000", accessorials_total: "50" })).toBe(true);
   });
 });

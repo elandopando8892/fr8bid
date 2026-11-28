@@ -145,7 +145,8 @@ export function tarifaEnTexto(tarifa: number, original: string): boolean {
   }
   // No basta con que los dígitos estén dentro de otro número más largo, ni con
   // «1750.50» en el texto: la IA no puede perder los centavos.
-  return new RegExp(`(^|\\D)${entero}(?![.,]\\d{1,2}(\\D|$))(\\D|$)`).test(pegado);
+  // «1,750.00» sí respalda 1750: los centavos en cero no cuentan.
+  return new RegExp(`(^|\\D)${entero}(?:[.,]00?)?(?![.,]\\d)(\\D|$)`).test(pegado);
 }
 
 // Qué monedas menciona el texto. «$» solo no dice cuál (en México es peso y dólar).

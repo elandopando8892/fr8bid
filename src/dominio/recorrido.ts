@@ -175,7 +175,7 @@ export function candadosAdjudicacion(
               regla: "I3",
               ok: bloquean.length === 0,
               texto: bloquean.length
-                ? `Condición obligatoria sin cumplir o por confirmar: ${bloquean.join(", ")}${noAplica.length ? `. El carrier marcó «no aplica» en ${noAplica.join(", ")}: si con él confirmas que sí la cumple, reabre el evento con un plazo nuevo (en el chat con Claude: «reabre este evento») para que la corrija en su Bid Room; su respuesta anterior queda en el historial.` : ""}`
+                ? `Condición obligatoria sin cumplir o por confirmar: ${bloquean.join(", ")}${noAplica.length ? `. El carrier marcó «no aplica» en ${noAplica.join(", ")}: si con él confirmas que sí la cumple, reabre el evento con un plazo nuevo (en el chat con Claude: «reabre este evento») para que la corrija en su Bid Room; su respuesta anterior queda en el historial. Si el evento ya tiene rutas adjudicadas no se puede reabrir: en esta ruta elige a otro carrier o déjala desierta.` : ""}`
                 : "Condiciones obligatorias cumplidas"
             };
           })()

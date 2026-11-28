@@ -124,10 +124,15 @@ export function computeLane(input: PricingInput): PricingResult {
 }
 
 /** A saved lane that can be sent: a positive sale and never below cost. */
-export function lanePriced(lane: { all_in_rate: unknown; markup_amount?: unknown }): boolean {
+export function lanePriced(lane: { all_in_rate: unknown; markup_amount?: unknown; base_cost?: unknown; accessorials_total?: unknown }): boolean {
   const venta = toNumber(lane.all_in_rate);
+  if (venta === null || venta <= 0) return false;
   const markup = toNumber(lane.markup_amount);
-  return venta !== null && venta > 0 && (markup === null || markup >= 0);
+  if (markup !== null) return markup >= 0;
+  // Without a saved markup, compare against the saved cost.
+  const base = toNumber(lane.base_cost);
+  const acc = toNumber(lane.accessorials_total);
+  return base === null && acc === null ? true : venta >= round2((base ?? 0) + (acc ?? 0));
 }
 
 /** US fuel surcharge for the US miles, in the quote's currency. */
