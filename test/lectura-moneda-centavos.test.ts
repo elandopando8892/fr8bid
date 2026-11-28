@@ -11,6 +11,10 @@ describe("lectura con IA: tarifa y moneda sostenidas por el texto", () => {
     expect(tarifaEnTexto(1750.5, "Nuestra tarifa es 1750,5 USD")).toBe(true);
     expect(tarifaEnTexto(1750.99, "Nuestra tarifa es 1750 USD")).toBe(false);
     expect(tarifaEnTexto(1750, "Nuestra tarifa es 1,750 USD")).toBe(true);
+    // Al revés tampoco: si el texto trae centavos, la IA no los puede perder.
+    expect(tarifaEnTexto(1750, "Nuestra tarifa es 1750.50 USD")).toBe(false);
+    expect(tarifaEnTexto(1750, "Nuestra tarifa es 1,750.50 USD")).toBe(false);
+    expect(tarifaEnTexto(1750, "1750. Saludos")).toBe(true);
     expect(leer("Tarifa 1750 USD", { tarifa: 1750.99, moneda: "USD" }).tarifa).toBeNull();
   });
 

@@ -123,6 +123,13 @@ export function computeLane(input: PricingInput): PricingResult {
   };
 }
 
+/** A saved lane that can be sent: a positive sale and never below cost. */
+export function lanePriced(lane: { all_in_rate: unknown; markup_amount?: unknown }): boolean {
+  const venta = toNumber(lane.all_in_rate);
+  const markup = toNumber(lane.markup_amount);
+  return venta !== null && venta > 0 && (markup === null || markup >= 0);
+}
+
 /** US fuel surcharge for the US miles, in the quote's currency. */
 export function suggestedFuel(usMiles: unknown, fscPerMile: unknown, currency: string, fxUsdMxn: unknown): number | null {
   const miles = toNumber(usMiles);

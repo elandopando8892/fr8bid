@@ -8,7 +8,7 @@ import { useAsync } from "@/components/useAsync";
 import { useAuth } from "@/auth/AuthContext";
 import { NEED_REASON } from "@/lib/roles";
 import { Dialog, ErrorBanner, InfoBanner, Pill, Spinner, TopBar, dateShort, money } from "@/components/ui";
-import { pct, toNumber } from "./calc";
+import { lanePriced, pct, toNumber } from "./calc";
 import { LaneEditor } from "./LaneEditor";
 import { LaunchBidRoomDialog } from "./LaunchBidRoomDialog";
 import { SendQuoteDialog } from "./SendQuoteDialog";
@@ -134,7 +134,8 @@ export function QuoteDetailPage() {
 
   const lane = lanes.find((l) => l.id === selected) ?? null;
   const locked = !quote || ["won", "lost", "expired", "archived"].includes(quote.status);
-  const allPriced = lanes.length > 0 && lanes.every((l) => toNumber(l.all_in_rate) !== null);
+  // Saved lanes too: a quote saved before the guard (venta ≤ 0 or below cost) is not ready to send.
+  const allPriced = lanes.length > 0 && lanes.every(lanePriced);
   const awardsCount = useMemo(() => Object.keys(data?.awards ?? {}).length, [getLang(), data]);
 
   async function pickLane(next: string) {

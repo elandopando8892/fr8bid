@@ -33,4 +33,12 @@ describe("Excel comparativo con monedas mezcladas", () => {
     // El lugar se cuenta dentro de cada moneda (hallazgo de Codex): la de pesos no es «3».
     expect(hojaComparativo(d, false).filas.slice(1).map((f) => f[6])).toEqual(["1 en USD", "2 en USD", "1 en MXN"]);
   });
+
+  it("en el Excel, «no aplica» sale como «Por confirmar», no como «No cumple»", () => {
+    const v = { numero: 1, tarifaAllIn: 1800, moneda: "USD", modeloComercial: "brokerage", carrierSharePct: null, margenPct: 12, capacidadSemanal: null, transitoDias: null, vigenteHasta: null, huella: "h", creadaEn: "2026-11-01", fuente: "portal_carrier", esFinal: false };
+    const p = (id: string, estado: string) => ({ id, carrier: id, versiones: [v], rubros: {}, condiciones: { gps: { estado, revision: 1 } }, rol: null, estado: "respondida" });
+    const d = { evento: {}, avisos: [], recibo: null, rutas: [{ id: "r", numero: 1, origen: "A", destino: "B", equipo: "Caja seca", volumenSemanal: 1, objetivo: 2000, moneda: "USD", desiertaMotivo: null, condiciones: [{ clave: "gps", etiqueta: "GPS", obligatoria: true, revision: 1 }], participaciones: [p("NA", "no_aplica"), p("NO", "no_puedo")] }] } as any;
+    const ult = (anonimo: boolean) => hojaComparativo(d, anonimo).filas.slice(1).map((f) => f.find((c) => typeof c === "string" && /cumple|confirmar/.test(c)));
+    for (const anonimo of [true, false]) expect(ult(anonimo).sort()).toEqual(["No cumple: GPS", "Por confirmar: GPS"]);
+  });
 });

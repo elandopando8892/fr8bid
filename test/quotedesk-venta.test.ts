@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeLane } from "@/features/quotedesk/calc";
+import { computeLane, lanePriced } from "@/features/quotedesk/calc";
 
 // Paquete R2 de la revisión del 28-nov-2026: QuoteDesk nunca vende en cero, negativo ni abajo del costo.
 describe("QuoteDesk: la venta", () => {
@@ -15,5 +15,15 @@ describe("QuoteDesk: la venta", () => {
   it("sin markup avisa que no hay margen, sin bloquear", () => {
     const r = computeLane({ carrier_rate: 1000, markup_mode: "percent_on_cost", markup_value: "" } as any);
     expect(r).toMatchObject({ all_in_rate: 1000, problem: null, warning: expect.stringMatching(/Sin margen/) });
+  });
+});
+
+describe("cotización guardada antes del candado (tercera ronda de Codex)", () => {
+  it("no se prepara el envío con venta cero o bajo costo", () => {
+    expect(lanePriced({ all_in_rate: 0, markup_amount: 0 })).toBe(false);
+    expect(lanePriced({ all_in_rate: 900, markup_amount: -100 })).toBe(false);
+    expect(lanePriced({ all_in_rate: null })).toBe(false);
+    expect(lanePriced({ all_in_rate: "1100", markup_amount: "100" })).toBe(true);
+    expect(lanePriced({ all_in_rate: 1000, markup_amount: null })).toBe(true);
   });
 });

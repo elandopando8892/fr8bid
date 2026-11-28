@@ -24,7 +24,10 @@ const POR_DEFINIR = "Por definir (falta el modelo comercial)";
 function cumplimiento(ruta: Ruta, p: Participacion): string {
   if (ruta.condiciones.length) {
     const r = revisarCondiciones(ruta, p);
-    return r.bloquean.length ? `No cumple: ${r.bloquean.join(", ")}` : `${r.cumplidas} de ${r.total}`;
+    // «No aplica» todavía no es un rechazo: falta confirmarlo con el carrier.
+    const rechazo = r.bloquean.filter((c) => !r.noAplica.includes(c));
+    const partes = [rechazo.length ? `No cumple: ${rechazo.join(", ")}` : "", r.noAplica.length ? `Por confirmar: ${r.noAplica.join(", ")}` : ""].filter(Boolean);
+    return partes.length ? partes.join(". ") : `${r.cumplidas} de ${r.total}`;
   }
   const rubros = Object.values(p.rubros);
   if (rubros.includes("no_puedo")) return "No puede cumplir un rubro";

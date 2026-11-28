@@ -84,4 +84,13 @@ describe("hallazgos de Codex sobre R2", () => {
     const conPct = { ...forma("1750"), commercial_model: "direct_cost_plus", pct: "12.345" };
     expect(offerProblems(conPct).join(" ")).not.toMatch(/No entendemos|número/);
   });
+
+  it("tercera ronda de Codex: espacios solo como miles, y «0.125» no es ambiguo", () => {
+    expect(parseRate("17 200")).toBe(17200);
+    expect(parseRate("1 234 567.50")).toBe(1234567.5);
+    expect(parseRate("$ 17 200 MXN")).toBe(17200);
+    for (const t of ["17 50", "1 75 0", "17 2000"]) expect([t, parseRate(t)]).toEqual([t, NaN]);
+    expect(parseAmount("0.125")).toBe(0.125);
+    expect(parseAmount("17.200")).toBeNaN();
+  });
 });

@@ -31,6 +31,9 @@ export function monedaDistinta(texto: string, elegida: string): string | null {
  * reglas de separadores que leerMonto; `decimales` limita la precisión (los importes, a centavos).
  */
 export function leerNumero(value: string, decimales = Infinity): number | null {
+  // Un espacio entre dígitos solo vale como separador de miles («17 200»); «17 50» no es un número.
+  const sinMoneda = String(value ?? "").replace(/\u00a0/g, " ").replace(/\$/g, " ").replace(/\b(USD|MXN|CAD)\b/gi, " ").trim();
+  if (/\d\s+\d/.test(sinMoneda) && !/^-?\d{1,3}(\s\d{3})+([.,]\d+)?$/.test(sinMoneda)) return NaN;
   const crudo = String(value ?? "").replace(/[\s$\u00a0]/g, "");
   const codigos = new Set((crudo.match(CODIGOS) || []).map((c) => c.toUpperCase()));
   // Una sola moneda, al principio o al final; dos monedas distintas no son un monto.
@@ -51,7 +54,8 @@ export function leerNumero(value: string, decimales = Infinity): number | null {
     if (/^\d{1,3}(,\d{3})+$/.test(text)) text = text.replace(/,/g, "");
     else if (commas === 1 && /^\d+,\d{1,2}$/.test(text)) text = text.replace(",", ".");
     else return NaN;
-  } else if (dots === 1 && /^\d{1,3}\.\d{3}$/.test(text)) {
+  } else if (dots === 1 && /^[1-9]\d{0,2}\.\d{3}$/.test(text)) {
+    // «0.125» no es ambiguo: un cero no lleva separador de miles.
     // "17.200": seventeen thousand two hundred, or seventeen point two? Ask, don't guess.
     return NaN;
   } else if (dots > 1) {

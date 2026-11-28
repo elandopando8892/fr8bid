@@ -143,8 +143,9 @@ export function tarifaEnTexto(tarifa: number, original: string): boolean {
     const variantes = dec.endsWith("0") ? [dec, dec[0]] : [dec];
     return variantes.some((d) => new RegExp(`(^|\\D)${entero}[.,]${d}(\\D|$)`).test(pegado));
   }
-  // No basta con que los dígitos estén dentro de otro número más largo.
-  return new RegExp(`(^|\\D)${entero}(\\D|$)`).test(pegado);
+  // No basta con que los dígitos estén dentro de otro número más largo, ni con
+  // «1750.50» en el texto: la IA no puede perder los centavos.
+  return new RegExp(`(^|\\D)${entero}(?![.,]\\d{1,2}(\\D|$))(\\D|$)`).test(pegado);
 }
 
 // Qué monedas menciona el texto. «$» solo no dice cuál (en México es peso y dólar).
