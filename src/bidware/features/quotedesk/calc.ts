@@ -64,6 +64,8 @@ export interface PricingResult {
   margin_pct: number | null;
   /** Readable problem with the markup value, instead of throwing. */
   problem: string | null;
+  /** Advisory only (does not block): e.g. a quote with no margin. */
+  warning: string | null;
 }
 
 export function computeLane(input: PricingInput): PricingResult {
@@ -99,6 +101,14 @@ export function computeLane(input: PricingInput): PricingResult {
     }
     if (allIn === null) allIn = round2(costTotal + (markup ?? 0));
   }
+  // Never sell at zero, negative or below cost by accident (Q-1008/Q-1011 had 0 % margin).
+  if (!problem && allIn !== null && allIn <= 0) problem = tr("ventaNoPositiva");
+  else if (!problem && markup !== null && markup < 0) problem = tr("ventaBajoCosto");
+  if (problem) {
+    markup = null;
+    allIn = null;
+  }
+  const warning = !problem && allIn !== null && markup === 0 && costTotal > 0 ? tr("sinMargen") : null;
   const marginPct = allIn !== null && allIn > 0 && markup !== null ? round4((markup / allIn) * 100) : null;
   return {
     base_cost: base,
@@ -109,6 +119,7 @@ export function computeLane(input: PricingInput): PricingResult {
     all_in_rate: allIn,
     margin_pct: marginPct,
     problem,
+    warning,
   };
 }
 

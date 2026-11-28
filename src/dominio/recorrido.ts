@@ -121,6 +121,8 @@ export function revisarCondiciones(ruta: Ruta, p: Participacion) {
     const vieja = !r || r.revision === null || r.revision < c.revision;
     const falla = vieja || r.estado === "sin_respuesta" || r.estado === "no_puedo";
     if (falla) (c.obligatoria ? bloquean : marcadas).push(c.etiqueta);
+    // «No aplica» en una obligatoria no la cumple: el equipo tiene que confirmarlo con el carrier.
+    else if (r.estado === "no_aplica") (c.obligatoria ? bloquean : marcadas).push(c.etiqueta);
     else if (r.estado === "excepcion") marcadas.push(c.etiqueta);
     else cumplidas += 1;
   }
