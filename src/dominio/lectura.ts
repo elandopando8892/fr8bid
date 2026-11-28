@@ -178,6 +178,11 @@ export function aceptarLectura(original: string, rutas: RutaLectura[], cruda: an
     vistas.add(ruta.id);
     const propias: string[] = (Array.isArray(o?.dudas) ? o.dudas : []).map((x: unknown) => texto(x, 200)).filter(Boolean).slice(0, 5);
     let tarifa = positivo(o?.tarifa);
+    // Más de dos decimales no es un importe: se cotejaría redondeado y se guardaría otro.
+    if (tarifa !== null && Math.round(tarifa * 100) / 100 !== tarifa) {
+      propias.push(`La IA propuso ${tarifa}, que no es un importe con centavos: captúralo a mano.`);
+      tarifa = null;
+    }
     if (tarifa !== null && !tarifaEnTexto(tarifa, original)) {
       if (conAdjuntos) propias.push("La tarifa sale del archivo adjunto: compárala con el archivo antes de guardar.");
       else {
@@ -190,8 +195,10 @@ export function aceptarLectura(original: string, rutas: RutaLectura[], cruda: an
     if (moneda && enTexto.size && !enTexto.has(moneda)) {
       propias.push(`La IA propuso ${moneda}, pero el texto habla de ${[...enTexto].join(" y ")}: elige la moneda a mano.`);
       moneda = null;
-    } else if (moneda && !enTexto.size && !conAdjuntos) {
-      propias.push(`El texto no dice la moneda; la IA supuso ${moneda}. Confírmala antes de guardar.`);
+    } else if (moneda && !enTexto.size) {
+      propias.push(conAdjuntos
+        ? `El texto no dice la moneda; la IA propuso ${moneda} (quizá del adjunto). Confírmala con el archivo antes de guardar.`
+        : `El texto no dice la moneda; la IA supuso ${moneda}. Confírmala antes de guardar.`);
     } else if (moneda && enTexto.size > 1) {
       propias.push("El texto menciona pesos y dólares: confirma la moneda de esta ruta.");
     }

@@ -4,7 +4,8 @@
  * "17,200", "17200.00" and "17 200" are the same number; "17,50" and
  * "1.234,56" use the comma as the decimal mark (common in Mexico). A comma
  * followed by exactly three digits is a thousands separator; a lone dot followed
- * by exactly three digits ("17.200") is ambiguous. Anything
+ * by exactly three digits ("17.200") is ambiguous, and more than two decimals
+ * is not money. Anything
  * ambiguous or malformed is NaN, never a guess. Blank is no number.
  */
 export function leerMonto(value: string): number | null {
@@ -31,7 +32,14 @@ export function leerMonto(value: string): number | null {
     if (/^\d{1,3}(\.\d{3})+$/.test(text)) text = text.replace(/\./g, "");
     else return NaN;
   }
-  if (!/^-?\d+(\.\d+)?$/.test(text)) return NaN;
+  // Hasta centavos: «1750.999» se mostraría 1,751 y se enviaría otro importe.
+  if (!/^-?\d+(\.\d{1,2})?$/.test(text)) return NaN;
   const n = Number(text);
   return Number.isFinite(n) ? n : NaN;
+}
+
+/** La moneda escrita junto al monto («17500 MXN»), si la hay. */
+export function monedaEscrita(value: string): "USD" | "MXN" | "CAD" | null {
+  const m = /(USD|MXN|CAD)\s*$/i.exec(String(value ?? "").trim());
+  return m ? (m[1].toUpperCase() as "USD" | "MXN" | "CAD") : null;
 }

@@ -35,4 +35,16 @@ describe("lectura con IA: tarifa y moneda sostenidas por el texto", () => {
     expect([...monedasEnTexto("17,500 m.n. o 1,000 usd")].sort()).toEqual(["MXN", "USD"]);
     expect(monedasEnTexto("$1,750 all in").size).toBe(0);
   });
+
+  it("una tarifa de la IA con más de dos decimales no se acepta (hallazgo de Codex)", () => {
+    const o = leer("Tarifa 1,750.50 USD", { tarifa: 1750.504, moneda: "USD" });
+    expect(o.tarifa).toBeNull();
+    expect(o.dudas.join(" ")).toMatch(/captúralo a mano/);
+  });
+
+  it("con adjunto, la moneda supuesta sigue marcada para confirmar con el archivo", () => {
+    const o = aceptarLectura("Va la cotización adjunta, 1750", rutas, { tipo: "oferta", ofertas: [{ ruta_id: "r1", tarifa: 1750, moneda: "USD" }] }, true).ofertas[0];
+    expect(o.moneda).toBe("USD");
+    expect(o.dudas.join(" ")).toMatch(/quizá del adjunto/);
+  });
 });

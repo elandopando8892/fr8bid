@@ -35,4 +35,28 @@ describe("la vigencia de la oferta", () => {
     expect(offerProblems(forma(localToday()))).toEqual([]);
     expect(offerProblems(forma(""))).toEqual([]);
   });
+
+  it("«hoy» es el de Ciudad de México, el mismo calendario que revisa la adjudicación", async () => {
+    const { localToday } = await import("@/features/bid-room/bidroom.service");
+    // 1-dic 03:00 UTC = 30-nov 21:00 en CDMX (un carrier en Madrid ya vería 1-dic).
+    expect(localToday(new Date("2026-12-01T03:00:00Z"))).toBe("2026-11-30");
+    expect(localToday(new Date("2026-12-01T07:00:00Z"))).toBe("2026-12-01");
+  });
+});
+
+describe("hallazgos de Codex sobre R2", () => {
+  const forma = (bid_rate: string, currency = "USD") => ({ bid_rate, currency, commercial_model: "", pct: "", weekly_capacity: "", transit_days: "", deadhead_distance: "", alternative_units: "" }) as any;
+
+  it("más de dos decimales no es un importe: se pide reescribirlo", () => {
+    expect(parseAmount("1750.999")).toBeNaN();
+    expect(parseAmount("1,750.505")).toBeNaN();
+    expect(parseAmount("1750.99")).toBe(1750.99);
+    expect(offerProblems(forma("1750.999")).join(" ")).toMatch(/No entendemos el monto/);
+  });
+
+  it("una moneda escrita distinta a la elegida no se envía", () => {
+    expect(offerProblems(forma("17500 MXN", "USD")).join(" ")).toMatch(/Escribiste MXN pero la moneda elegida es USD/);
+    expect(offerProblems(forma("17500 mxn", "MXN"))).toEqual([]);
+    expect(offerProblems(forma("1750", "USD"))).toEqual([]);
+  });
 });

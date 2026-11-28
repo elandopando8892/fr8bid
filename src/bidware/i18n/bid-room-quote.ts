@@ -262,6 +262,7 @@ export const quoteCopy = {
 
   // Validaciones, avisos y faltantes (servicio)
   "problem.rate": { es: "Escribe tu tarifa all-in.", en: "Enter your all-in rate." },
+  "problem.currencyMismatch": { es: "Escribiste {0} pero la moneda elegida es {1}: corrige una de las dos.", en: "You typed {0} but the selected currency is {1}: fix one of them." },
   "problem.validPast": { es: "La vigencia ya pasó: elige una fecha de hoy en adelante.", en: "The validity date has passed: choose today or a later date." },
   "problem.capacity": { es: "La capacidad", en: "Capacity" },
   "problem.transit": { es: "El tránsito", en: "Transit" },

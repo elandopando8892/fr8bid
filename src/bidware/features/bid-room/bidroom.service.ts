@@ -3,7 +3,7 @@ import { getLang } from "../../i18n/language";
 import { lockedBrokeragePolicy } from "../../../../packages/carrier-commercial/locked-policy.mjs";
 import { acceptedCommercialModels } from "../../../dominio/modelosAceptados";
 import { callRfxBidApi, ApiError } from "@/lib/api-client";
-import { leerMonto } from "../../../dominio/montos";
+import { leerMonto, monedaEscrita } from "../../../dominio/montos";
 
 /**
  * Carrier private Bid Room, over the token-based `rfx-bid-api`. The invitation
@@ -454,6 +454,8 @@ export function offerProblems(form: OfferForm): string[] {
   const rate = parseAmount(form.bid_rate);
   if (rate !== null && Number.isNaN(rate)) problems.push(q("form.rateUnclear"));
   else if (rate === null || rate <= 0) problems.push(q("problem.rate"));
+  const written = monedaEscrita(form.bid_rate);
+  if (written && written !== form.currency) problems.push(q("problem.currencyMismatch", written, form.currency));
   for (const [value, label] of [
     [form.weekly_capacity, q("problem.capacity")],
     [form.transit_days, q("problem.transit")],
@@ -478,10 +480,9 @@ export function offerProblems(form: OfferForm): string[] {
   return problems;
 }
 
-/** Today's calendar date where the carrier is (the date input is local too). */
+/** Today in Mexico City: the same calendar the award checks use (hoyMexico). */
 export function localToday(now = new Date()): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Mexico_City", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
 /** Advisory completeness, separate from errors: missing context never blocks a bid. */
