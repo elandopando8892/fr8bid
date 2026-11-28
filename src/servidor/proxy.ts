@@ -224,6 +224,9 @@ export interface OpcionesProxy {
   real?: boolean;
   hoy?: () => string;
   timeoutMs?: number;
+  // /api/funcion (Cola de Bidware): solo invitaciones e intentos; los avisos de
+  // adjudicación salen únicamente desde la página del evento (regla 6).
+  sinAvisosDeAdjudicacion?: boolean;
 }
 
 const error = (status: number, code: string, mensaje: string, extra: Record<string, unknown> = {}): Respuesta => ({
@@ -238,9 +241,16 @@ const error = (status: number, code: string, mensaje: string, extra: Record<stri
 // preparar invitaciones exige el evento abierto.
 export async function candadosDeFuncion(body: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy): Promise<Respuesta | null> {
   const action = String(body.action || "");
-  if (action === "generate_outreach_drafts") return guardaEventoAbierto(body, autorizacion, op);
+  if (action === "generate_outreach_drafts") {
+    // La Cola de Bidware prepara por campaña: el evento se toma de la campaña, nunca del cliente.
+    const evento = await eventoDeLaCampana(body, autorizacion, op);
+    if ("status" in evento) return evento;
+    return guardaEventoAbierto({ ...body, event_id: evento.id }, autorizacion, op);
+  }
   if (action !== "update_rfx_event") return null;
   const patch = body.patch && typeof body.patch === "object" ? (body.patch as Record<string, unknown>) : null;
+  if (body.id != null && body.event_id != null && String(body.id) !== String(body.event_id))
+    return error(400, "EVENTO_CONTRADICTORIO", "La solicitud trae dos eventos distintos.");
   const eventId = body.id ?? body.event_id;
   if (!patch || !eventId) return error(400, "FALTA_EVENTO", "update_rfx_event necesita el evento y patch.");
   const lectura = await leerDetalle(eventId, autorizacion, op);
@@ -249,6 +259,24 @@ export async function candadosDeFuncion(body: Record<string, unknown>, autorizac
   if (String(lectura.body?.event?.status || "").trim().toLowerCase() !== "draft")
     return error(409, "EVENTO_NO_BORRADOR", "El evento ya se publicó: cámbialo desde la página del evento.");
   return null;
+}
+
+async function eventoDeLaCampana(body: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy): Promise<{ id: string } | Respuesta> {
+  if (!body.campaign_id) return error(400, "FALTA_CAMPANA", "Preparar invitaciones necesita la campaña.");
+  let campanas: Respuesta;
+  try {
+    campanas = await conLimite(op.enviar("rateware-api", { action: "list_outreach_campaigns" }, autorizacion), op.timeoutMs ?? 25000);
+  } catch {
+    return error(504, "SIN_RESPUESTA", "No se pudo comprobar la campaña. No se preparó nada.");
+  }
+  if (campanas.status !== 200) return { ...campanas, body: sinSecretos(campanas.body) };
+  const c = ((campanas.body?.rows || []) as any[]).find((x) => x?.id === body.campaign_id);
+  if (!c?.rfx_event_id) return error(409, "CAMPANA_NO_VERIFICADA", "No pude comprobar a qué evento pertenece la campaña. No se preparó nada.");
+  const pedido = body.event_id ?? body.rfx_event_id;
+  if (pedido != null && String(pedido) !== String(c.rfx_event_id))
+    return error(409, "CAMPANA_DE_OTRO_EVENTO", "La campaña es de otro evento. No se preparó nada.");
+  if (esProtegido(c.rfx_event_id)) return error(404, "NOT_FOUND", "No encontrado.");
+  return { id: String(c.rfx_event_id) };
 }
 
 export async function manejar(
@@ -308,6 +336,8 @@ export async function manejar(
   if (action === "update_rfx_event") {
     const patch = body?.patch && typeof body.patch === "object" ? (body.patch as Record<string, unknown>) : null;
     if (!patch) return error(400, "FALTA_PATCH", "update_rfx_event necesita patch.");
+    if (body?.id != null && body?.event_id != null && String(body.id) !== String(body.event_id))
+      return error(400, "EVENTO_CONTRADICTORIO", "La solicitud trae dos eventos distintos.");
     // Solo lo que cambia la página del evento: publicar o restaurar, cerrar a
     // ofertas (plazo y nota) y los modelos que acepta. Nada de shipper, rutas ni dueño.
     const ajenos = Object.keys(patch).filter((k) => !CAMPOS_EVENTO.has(k));
@@ -863,6 +893,8 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
     const m = porId.get(id);
     if (!m) return error(404, "NOT_FOUND", "El aviso no pertenece a este evento.");
     const meta = m.metadata || {};
+    if (meta.notice_type === "rfx_award_closeout" && op.sinAvisosDeAdjudicacion)
+      return error(409, "EN_LA_MESA", "Los avisos de adjudicación se envían desde la página del evento.");
     if (meta.notice_type !== "rfx_award_closeout") {
       // Invitaciones e intentos: solo a carriers con «Revisado» vigente (abajo).
       // La versión exacta la exige Rateware (expected_versions), y repetir la

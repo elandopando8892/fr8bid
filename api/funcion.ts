@@ -22,7 +22,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const op = { enviar: enviarAEdgeFunctions(base, anon), permitirEscrituras: modo === "si", soloBorradores: modo === "borradores", real: true };
   // Los envíos de la Cola pasan por los candados de la página del evento (proxy.ts).
   if (fn === "rateware-api" && json && ENVIOS_CON_CANDADOS.has(String(json.action || ""))) {
-    const r = await manejar("rateware-api", json, autorizacion, op);
+    const r = await manejar("rateware-api", json, autorizacion, { ...op, sinAvisosDeAdjudicacion: true });
     for (const [k, v] of Object.entries(r.headers)) res.setHeader(k, v);
     return res.status(r.status).json(r.body);
   }

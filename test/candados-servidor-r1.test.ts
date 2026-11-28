@@ -159,6 +159,7 @@ describe("R1 · candados del proxy", () => {
   it("publicar («open») solo desde borrador", async () => {
     const publicar = { action: "update_rfx_event", event_id: EV, patch: { status: "open" } };
     for (const st of ["archived", "awarded", "open"]) expect(await pasa(publicar, evento(st, []))).toMatchObject({ code: "EVENTO_NO_BORRADOR", escribio: false });
+    expect(await pasa({ ...publicar, id: "otro" }, evento("draft", []))).toMatchObject({ code: "EVENTO_CONTRADICTORIO", escribio: false });
     expect(await pasa(publicar, evento("draft", []))).toMatchObject({ status: 200, escribio: true });
   });
 
@@ -228,13 +229,24 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
       const b = JSON.parse(init.body);
       llamadas.push(b.action);
       if (b.action === "list_rfx_detail") return new Response(JSON.stringify(evento(estado, [lv()], "2020-01-01")), { status: 200 });
+      if (b.action === "list_outreach_campaigns") return new Response(JSON.stringify({ rows: [{ id: "c1", rfx_event_id: EV }, { id: "c2", rfx_event_id: "otro" }] }), { status: 200 });
+      if (b.action === "list_outreach_messages") return new Response(JSON.stringify({ rows: [{ id: "m-adj", rfx_event_id: EV, updated_at: "v", metadata: { notice_type: "rfx_award_closeout" } }] }), { status: 200 });
       return new Response(JSON.stringify({ row: { id: EV } }), { status: 200 });
     });
     expect((await llamar({ action: "update_rfx_event", id: EV, patch: { status: "open" } })).body.code).toBe("EVENTO_NO_BORRADOR");
     expect((await llamar({ action: "update_rfx_event", id: EV, patch: { name: "otro", customer_id: "c2" } })).body.code).toBe("EVENTO_NO_BORRADOR");
     estado = "open";
-    expect((await llamar({ action: "generate_outreach_drafts", rfx_event_id: EV, channel: "email" })).body.code).toBe("EVENTO_CERRADO");
-    expect(llamadas.filter((a) => a !== "list_rfx_detail")).toEqual([]);
+    // El evento sale de la campaña, nunca del cliente.
+    expect((await llamar({ action: "generate_outreach_drafts", campaign_id: "c1", channel: "email" })).body.code).toBe("EVENTO_CERRADO");
+    expect((await llamar({ action: "generate_outreach_drafts", campaign_id: "c2", rfx_event_id: EV, channel: "email" })).body.code).toBe("CAMPANA_DE_OTRO_EVENTO");
+    expect((await llamar({ action: "generate_outreach_drafts", campaign_id: "nueva", channel: "email" })).body.code).toBe("CAMPANA_NO_VERIFICADA");
+    expect((await llamar({ action: "generate_outreach_drafts", channel: "email" })).body.code).toBe("FALTA_CAMPANA");
+    expect((await llamar({ action: "update_rfx_event", id: EV, event_id: "otro", patch: { status: "open" } })).body.code).toBe("EVENTO_CONTRADICTORIO");
+    // La Cola no envía avisos de adjudicación: solo la página del evento.
+    estado = "awarded";
+    expect((await llamar({ action: "send_outreach_messages", rfx_event_id: EV, ids: ["m-adj"], expected_versions: [{ id: "m-adj", updated_at: "v" }], provider: "gmail", channel: "email", confirmed: true, confirmation_action: "send_outreach_messages", operation_id: OP })).body.code).toBe("EN_LA_MESA");
+    estado = "open";
+    expect(llamadas.filter((a) => !a.startsWith("list_"))).toEqual([]);
     estado = "draft";
     expect((await llamar({ action: "update_rfx_event", id: EV, patch: { name: "otro" } })).code).toBe(200);
     expect(llamadas).toContain("update_rfx_event");
