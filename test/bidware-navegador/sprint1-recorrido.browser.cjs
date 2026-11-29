@@ -170,7 +170,7 @@ async function run(browser, language) {
   assert(messages.every(m=>m.status==='sent')); results.push('simulated delivery initiated on Queue; repeat sends 0');
   await page.evaluate(async offers=> {
     const bids=await import('/src/bidware/features/bid-room/bidroom.service.ts');
-    for(const [i,offer] of offers.entries()) { const form=bids.offerForm({...offer,invitation_id:offer.id}); form.rate=String(1200+i*100); const payload={...bids.offerPayload(form,offer),bid_rate:1200+i*100,currency:'USD',valid_through:'2099-12-31'}; await bids.submitBid(offer.invitation_token,payload); }
+    for(const [i,offer] of offers.entries()) { const form=bids.offerForm({...offer,invitation_id:offer.id}); form.bid_rate=String(1200+i*100);form.currency='USD';form.valid_through='2099-12-31'; const payload=bids.offerPayload(form,offer); await bids.submitBid(offer.invitation_token,payload); }
     const rows=bids.RUBRICS.map(r=>({rubric_key:r.key,answer:'agree',comment:''}));
     await bids.confirmSegment(offers,'general',rows); await bids.confirmSegment(offers,'general',rows);
   },lanes[0].invitations);

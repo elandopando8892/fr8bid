@@ -94,11 +94,12 @@ const region=()=>page.getByRole('region',{name:'Invitación A',exact:true});
 const button=name=>region().getByRole('button',{name,exact:true});
 const submit=()=>region().locator('button[type="submit"]');
 const input=name=>region().getByLabel(name,{exact:true});
+const currency=(invitation=region())=>invitation.getByRole('combobox',{name:/^Moneda\b/});
 const frames=()=>page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
 const calls=()=>page.evaluate(()=>qa.calls);
 async function fresh(width=1280){
   await page.setViewportSize({width,height:1050});await page.goto(origin);
-  await submit().waitFor();await input('Tarifa all-in').fill('1200');
+  await submit().waitFor();await input('Tarifa all-in').fill('1200');await currency().selectOption('USD');
   await input('Capacidad semanal').fill('3');await input('Tránsito (días)').fill('2');
   await input('Vigente hasta').fill('2030-12-30');await input('Nota (sin valor comercial)').fill('Captura sintética conservada');
 }
@@ -207,6 +208,17 @@ try{
     await fresh();await region().evaluate(el=>{[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Guardar rubros').click();el.querySelector('form').requestSubmit();});await frames();
     await pending('save_segment_confirmations');await settle();verify(await submit().isEnabled(),'Rubric completion releases actions');
   },true);
+  await check('New offer waits for the carrier to choose its currency',async()=>{
+    await page.goto(origin);await submit().waitFor();
+    verify(await currency().inputValue()==='', 'New offer starts with no currency');
+    await input('Tarifa all-in').fill('1200');await submit().click();
+    verify((await calls()).length===0,'No new offer without a currency');
+    await currency().selectOption('MXN');await input('Tarifa all-in').fill('17.500');await submit().click();
+    verify((await calls()).length===0,'Ambiguous amount is blocked');
+    await input('Tarifa all-in').fill('17,50');await submit().click();
+    const [write]=await calls();verify(write.body.bid_rate===17.5&&write.body.currency==='MXN'&&write.body.bid_currency==='MXN','The submitted amount and currency match the offer');
+    await settle();
+  });
   await check('15 Required rate validation still prevents an empty offer',async()=>{
     await fresh();await input('Tarifa all-in').fill('');await submit().click();
     verify((await calls()).length===0,'Native required validation prevents submit');verify(await submit().isEnabled(),'Validation does not acquire pending state');
@@ -221,7 +233,7 @@ try{
   });
   await check('17 Separate invitations keep independent guards',async()=>{
     await fresh();await page.evaluate(()=>qaRender(true));const second=page.getByRole('region',{name:'Invitación B'});
-    await second.getByLabel('Tarifa all-in',{exact:true}).fill('1400');await submit().click();await second.locator('button[type="submit"]').click();
+    await second.getByLabel('Tarifa all-in',{exact:true}).fill('1400');await currency(second).selectOption('USD');await submit().click();await second.locator('button[type="submit"]').click();
     const cs=await calls();verify(cs.length===2&&new Set(cs.map(c=>c.token)).size===2,'Only different invitations can run independently');await settle(0);await settle(1);
   });
   await check('18 Reload does not resubmit an offer',async()=>{
@@ -244,7 +256,7 @@ try{
   });
   await check('21 Route conditions share the write guard and retain the R1 payload',async()=>{
     await fresh();await page.evaluate(()=>{qa.data.lane_conditions=[{rubric_key:'condicion_sintetica',label_es:'Condición sintética',kind:'boolean',revision:1,importance:'required'}];qaUnmount();qaRender();});
-    await button('Guardar condiciones').waitFor();await input('Tarifa all-in').fill('1200');
+    await button('Guardar condiciones').waitFor();await input('Tarifa all-in').fill('1200');await currency().selectOption('USD');
     await region().getByRole('combobox',{name:'Respuesta',exact:true}).selectOption('agree');
     await region().getByRole('combobox',{name:'Dato',exact:true}).selectOption('si');
     await region().evaluate(el=>{[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Guardar condiciones').click();el.querySelector('form').requestSubmit();});await frames();

@@ -58,8 +58,11 @@ async function run() {
     }
 
     await openOffer();
-    assert.equal(await currency.inputValue(), "USD");
+    assert.equal(await currency.inputValue(), "");
     await amount.fill("1750.50");
+    await panel.getByRole("button", { name: "Enviar oferta", exact: true }).click();
+    await panel.locator(".croom-problems").filter({ hasText: /Elige la moneda/ }).waitFor();
+    assert.equal(writes.length, 0);
     await currency.selectOption("MXN");
     await submit("Enviar oferta");
     assert.deepEqual(writes, [{ rate: 1750.5, currency: "MXN", declaration: "MXN" }]);

@@ -2,6 +2,7 @@ import { translator } from "./language";
 
 /** Copy del equipo; los valores de catálogo y datos del usuario se conservan. */
 export const copy = {
+  bidAmountPreview: { es: "Se guardará {0}", en: "Will be saved as {0}" },
   "text001": {
     "es": "PRIMARIO",
     "en": "PRIMARY"

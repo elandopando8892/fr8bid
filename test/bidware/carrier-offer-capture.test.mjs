@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 const built=await build({entryPoints:['src/bidware/features/bid-room/bidroom.service.ts'],bundle:true,write:false,format:'esm',platform:'node',plugins:[{name:'api-fixture',setup(b){b.onResolve({filter:/^@\/lib\/api-client$/},()=>({path:'api',namespace:'fixture'}));b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export class ApiError extends Error{}; export const callRfxBidApi=(a,p)=>globalThis.carrierApi(a,p);',loader:'js'}));}}]});
 const m=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'));
-const lane={rfx_lane_id:'lane-a',invitation_token:'fixture-token',bid_rate:1200,currency:'USD',commercial_model:'cost_plus'};
+const lane={rfx_lane_id:'lane-a',invitation_token:'fixture-token',bid_rate:1200,currency:'USD',bid_currency:'USD',commercial_model:'cost_plus'};
 test('billing notice uses requested five business days after payment confirmation for cost-plus and sell-share only',()=>{
  for(const [stored,pct,expected] of [['cost_plus','',3],['direct_cost_plus','4',4],['sell_share','',3],['carrier_share','5',5]]) {
   const f={...m.offerForm({...lane,commercial_model:stored}),pct};const notice=m.billingNotice(f);

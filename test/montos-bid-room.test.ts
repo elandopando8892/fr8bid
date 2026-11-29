@@ -109,7 +109,7 @@ describe("quinta ronda de Codex: un número ya guardado no se vuelve ambiguo", (
     expect(parseAmount(numberText(12.345))).toBe(12.345);
   });
   it("la precarga de una oferta guardada con 1.125 días pasa sin cambios", () => {
-    const lane = { rfx_lane_id: "l1", bid_rate: 1750, currency: "USD", transit_days: 1.125, weekly_capacity: 2, valid_through: "2099-01-31" } as any;
+    const lane = { rfx_lane_id: "l1", bid_rate: 1750, currency: "USD", bid_currency: "USD", transit_days: 1.125, weekly_capacity: 2, valid_through: "2099-01-31" } as any;
     const form = offerForm(lane);
     expect(form.transit_days).toBe("1.1250");
     expect(offerProblems(form).join(" ")).not.toMatch(/tr[aá]nsito|transit/i);

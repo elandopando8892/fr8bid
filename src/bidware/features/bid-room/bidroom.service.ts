@@ -86,7 +86,7 @@ export interface InvitationResponse {
 function flattenBookRow<T extends Record<string, unknown>>(row: T): T {
   const lane = (row.lane ?? {}) as Record<string, unknown>;
   const { id: laneId, ...laneFields } = lane;
-  // The lane currency can prefill a new quote. A saved rate has only its invitation's currency.
+  // A saved rate has only its invitation's confirmed currency.
   return { ...laneFields, rfx_lane_id: laneId, ...row, ...(row.bid_rate != null ? { currency: row.bid_currency ?? null } : {}) };
 }
 
@@ -426,7 +426,7 @@ export function offerForm(lane: BookLane): OfferForm {
   const available = lane.equipment_available;
   return {
     bid_rate: numberText(lane.bid_rate),
-    currency: str(lane.currency).trim().toUpperCase() || (isRevision(lane) ? "" : "USD"),
+    currency: isRevision(lane) ? str(lane.bid_currency).trim().toUpperCase() : "",
     weekly_capacity: numberText(lane.weekly_capacity),
     transit_days: numberText(lane.transit_days),
     valid_through: str(lane.valid_through).slice(0, 10),

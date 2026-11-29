@@ -274,6 +274,7 @@ export function QuotePanel({
             <option value="USD">USD</option>
             <option value="MXN">MXN</option>
             <option value="CAD">CAD</option>
+            {form.currency && !["USD", "MXN", "CAD"].includes(form.currency) && <option value={form.currency}>{form.currency}</option>}
           </select>
         </label>
       </div>

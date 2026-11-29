@@ -45,6 +45,7 @@ const lanes=['Albany','Fort Worth','Houston'].map((d,i)=>({rfx_lane_id:uid(i+10)
   // Última ruta pendiente con recarga lenta: el panel no deja enviarla otra vez.
   before=served;
   await panel.getByLabel('Tarifa all-in *').fill('3590');
+  await panel.locator('.w-currency select').selectOption('USD');
   await panel.getByRole('button',{name:'Enviar oferta',exact:true}).click();
   await panel.getByText('Oferta enviada. Estamos actualizando tus rutas.').waitFor();
   assert.equal(await panel.getByRole('button',{name:/Enviar/}).count(),0,'sin botón para reenviar mientras llega la recarga');
@@ -59,6 +60,7 @@ const lanes=['Albany','Fort Worth','Houston'].map((d,i)=>({rfx_lane_id:uid(i+10)
   await panel.getByText(/Ruta \d de 3/).waitFor();
   await row('Albany').getByRole('button',{name:'Cotizar'}).click();
   await panel.getByLabel('Tarifa all-in *').fill('4200');
+  await panel.locator('.w-currency select').selectOption('USD');
   failReload=true;
   await panel.getByRole('button',{name:'Enviar oferta',exact:true}).click();
   await page.getByRole('alert').filter({hasText:'no pudimos actualizar tus rutas'}).waitFor();

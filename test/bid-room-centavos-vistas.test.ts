@@ -101,7 +101,7 @@ it.each([
     comparison ? ["MX$1,730.25", "MX$2,000.50", "1,760.75"] : ["CA$1,730.25", "1,750.50", "1,760.75"]);
 });
 
-it("una ruta sin oferta muestra la celda vacía y conserva el valor inicial del formulario", async () => {
+it("una ruta sin oferta deja en blanco el importe y pide elegir la moneda", async () => {
   vi.mocked(callRfxBidApi).mockResolvedValueOnce({ carrier_book: { invited: [{
     lane: { id: "lane1", currency: "USD" }, rfx_event_id: "event1", invitation_token: "fixture",
     bid_rate: null,
@@ -109,8 +109,8 @@ it("una ruta sin oferta muestra la celda vacía y conserva el valor inicial del 
   const lanes = eventLanes((await getInvitation("fixture-book")).carrier_book, "event1");
   await renderQuotes(lanes, lanes[0]);
   expect(container.querySelector(".c-offer")?.textContent).toBe("—");
-  expect(offerForm(lanes[0]).currency).toBe("USD");
-  expect(container.querySelector(".w-currency option:checked")?.getAttribute("value")).toBe("USD");
+  expect(offerForm(lanes[0]).currency).toBe("");
+  expect(container.querySelector(".w-currency option:checked")?.getAttribute("value")).toBe("");
   await act(async () => root.render(createElement(MyRanking, { lanes, mode: "open_leaderboard", onComplete: noop })));
   expect(container.querySelector("tbody td:nth-child(2)")?.textContent).toBe("—");
   expect(callRfxBidApi).toHaveBeenCalledTimes(1);

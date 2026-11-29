@@ -38,6 +38,7 @@ const lanes=['Albany','Fort Worth','Houston','Trenton','Ridgeway','Windsor'].map
   assert.ok(await page.evaluate(()=>document.querySelector('.croom-hoja').contains(document.activeElement)),'Shift+Tab desde el título se queda en la hoja');
   // Tarifa, y capacidad que se copia a las demás rutas.
   await sheet.getByLabel('Tarifa all-in *').fill('2380');
+  await sheet.locator('.w-currency select').selectOption('USD');
   await sheet.locator('summary').click();
   await sheet.getByLabel('Capacidad/sem').fill('4');
   await sheet.getByLabel(/Usar la misma capacidad/).check();
@@ -46,6 +47,7 @@ const lanes=['Albany','Fort Worth','Houston','Trenton','Ridgeway','Windsor'].map
   await sheet.getByRole('button',{name:'Enviar y seguir con la ruta 3'}).click();
   await sheet.getByText('Ruta 3 de 6').waitFor();
   await sheet.getByLabel('Tarifa all-in *').fill('3590');
+  await sheet.locator('.w-currency select').selectOption('USD');
   assert.equal(served,before,'la recarga sigue en camino mientras se escribe');
   const enviada=page.getByRole('row').filter({hasText:'Fort Worth'});
   assert.ok((await enviada.innerText()).includes('Enviada'),'la ruta enviada se ve enviada antes de la recarga');
@@ -70,15 +72,18 @@ const lanes=['Albany','Fort Worth','Houston','Trenton','Ridgeway','Windsor'].map
   await sheet.getByRole('button',{name:'Enviar y seguir con la ruta 4'}).click();
   await sheet.getByText('Ruta 4 de 6').waitFor();
   await sheet.getByLabel('Tarifa all-in *').fill('2950');
+  await sheet.locator('.w-currency select').selectOption('USD');
   await sheet.getByRole('button',{name:'Enviar y seguir con la ruta 5'}).click();
   await sheet.getByText('Ruta 5 de 6').waitFor();
   await sheet.getByLabel('Tarifa all-in *').fill('3100');
+  await sheet.locator('.w-currency select').selectOption('USD');
   await sheet.getByRole('button',{name:'Enviar y seguir con la ruta 6'}).click();
   await sheet.getByText('Ruta 6 de 6').waitFor();
   assert.equal(await sheet.getByRole('button',{name:/Enviar y seguir/}).count(),0,'sin rutas pendientes no promete otra');
   // Mientras la oferta se envía la hoja no se cierra (Cerrar, Escape ni el fondo): si falla, el error se ve ahí.
   slow=false;slowSubmit=true;failNext=true;
   await sheet.getByLabel('Tarifa all-in *').fill('2800');
+  await sheet.locator('.w-currency select').selectOption('USD');
   await sheet.getByRole('button',{name:'Enviar oferta',exact:true}).click();
   await page.waitForTimeout(300);
   assert.ok(await sheet.getByRole('button',{name:'Cerrar'}).isDisabled(),'Cerrar espera al envío');

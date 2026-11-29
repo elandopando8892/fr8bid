@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorApi } from "../cliente/api";
+import { leerMonto, monedaDistinta } from "../dominio/montos";
 import { describirModelo, eleccionModeloCarrier, modeloEfectivo, modelosAceptados, nombreModelo } from "../dominio/modelo";
 import { aCarga, Confirmar, dinero, EstadoVista, fecha, Prueba, type Carga } from "./comun";
 import { textoObjetivo } from "./condiciones";
@@ -22,7 +23,7 @@ const NOMBRE_RUBRO: Record<string, string> = {
 export function LigaCarrier({ token }: { token: string }) {
   const { api, listo } = useSesion();
   const [carga, setCarga] = useState<Carga<any>>({ tipo: "cargando" });
-  const [form, setForm] = useState({ bid_rate: "", currency: "USD", commercial_model: "", weekly_capacity: "", transit_days: "", valid_through: "", notes: "" });
+  const [form, setForm] = useState({ bid_rate: "", currency: "", commercial_model: "", weekly_capacity: "", transit_days: "", valid_through: "", notes: "" });
   const [rubros, setRubros] = useState<Record<string, string>>({});
   // Condiciones de la ruta (R1): respuesta, dato y comentario por rubric_key.
   const [conds, setConds] = useState<Record<string, { answer: string; value: string; comment: string }>>({});
@@ -120,10 +121,17 @@ export function LigaCarrier({ token }: { token: string }) {
           className="tarjeta formulario"
           onSubmit={(e) => {
             e.preventDefault();
+            if (!form.currency) return;
+            const tarifa = leerMonto(form.bid_rate);
+            const otraMoneda = monedaDistinta(form.bid_rate, form.currency);
+            if (tarifa === null || !Number.isFinite(tarifa) || tarifa <= 0 || otraMoneda) {
+              setMsg({ ok: false, texto: otraMoneda || "Revisa la tarifa y usa un importe positivo de hasta dos decimales." });
+              return;
+            }
             hacer(
               () =>
                 api.enviarOferta(token, {
-                  bid_rate: n(form.bid_rate),
+                  bid_rate: tarifa,
                   currency: form.currency,
                   bid_currency: form.currency,
                   // Elegir modelo es opcional: sin elección, Rateware usa el único del evento o lo deja «sin elegir».
