@@ -64,6 +64,18 @@ export const copy = {
     "es": "Margen",
     "en": "Margin"
   },
+  "ventaNoPositiva": {
+    "es": "La venta tiene que ser mayor que cero.",
+    "en": "The sell rate must be greater than zero."
+  },
+  "ventaBajoCosto": {
+    "es": "La venta queda abajo del costo: el markup no puede ser negativo.",
+    "en": "The sell rate is below cost: the markup cannot be negative."
+  },
+  "sinMargen": {
+    "es": "Sin margen: la venta es igual al costo. Revisa el markup antes de enviar.",
+    "en": "No margin: the sell rate equals the cost. Check the markup before sending."
+  },
   "text016": {
     "es": "Los costos no pueden ser negativos.",
     "en": "Costs cannot be negative."

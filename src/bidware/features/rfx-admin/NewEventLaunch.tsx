@@ -244,7 +244,7 @@ export function NewEventLaunch({
       if (!campaignId) throw new Error(tr("text441"));
       for (const draftChannel of channels) {
         setStep(tr("text442", draftChannel === "email" ? "Email" : "WhatsApp"));
-        await generateOutreachDrafts({ campaign_id: campaignId, channel: draftChannel, operation_id: ids[draftChannel as "email" | "whatsapp"] });
+        await generateOutreachDrafts({ campaign_id: campaignId, rfx_event_id: eventId, channel: draftChannel, operation_id: ids[draftChannel as "email" | "whatsapp"] });
       }
       // Launching opens the Bid Room (2026-09-29): a draft never shows on the
       // public board. Last, so a failed step above leaves nothing half open.

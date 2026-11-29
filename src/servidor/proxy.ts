@@ -13,12 +13,12 @@ import { detalle } from "../cliente/mapear.js";
 import { UUID_RATEWARE } from "../dominio/operacion.js";
 import { paginaTarifario } from "../mcp/tarifario.js";
 import { claveCampana, esPlantillaInvitacion } from "../dominio/invitacion.js";
-import { esProtegido } from "../dominio/protegidos.js";
+import { esProtegido, mencionaProtegido } from "../dominio/protegidos.js";
 import { bloqueoDesierta, bloqueoReabrirRuta } from "../dominio/acciones-mesa.js";
 import { textoModelosAceptados } from "../dominio/modelo.js";
 import { huellaPropuesta, lanesParaRateware, propuestaDelEvento, rutasDelEvento, textoFaltan } from "../dominio/propuesta.js";
 import { parseAcceptedCommercialModels, teamDefinedCommercialModel } from "../dominio/modelosAceptados.js";
-import { candadosAdjudicacion, hoyMexico, puedeAdjudicar } from "../dominio/recorrido.js";
+import { activas, bloqueoVersionEntrega, candadosAdjudicacion, hoyMexico, primario, puedeAdjudicar } from "../dominio/recorrido.js";
 import { revisionesVigentes } from "../dominio/revision.js";
 import { MAX_REGISTROS } from "../dominio/contactos.js";
 import { CAJAS_FAMILIA, POR_PAGINA } from "../dominio/segmento.js";
@@ -40,6 +40,7 @@ function esConsultaSegmento(body: Record<string, unknown>) {
 
 // Forma de uuid (el simulado usa prefijos legibles como «ven00000-…»).
 const UUID = /^[0-9a-z]{8}-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{12}$/i;
+const UUID_RECIBO = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const DOMINIO = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i;
 
 function esConsultaContactos(body: Record<string, unknown>) {
@@ -70,7 +71,7 @@ export interface Respuesta {
 export type Enviar = (servicio: Servicio, body: Record<string, unknown>, autorizacion: string | null) => Promise<Respuesta>;
 
 export const LECTURAS: Record<Servicio, Set<string>> = {
-  "rateware-api": new Set(["list_carrier_tariff_candidates", "preview_rfx_event_creation", "preview_rfx_event_reopen", "list_rfx_events", "list_rfx_detail", "list_rfx_segment_confirmations", "list_outreach_messages", "list_rfx_condition_catalog", "list_rfx_lane_conditions", "list_rfx_invitation_wave_reviews", "carrier_recommendations", "list_rateware", "list_rfx_carrier_replies", "get_rfx_carrier_reply", "list_rfx_reply_readings", "list_rfx_reply_inbox", "list_outreach_campaigns", "list_outreach_templates", "list_vendors", "list_contact_history", "list_carrier_list_templates", "get_carrier_list_template", "get_rfx_shipper_proposal"]),
+  "rateware-api": new Set(["lookup_rfx_award_receipt", "list_carrier_tariff_candidates", "preview_rfx_event_creation", "preview_rfx_event_reopen", "list_rfx_events", "list_rfx_detail", "list_rfx_segment_confirmations", "list_outreach_messages", "list_rfx_condition_catalog", "list_rfx_lane_conditions", "list_rfx_invitation_wave_reviews", "carrier_recommendations", "list_rateware", "list_rfx_carrier_replies", "get_rfx_carrier_reply", "list_rfx_reply_readings", "list_rfx_reply_inbox", "list_outreach_campaigns", "list_outreach_templates", "list_vendors", "list_contact_history", "list_carrier_list_templates", "get_carrier_list_template", "get_rfx_shipper_proposal"]),
   "rfx-bid-api": new Set(["get_invitation"])
 };
 
@@ -172,6 +173,7 @@ export const SOLO_SIMULADO: Record<Servicio, Set<string>> = {
 // Fr8Bid, además de generar avisos. La entrega solo sale por
 // closeout_awarded_rfx_to_rateware; el cierre a ofertas es mover due_date.
 const ESTADOS_DE_CIERRE = new Set(["closed", "awarded", "archived"]);
+const CAMPOS_EVENTO = new Set(["status", "due_date", "notes", "accepted_commercial_models"]);
 
 const CLAVES_SECRETAS = /^(token|token_digest|token_hash|bid_link|invitation_token(_encrypted|_hash|_ciphertext|_digest)?)$/i;
 
@@ -180,11 +182,100 @@ const CLAVES_SECRETAS = /^(token|token_digest|token_hash|bid_link|invitation_tok
 const TOKEN_EN_TEXTO = /([?&](?:amp;)?token=)[^&\s"'<>]+/gi;
 
 export function sinSecretos(x: any): any {
-  if (typeof x === "string") return x.replace(TOKEN_EN_TEXTO, "$1[oculto]");
+  if (typeof x === "string") {
+    const directo = x.replace(TOKEN_EN_TEXTO, "$1[oculto]");
+    if (!/[%&]/.test(x)) return directo;
+    const normal = normalizarNoReservados(directo);
+    const limpio = normal.replace(TOKEN_EN_TEXTO, "$1[oculto]");
+    return limpio === normal ? directo : limpio;
+  }
   if (Array.isArray(x)) return x.map(sinSecretos);
   if (x && typeof x === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(x)) if (!CLAVES_SECRETAS.test(k)) out[k] = sinSecretos(v);
+    return out;
+  }
+  return x;
+}
+
+// Para /api/funcion: solo se quitan los tokens de invitación de los carriers. Las ligas
+// que el equipo genera (perfil, RFI, hoja web) viajan en `token`/`url` y se copian
+// para mandarlas; la del Bid Room dentro de un texto sale con una marca (ver abajo).
+const TOKENS_DE_INVITACION = /^(bid_link|invitation_token(_encrypted|_hash|_ciphertext|_digest)?)$/i;
+// La liga del Bid Room dentro de un texto (borradores, mensajes) actúa como el carrier:
+// el equipo ve una marca estable en su lugar. Misma liga, misma marca, así la revisión
+// masiva sigue detectando una liga repetida entre carriers; el token no se puede recuperar.
+// También codificada dentro de otra URL (el «body» de un enlace de Gmail: %2F, %3F, %26, %3D, y %25 si va doble).
+const LIGA_BID_ROOM = /((?:\/|%(?:25)?2F)rfx-bid(?:\.html)?(?:\/|%(?:25)?2F)?(?:\?|%(?:25)?3F)(?:[^\s"'<>#]*?(?:&|%(?:25)?26)(?:amp;)?)?token(?:=|%(?:25)?3D))((?:[^&#\s"'<>%]|%(?!(?:25)?(?:2[03267]|3[CE]|0[9AD]))(?:25)?[0-9A-Fa-f]{2})+)/gi;
+function marca(token: string): string {
+  // cyrb53: sin dependencias (este archivo también corre en el navegador en modo simulado).
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < token.length; i++) {
+    const c = token.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `oculto-${(4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)}`;
+}
+// Un carácter no reservado codificado (%74 = «t», %2574 si va doble) es la misma URL
+// (RFC 3986 §6.2.2.2): se decodifica antes de buscar la liga, así `?%74oken=` no se escapa.
+const NO_RESERVADO_CODIFICADO = /%(?:25)?([46][1-9A-F]|[57][0-9A]|3[0-9]|2D|2E|5F|7E)/gi;
+// En un html_body el navegador también lee entidades: «&#116;oken», «&#x74;oken», «&amp;#116;oken», «&equals;».
+const ENTIDAD_NUMERICA = /&(?:amp;)?#(?:0*(\d{1,7})|[xX]0*([0-9a-fA-F]{1,6}));?/g;
+const ENTIDAD_CON_NOMBRE = /&(?:amp;)?(equals|quest|sol|period|lowbar|colon|num|amp);/gi;
+const ENTIDADES: Record<string, string> = { equals: "=", quest: "?", sol: "/", period: ".", lowbar: "_", colon: ":", num: "#", amp: "&" };
+function normalizarNoReservados(texto: string): string {
+  let antes = "";
+  let ahora = texto;
+  for (let i = 0; i < 3 && ahora !== antes; i++) {
+    antes = ahora;
+    ahora = ahora
+      .replace(NO_RESERVADO_CODIFICADO, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(ENTIDAD_NUMERICA, (todo, dec: string | undefined, hex: string | undefined) => {
+        const c = dec !== undefined ? parseInt(dec, 10) : parseInt(hex as string, 16);
+        // Solo ASCII visible, y nunca < > " ' (no se arma marcado nuevo dentro de un html_body).
+        return c >= 0x21 && c <= 0x7e && !"<>\"'".includes(String.fromCharCode(c)) ? String.fromCharCode(c) : todo;
+      })
+      .replace(ENTIDAD_CON_NOMBRE, (todo, nombre: string) => ENTIDADES[nombre.toLowerCase()] ?? todo);
+  }
+  return ahora;
+}
+// La misma credencial escrita distinto (abc, %61bc, %2561bc) lleva la misma marca, así la
+// revisión masiva sigue viendo una liga repetida entre carriers.
+function tokenCanonico(token: string): string {
+  let t = token;
+  for (let i = 0; i < 3; i++) {
+    let siguiente: string;
+    try {
+      siguiente = decodeURIComponent(t);
+    } catch {
+      break;
+    }
+    if (siguiente === t) break;
+    t = siguiente;
+  }
+  return t;
+}
+function reemplazarLigas(texto: string): string {
+  return texto.replace(LIGA_BID_ROOM, (_, antes: string, token: string) => `${antes}${token.startsWith("oculto-") ? token : marca(tokenCanonico(token))}`);
+}
+export function ocultarLigasBidRoom(texto: string): string {
+  const directo = reemplazarLigas(texto);
+  if (!/[%&]/.test(texto)) return directo;
+  // Con codificación: se normaliza y, si ahí aparece una liga que el texto original no mostraba, sale la versión normalizada.
+  const normal = normalizarNoReservados(directo);
+  const limpio = reemplazarLigas(normal);
+  return limpio === normal ? directo : limpio;
+}
+
+export function sinTokensDeInvitacion(x: any): any {
+  if (typeof x === "string") return ocultarLigasBidRoom(x);
+  if (Array.isArray(x)) return x.map(sinTokensDeInvitacion);
+  if (x && typeof x === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(x)) if (!TOKENS_DE_INVITACION.test(k)) out[k] = sinTokensDeInvitacion(v);
     return out;
   }
   return x;
@@ -209,6 +300,9 @@ export interface OpcionesProxy {
   real?: boolean;
   hoy?: () => string;
   timeoutMs?: number;
+  // /api/funcion (Cola de Bidware): solo invitaciones e intentos; los avisos de
+  // adjudicación salen únicamente desde la página del evento (regla 6).
+  sinAvisosDeAdjudicacion?: boolean;
 }
 
 const error = (status: number, code: string, mensaje: string, extra: Record<string, unknown> = {}): Respuesta => ({
@@ -216,6 +310,105 @@ const error = (status: number, code: string, mensaje: string, extra: Record<stri
   body: { error: mensaje, code, ...extra },
   headers: {}
 });
+
+// /api/funcion (módulos de Bidware): candados con lectura fresca para lo que esos
+// módulos sí usan. Publicar (status «open») solo desde borrador; los datos del
+// evento (cliente, nombre, plazo…) solo se editan mientras sigue en borrador, y
+// preparar invitaciones exige el evento abierto.
+export async function candadosDeFuncion(body: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy): Promise<Respuesta | null> {
+  const action = String(body.action || "");
+  if (action === "generate_outreach_drafts") {
+    // La Cola de Bidware prepara por campaña: el evento se toma de la campaña, nunca del cliente.
+    const evento = await eventoDeLaCampana(body, autorizacion, op);
+    if ("status" in evento) return evento;
+    // El lanzamiento prepara los borradores antes de publicar: en borrador también se vale
+    // (preparar no envía; enviar exige el evento abierto).
+    return guardaEventoAbierto({ ...body, event_id: evento.id }, autorizacion, op, { tambienBorrador: true });
+  }
+  if (action === "send_whatsapp_outreach_messages") return guardaWhatsappDeLaCola(body, autorizacion, op);
+  if (action !== "update_rfx_event") return null;
+  const patch = body.patch && typeof body.patch === "object" ? (body.patch as Record<string, unknown>) : null;
+  if (body.id != null && body.event_id != null && String(body.id) !== String(body.event_id))
+    return error(400, "EVENTO_CONTRADICTORIO", "La solicitud trae dos eventos distintos.");
+  const eventId = body.id ?? body.event_id;
+  if (!patch || !eventId) return error(400, "FALTA_EVENTO", "update_rfx_event necesita el evento y patch.");
+  const lectura = await leerDetalle(eventId, autorizacion, op);
+  if (lectura === "sin_respuesta") return error(504, "SIN_RESPUESTA", "No se pudo comprobar el evento. No se cambió nada.");
+  if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
+  if (String(lectura.body?.event?.status || "").trim().toLowerCase() !== "draft")
+    return error(409, "EVENTO_NO_BORRADOR", "El evento ya se publicó: cámbialo desde la página del evento.");
+  // La lectura no basta (otra sesión puede publicarlo entretanto): Rateware lo vuelve a comprobar al escribir.
+  if (body.expected_status != null && body.expected_status !== "draft")
+    return error(400, "ESTADO_ESPERADO_INVALIDO", "Desde aquí el evento solo se cambia en borrador.");
+  body.expected_status = "draft";
+  return null;
+}
+
+// La campaña se busca en la lectura completa del evento (el catálogo global se corta en 100).
+async function eventoDeLaCampana(body: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy): Promise<{ id: string } | Respuesta> {
+  if (!body.campaign_id) return error(400, "FALTA_CAMPANA", "Preparar invitaciones necesita la campaña.");
+  if (body.event_id != null && body.rfx_event_id != null && String(body.event_id) !== String(body.rfx_event_id))
+    return error(400, "EVENTO_CONTRADICTORIO", "La solicitud trae dos eventos distintos.");
+  const pedido = body.rfx_event_id ?? body.event_id;
+  if (!pedido) return error(400, "FALTA_EVENTO", "Preparar invitaciones necesita el evento de la campaña.");
+  if (esProtegido(pedido)) return error(404, "NOT_FOUND", "No encontrado.");
+  let campanas: Respuesta;
+  try {
+    campanas = await conLimite(op.enviar("rateware-api", { action: "list_outreach_campaigns", rfx_event_id: pedido }, autorizacion), op.timeoutMs ?? 25000);
+  } catch {
+    return error(504, "SIN_RESPUESTA", "No se pudo comprobar la campaña. No se preparó nada.");
+  }
+  if (campanas.status !== 200) return { ...campanas, body: sinSecretos(campanas.body) };
+  const b = campanas.body ?? {};
+  if (b.complete !== true || b.has_more === true || String(b.rfx_event_id ?? "") !== String(pedido))
+    return error(409, "CAMPANA_NO_VERIFICADA", "No pude leer completas las campañas del evento. No se preparó nada.");
+  const c = ((b.rows || []) as any[]).find((x) => x?.id === body.campaign_id);
+  if (!c) return error(409, "CAMPANA_DE_OTRO_EVENTO", "La campaña no es de este evento. No se preparó nada.");
+  if (String(c.rfx_event_id ?? "") !== String(pedido)) return error(409, "CAMPANA_DE_OTRO_EVENTO", "La campaña es de otro evento. No se preparó nada.");
+  return { id: String(pedido) };
+}
+
+// WhatsApp de la Cola: cada mensaje del evento indicado, por WhatsApp, con su versión y
+// su aprobación, y el evento abierto. Rateware además exige la aprobación firmada.
+async function guardaWhatsappDeLaCola(body: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy): Promise<Respuesta | null> {
+  const eventId = body.rfx_event_id;
+  if (!eventId) return error(400, "FALTA_EVENTO", "Enviar WhatsApp necesita el evento.");
+  const ids: unknown[] = Array.isArray(body.ids) ? body.ids : [];
+  const versiones = new Map<unknown, any>((Array.isArray(body.expected_versions) ? body.expected_versions : []).map((v: any) => [v?.id, v]));
+  if (!ids.length || ids.some((id) => !id || !versiones.get(id)?.updated_at || !versiones.get(id)?.whatsapp_approval))
+    return error(400, "SIN_VERSION", "Cada WhatsApp necesita su versión y su aprobación.");
+  if (body.confirmed !== true || body.confirmation_action !== "send_whatsapp_outreach_messages") return error(400, "SIN_CONFIRMAR", "Enviar requiere confirmación explícita.");
+  let mensajes: Respuesta;
+  try {
+    mensajes = await conLimite(leerMensajes(eventId, ids, autorizacion, op), op.timeoutMs ?? 25000);
+  } catch {
+    return error(504, "SIN_RESPUESTA", "No se pudieron comprobar los mensajes. No se envió nada.");
+  }
+  if (mensajes.status !== 200) return { ...mensajes, body: sinSecretos(mensajes.body) };
+  const porId = new Map(((mensajes.body?.rows || []) as any[]).map((m) => [m?.id, m]));
+  for (const id of ids) {
+    const m = porId.get(id);
+    if (!m || m.channel !== "whatsapp" || String(m.rfx_event_id ?? "") !== String(eventId))
+      return error(409, "MENSAJE_AJENO", "Un mensaje no es un WhatsApp de este evento. No se envió nada.");
+    if (m.updated_at !== versiones.get(id).updated_at)
+      return error(409, "VERSION_CAMBIO", "Un mensaje cambió desde que lo revisaste. Revísalo otra vez; no se envió nada.");
+  }
+  const lectura = await leerDetalle(eventId, autorizacion, op);
+  if (lectura === "sin_respuesta") return error(504, "SIN_RESPUESTA", "No se pudo comprobar el evento. No se envió nada.");
+  if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
+  if (detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico() }).evento.estado !== "abierto")
+    return error(409, "EVENTO_CERRADO", "El evento ya no recibe ofertas: no se envían WhatsApp.");
+  // El carrier tiene que seguir invitado: una invitación retirada no recibe recordatorios.
+  const vigentes = invitacionesVigentes(lectura.body);
+  for (const id of ids) {
+    const m = porId.get(id);
+    const vendor = String(m?.vendor_id || "");
+    const invitado = m?.rfx_lane_vendor_id ? vigentes.get(String(m.rfx_lane_vendor_id)) === vendor : [...vigentes.values()].includes(vendor);
+    if (!vendor || !invitado) return error(409, "CARRIER_NO_INVITADO", "Un carrier ya no está invitado a este evento. No se envió nada.");
+  }
+  // La marca «Revisado» pudo quitarse después de aprobar el mensaje.
+  return comprobarRevisados(eventId, ids.map((id) => String(porId.get(id)?.vendor_id || "")), autorizacion, op, "No se envió nada.");
+}
 
 export async function manejar(
   servicio: Servicio,
@@ -230,8 +423,53 @@ export async function manejar(
   if (servicio === "rateware-api" && !autorizacion) return error(401, "SIN_SESION", "Inicia sesión para continuar.");
   if (servicio === "rfx-bid-api" && !body?.token) return error(404, "NOT_FOUND", "La liga no es válida.");
 
-  for (const clave of ["event_id", "rfx_event_id", "id"]) {
-    if (esProtegido(body?.[clave])) return error(404, "NOT_FOUND", "No encontrado.");
+  // HDships en cualquier parte del cuerpo (ids[], lane_ids[], mayúsculas, espacios).
+  if (mencionaProtegido(body)) return error(404, "NOT_FOUND", "No encontrado.");
+
+  // Antes de exigir permiso de escritura: una petición antigua completa solo puede consultar su recibo.
+  if (servicio === "rateware-api" && (action === "lookup_rfx_award_receipt" ||
+      (action === "award_rfx_lane_vendor" && body!.expected_updated_at == null && body!.operation_id))) {
+    const legacy = action === "award_rfx_lane_vendor";
+    const faltaVersion = () => error(409, "VERSION_REQUERIDA", "No se pudo confirmar una adjudicación anterior con estos datos. Recarga el evento y revisa la oferta antes de confirmar una decisión nueva.");
+    const b = body!;
+    if (!UUID.test(String(b.event_id)) || !UUID.test(String(b.rfx_lane_vendor_id)) || !UUID_RECIBO.test(String(b.operation_id)) ||
+        !["primary", "backup"].includes(String(b.award_role)) || typeof b.award_reason !== "string" || !b.award_reason.trim() ||
+        (b.award_notes != null && typeof b.award_notes !== "string") ||
+        [b.id, b.invitation_id].some(id => id !== undefined && id !== b.rfx_lane_vendor_id) ||
+        (b.rfx_event_id !== undefined && b.rfx_event_id !== b.event_id) || (b.notes !== undefined && b.notes !== b.award_notes))
+      return legacy ? faltaVersion() : error(400, "INVALID_INPUT", "Indica el evento, la participación y los datos de la operación original.");
+    const versionada = b.expected_updated_at != null;
+    if ((!legacy && !versionada && b.confirma_sin_vigencia !== undefined) || versionada && (typeof b.expected_updated_at !== "string" || !Number.isFinite(Date.parse(b.expected_updated_at)) ||
+        typeof b.confirma_sin_vigencia !== "boolean"))
+      return error(400, "INVALID_INPUT", "Indica la versión y la confirmación de vigencia originales.");
+    const evidencia = versionada ? { expected_updated_at: b.expected_updated_at, confirma_sin_vigencia: b.confirma_sin_vigencia } : {};
+    const consulta = {
+      ...evidencia,
+      action: "lookup_rfx_award_receipt", event_id: String(b.event_id).toLowerCase(), rfx_lane_vendor_id: String(b.rfx_lane_vendor_id).toLowerCase(),
+      operation_id: String(b.operation_id).toLowerCase(), award_role: b.award_role, award_reason: b.award_reason.trim(),
+      ...(typeof b.award_notes === "string" ? { award_notes: b.award_notes.trim() } : {})
+    };
+    let lectura: Respuesta;
+    try {
+      lectura = await conLimite(op.enviar(servicio, consulta, autorizacion), op.timeoutMs ?? 25000);
+    } catch {
+      return legacy ? faltaVersion() : error(504, "SIN_RESPUESTA", "No se pudo consultar el recibo en Rateware.");
+    }
+    if (lectura.status !== 200) {
+      if (legacy && ![401, 403, 404, 409].includes(lectura.status)) return faltaVersion();
+      return { ...lectura, body: sinSecretos(lectura.body) };
+    }
+    const r = lectura.body;
+    const headers = { "Cache-Control": "private, no-store" };
+    if (r?.found === false) return legacy ? faltaVersion() : { status: 200, body: { found: false }, headers };
+    if (r?.found !== true || r.event_id !== consulta.event_id || r.rfx_lane_vendor_id !== consulta.rfx_lane_vendor_id ||
+        r.operation_id !== consulta.operation_id || r.award_role !== consulta.award_role ||
+        (versionada && (r.expected_updated_at !== b.expected_updated_at || r.confirma_sin_vigencia !== b.confirma_sin_vigencia)))
+      return legacy ? faltaVersion() : error(502, "RECIBO_INCIERTO", "Rateware no devolvió un recibo verificable.");
+    return { status: 200, headers, body: {
+      found: true, event_id: r.event_id, rfx_lane_vendor_id: r.rfx_lane_vendor_id, operation_id: r.operation_id,
+      ...evidencia, award_role: r.award_role, ...(legacy ? { idempotent: true, row: { id: r.rfx_lane_vendor_id } } : {})
+    } };
   }
 
   if (action === "carrier_recommendations") {
@@ -275,12 +513,30 @@ export async function manejar(
   if (action === "update_rfx_event") {
     const patch = body?.patch && typeof body.patch === "object" ? (body.patch as Record<string, unknown>) : null;
     if (!patch) return error(400, "FALTA_PATCH", "update_rfx_event necesita patch.");
-    if (ESTADOS_DE_CIERRE.has(String(patch.status ?? "").toLowerCase())) {
+    if (body?.id != null && body?.event_id != null && String(body.id) !== String(body.event_id))
+      return error(400, "EVENTO_CONTRADICTORIO", "La solicitud trae dos eventos distintos.");
+    // Solo lo que cambia la página del evento: publicar o restaurar, cerrar a
+    // ofertas (plazo y nota) y los modelos que acepta. Nada de shipper, rutas ni dueño.
+    const ajenos = Object.keys(patch).filter((k) => !CAMPOS_EVENTO.has(k));
+    if (ajenos.length) return error(400, "CAMPOS_NO_PERMITIDOS", `Desde Fr8Bid no se cambia ${ajenos.join(", ")} del evento.`);
+    if ("status" in patch && !["open", "draft"].includes(String(patch.status ?? "").trim().toLowerCase()) && !ESTADOS_DE_CIERRE.has(String(patch.status ?? "").trim().toLowerCase()))
+      return error(400, "ESTADO_INVALIDO", "El evento solo se publica o se restaura desde aquí.");
+    if (ESTADOS_DE_CIERRE.has(String(patch.status ?? "").trim().toLowerCase())) {
       return error(409, "CIERRE_POR_ENTREGA", "Cerrar el evento en Rateware es la entrega: usa «Entregar a Rateware», que lleva su operation_id.");
     }
-    if (String(patch.status ?? "").toLowerCase() === "draft") {
+    if (String(patch.status ?? "").trim().toLowerCase() === "draft") {
       const bloqueo = await guardaRestaurar(body!, patch, autorizacion, op);
       if (bloqueo) return bloqueo;
+    }
+    if (String(patch.status ?? "").trim().toLowerCase() === "open") {
+      // Publicar es solo desde borrador: «open» sobre un archivado o adjudicado lo reabriría sin candados.
+      const lectura = await leerDetalle(body!.event_id ?? body!.id, autorizacion, op);
+      if (lectura === "sin_respuesta") return error(504, "SIN_RESPUESTA", "No se pudo comprobar el evento. No se publicó.");
+      if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
+      if (String(lectura.body?.event?.status || "").trim().toLowerCase() !== "draft")
+        return error(409, "EVENTO_NO_BORRADOR", "Solo se publica un evento en borrador. Para reabrir uno cerrado usa «Reabrir».");
+      // Y en la misma escritura: si otra sesión lo publicó o archivó entretanto, Rateware no aplica el cambio.
+      body!.expected_status = "draft";
     }
     // Los modelos que acepta el evento: solo la lista de claves o null (todos).
     // Rateware decide si todavía se pueden cambiar (bloqueo, adjudicaciones, estado).
@@ -327,6 +583,11 @@ export async function manejar(
     return error(400, "OPERACION_INVALIDA", "La entrega necesita un operation_id generado antes del primer intento.");
   }
 
+  if (action === "closeout_awarded_rfx_to_rateware" || action === "clear_rfx_award") {
+    const bloqueo = await guardaEntrega(action, body!, autorizacion, op);
+    if (bloqueo) return bloqueo;
+  }
+
   if (action === "draft_bid_room_carrier_message") {
     const texto = String(body?.body || "").trim();
     if (!texto || texto.length > 600) return error(400, "TEXTO_INVALIDO", "El texto del intento debe tener entre 1 y 600 caracteres.");
@@ -349,6 +610,10 @@ export async function manejar(
       if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
       if (String(lectura.body?.event?.status || "").toLowerCase() === "awarded")
         return error(409, "EVENTO_ADJUDICADO", "Un evento adjudicado no se archiva desde Fr8Bid.");
+      // Con una ruta ya adjudicada (aún sin entregar) tampoco: la adjudicación quedaría huérfana.
+      const conAdjudicacion = ((lectura.body?.lanes || []) as any[]).some((l) => (l.invitations || []).some((v: any) => v?.award_role === "primary" || v?.award_role === "backup"));
+      if (conAdjudicacion)
+        return error(409, "EVENTO_CON_ADJUDICACION", "El evento tiene rutas adjudicadas. Quita la adjudicación o entrégalo antes de archivarlo.");
     }
   }
 
@@ -388,12 +653,13 @@ export async function manejar(
   }
 
   if (action === "generate_outreach_drafts") {
-    const bloqueo = (await guardaCampanaDeEnvio(body!, autorizacion, op)) ?? (await guardaRevisados(body!, autorizacion, op));
+    const bloqueo = (await guardaCampanaDeEnvio(body!, autorizacion, op)) ?? (await guardaEventoAbierto(body!, autorizacion, op)) ?? (await guardaRevisados(body!, autorizacion, op));
     if (bloqueo) return bloqueo;
   }
 
+  const avisosYaEnviados: string[] = [];
   if (action === "generate_rfx_award_notices" || action === "send_outreach_messages") {
-    const bloqueo = await guardaAvisos(action, body!, autorizacion, op);
+    const bloqueo = await guardaAvisos(action, body!, autorizacion, op, avisosYaEnviados);
     if (bloqueo) return bloqueo;
   }
   if (action === "publish_rfx_shipper_proposal") {
@@ -416,7 +682,49 @@ export async function manejar(
   }
   const filtrado = filtrarProtegidos(respuesta.body);
   if (filtrado === null) return error(404, "NOT_FOUND", "No encontrado.");
+  if (avisosYaEnviados.length && respuesta.status >= 200 && respuesta.status < 300 && Number.isSafeInteger(filtrado?.sent) && filtrado.sent >= 0) {
+    return { ...respuesta, body: sinSecretos({ ...filtrado, sent: filtrado.sent + avisosYaEnviados.length, already_sent: avisosYaEnviados }) };
+  }
   return { status: respuesta.status, body: sinSecretos(filtrado), headers: respuesta.headers };
+}
+
+// Entregar a Rateware: cada participación adjudicada tiene que seguir en la versión
+// que se adjudicó (si el carrier o el equipo cambió la tarifa después, se entregaría
+// otro precio). Quitar una adjudicación: nunca después de la entrega.
+async function guardaEntrega(action: string, body: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy): Promise<Respuesta | null> {
+  const eventId = body.event_id ?? body.rfx_event_id;
+  if (!eventId) return error(400, "FALTA_EVENTO", "Esta acción necesita event_id.");
+  const lectura = await leerDetalle(eventId, autorizacion, op);
+  if (lectura === "sin_respuesta") return error(504, "SIN_RESPUESTA", "No se pudo comprobar el evento. No se escribió nada.");
+  if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
+  const estadoCrudo = String(lectura.body?.event?.status || "").trim().toLowerCase();
+  if (action === "clear_rfx_award") {
+    // Rateware toma `id` antes que `rfx_lane_vendor_id`: se valida uno solo y se manda ese mismo en los dos.
+    const participacion = body.rfx_lane_vendor_id ?? body.id;
+    if (!participacion) return error(400, "FALTA_PARTICIPACION", "Indica la participación.");
+    if (body.id !== undefined && body.rfx_lane_vendor_id !== undefined && String(body.id) !== String(body.rfx_lane_vendor_id))
+      return error(400, "PARTICIPACION_CONTRADICTORIA", "Llegaron dos participaciones distintas. No se quitó nada.");
+    const fila = ((lectura.body?.lanes || []) as any[]).flatMap((l) => l.invitations || []).find((v: any) => String(v?.id) === String(participacion));
+    if (!fila) return error(404, "NOT_FOUND", "La participación no pertenece a este evento.");
+    if (["awarded", "closed", "archived"].includes(estadoCrudo) || fila.rateware_closeout_at)
+      return error(409, "EVENTO_ENTREGADO", "El evento ya se entregó a Rateware: la adjudicación no se quita desde Fr8Bid.");
+    body.rfx_lane_vendor_id = participacion;
+    body.id = participacion;
+    return null;
+  }
+  // Reintento de una entrega ya hecha: Rateware devuelve el recibo guardado por operation_id.
+  if (estadoCrudo === "awarded") return null;
+  const d = detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico() });
+  for (const ruta of d.rutas) {
+    if (ruta.desiertaMotivo) continue;
+    if (!primario(ruta)) return error(409, "RFX_AWARD_INCOMPLETE", `La ruta ${ruta.numero} necesita un primario activo antes de entregar.`);
+    for (const p of activas(ruta)) {
+      if (!p.rol) continue;
+      if (bloqueoVersionEntrega(p))
+        return error(409, "OFERTA_CAMBIO_TRAS_ADJUDICAR", "Una oferta adjudicada cambió después de adjudicarla. Revalida la oferta desde la página del evento antes de entregar.", { rfx_lane_vendor_id: p.id });
+    }
+  }
+  return null;
 }
 
 // I3/I4/D4 del lado del servidor: la interfaz muestra los candados, pero aquí
@@ -425,6 +733,12 @@ export async function manejar(
 async function guardaAdjudicacion(body: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy): Promise<Respuesta | null> {
   if (!body.event_id) return error(400, "FALTA_EVENTO", "Adjudicar necesita event_id para comprobar los candados.");
   if (!String(body.award_reason || "").trim()) return error(400, "MOTIVO", "El motivo es obligatorio.");
+  if (typeof body.expected_updated_at !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/i.test(body.expected_updated_at) || !Number.isFinite(Date.parse(body.expected_updated_at)))
+    return error(409, "VERSION_REQUERIDA", "Falta la versión de la oferta que revisaste. Recarga la página del evento y consulta el estado antes de confirmar otra decisión.");
+  if (!UUID_RATEWARE.test(String(body.operation_id)) || !["primary", "backup"].includes(String(body.award_role)))
+    return error(400, "ADJUDICACION_INVALIDA", "Indica la operación y el rol de la adjudicación que confirmaste.");
+  if (!body.rfx_lane_vendor_id || [body.id, body.invitation_id].some((id) => id !== undefined && id !== body.rfx_lane_vendor_id))
+    return error(400, "PARTICIPACION_CONTRADICTORIA", "Indica una sola participación para esta adjudicación.");
   let lectura: Respuesta;
   let rubros: Respuesta;
   let condiciones: Respuesta;
@@ -673,6 +987,22 @@ async function guardaParticipaciones(action: string, body: Record<string, unknow
   if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
   const propias = new Set(((lectura.body?.lanes || []) as any[]).flatMap((l) => (l.invitations || []).map((v: any) => v.id)));
   if (ids.some((x) => !propias.has(x))) return error(404, "NOT_FOUND", "La participación no pertenece a este evento.");
+  const estado = detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico() }).evento.estado;
+  // Invitar o insistir solo con el evento recibiendo ofertas: con el plazo vencido
+  // el carrier recibiría una liga que ya no deja cotizar.
+  if ((action === "invite_rfx_lane_vendors" || action === "draft_bid_room_carrier_message") && estado !== "abierto")
+    return error(409, "EVENTO_CERRADO", "El evento ya no recibe ofertas. Reábrelo o extiende el plazo antes de invitar o insistir.");
+  // Una tarifa nueva sobre una participación adjudicada cambiaría el precio que se
+  // entrega a Rateware sin volver a adjudicar.
+  const filaDe = (id: unknown) => ((lectura.body?.lanes || []) as any[]).flatMap((l) => l.invitations || []).find((v: any) => v.id === id);
+  const conTarifa = (action === "update_rfx_bid" || action === "capture_rfx_bid_if_empty") && (body.patch as any)?.bid_rate !== null && (body.patch as any)?.bid_rate !== undefined;
+  if (conTarifa) {
+    const fila = filaDe(body.id);
+    if (fila?.award_role === "primary" || fila?.award_role === "backup")
+      return error(409, "OFERTA_ADJUDICADA", "Esta oferta ya está adjudicada. Para cambiar la tarifa, quita primero la adjudicación.");
+    if (estado === "adjudicado" || estado === "archivado")
+      return error(409, "EVENTO_ENTREGADO", "El evento ya se entregó o se archivó: no se capturan ofertas nuevas.");
+  }
   // update_rfx_bid sin tarifa reescribe bid_rate a null en rateware-api: solo se
   // usa para marcar «respondió» o «rechazó», y nunca sobre una oferta existente.
   const patch = body.patch as Record<string, unknown> | undefined;
@@ -720,7 +1050,7 @@ async function guardaWhatsapp(action: string, body: Record<string, unknown>, aut
   return null;
 }
 
-async function guardaAvisos(action: string, body: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy): Promise<Respuesta | null> {
+async function guardaAvisos(action: string, body: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy, yaEnviados: string[]): Promise<Respuesta | null> {
   const eventId = action === "send_outreach_messages" ? body.rfx_event_id : body.event_id;
   if (!eventId) return error(400, "FALTA_EVENTO", "Esta acción necesita el evento.");
   const ids: unknown[] = Array.isArray(body.ids) ? body.ids : [];
@@ -728,7 +1058,7 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
     (Array.isArray(body.expected_versions) ? body.expected_versions : []).map((v: any) => [v?.id, v?.updated_at])
   );
   if (action === "send_outreach_messages") {
-    if (!ids.length || ids.some((x) => !x)) return error(400, "FALTA_MENSAJE", "Indica los avisos.");
+    if (!ids.length || ids.some((x) => typeof x !== "string" || !x) || new Set(ids).size !== ids.length) return error(400, "FALTA_MENSAJE", "Indica los avisos.");
     if (ids.some((x) => !versiones.get(x))) return error(400, "FALTA_VERSION", "Cada aviso necesita la versión exacta aprobada.");
     if (body.confirmed !== true || body.confirmation_action !== "send_outreach_messages")
       return error(400, "SIN_CONFIRMAR", "Enviar requiere confirmación explícita.");
@@ -741,9 +1071,7 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
     [lectura, mensajes] = await conLimite(
       Promise.all([
         op.enviar("rateware-api", { action: "list_rfx_detail", event_id: eventId }, autorizacion),
-        action === "send_outreach_messages"
-          ? op.enviar("rateware-api", { action: "list_outreach_messages", rfx_event_id: eventId, limit: 200 }, autorizacion)
-          : Promise.resolve(null)
+        action === "send_outreach_messages" ? leerMensajes(eventId, ids, autorizacion, op) : Promise.resolve(null)
       ]),
       op.timeoutMs ?? 25000
     );
@@ -763,6 +1091,8 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
     const m = porId.get(id);
     if (!m) return error(404, "NOT_FOUND", "El aviso no pertenece a este evento.");
     const meta = m.metadata || {};
+    if (meta.notice_type === "rfx_award_closeout" && op.sinAvisosDeAdjudicacion)
+      return error(409, "EN_LA_MESA", "Los avisos de adjudicación se envían desde la página del evento.");
     if (meta.notice_type !== "rfx_award_closeout") {
       // Invitaciones e intentos: solo a carriers con «Revisado» vigente (abajo).
       // La versión exacta la exige Rateware (expected_versions), y repetir la
@@ -775,11 +1105,79 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
       return error(409, "OUTREACH_VERSION_CONFLICT", "El texto cambió desde que lo viste. Revísalo otra vez.");
   }
   if (!invitaciones.length) return null;
+  // Reintento de una tanda que ya salió (se perdió la respuesta). Rateware (origin/main 6a58750)
+  // NO recupera el resultado por operation_id y podría reenviar, así que lo ya enviado con éxito
+  // se quita aquí: si no queda nada, se responde que ya salió sin llamar a Rateware. Solo cuenta
+  // un envío exitoso: `send_completed_at` también se llena cuando falla, y un «failed» pasa por
+  // todos los candados.
+  const yaSalio = (m: any) => ["sent", "delivered"].includes(String(m.status || "").toLowerCase()) && !m.send_error && !m.error;
+  const enviadas = invitaciones.filter(yaSalio);
+  if (enviadas.length) {
+    const fuera = new Set(enviadas.map((m) => m.id));
+    if (enviadas.length === ids.length)
+      return { status: 200, headers: {}, body: { sent: enviadas.length, duplicate: true, already_sent: [...fuera], message: "Estos mensajes ya se habían enviado; no se volvió a mandar nada." } };
+    yaEnviados.push(...fuera);
+    body.ids = ids.filter((x) => !fuera.has(x));
+    if (Array.isArray(body.expected_versions)) body.expected_versions = (body.expected_versions as any[]).filter((v) => !fuera.has(v?.id));
+    invitaciones.splice(0, invitaciones.length, ...invitaciones.filter((m) => !fuera.has(m.id)));
+    if (!invitaciones.length) return null;
+  }
+  const estado = detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico() }).evento.estado;
+  if (estado !== "abierto")
+    return error(409, "EVENTO_CERRADO", "El evento no está recibiendo ofertas (en borrador o cerrado): no se envían invitaciones ni intentos.");
+  // La invitación pudo retirarse o archivarse después de preparar el borrador.
+  const vigentes = invitacionesVigentes(lectura.body);
+  const vendorIds: string[] = [];
+  for (const m of invitaciones) {
+    const vendor = m.rfx_lane_vendor_id ? vigentes.get(String(m.rfx_lane_vendor_id)) : [...vigentes.values()].find((v) => v === String(m.vendor_id || ""));
+    if (!vendor || (m.vendor_id && String(m.vendor_id) !== vendor))
+      return error(409, "CARRIER_NO_INVITADO", "Un carrier ya no está invitado a este evento. No se envió nada.");
+    vendorIds.push(vendor);
+  }
   // La revisión pudo revocarse después de preparar el borrador.
-  const carrierDe = new Map<string, string>();
-  for (const l of lectura.body?.lanes || []) for (const lv of l.invitations || []) carrierDe.set(String(lv.id), String(lv.vendor_id));
-  const vendorIds = invitaciones.map((m) => carrierDe.get(String(m.rfx_lane_vendor_id)) || String(m.vendor_id || ""));
   return comprobarRevisados(eventId, vendorIds, autorizacion, op, "No se envió nada.");
+}
+
+// Invitaciones que siguen vigentes en el detalle del evento: id de participación → carrier.
+function invitacionesVigentes(detalleEvento: any): Map<string, string> {
+  const vigentes = new Map<string, string>();
+  for (const l of detalleEvento?.lanes || []) for (const lv of l.invitations || [])
+    if (lv?.id && lv?.vendor_id && !["archived", "declined", "removed"].includes(String(lv?.invitation_status || "").toLowerCase()))
+      vigentes.set(String(lv.id), String(lv.vendor_id));
+  return vigentes;
+}
+
+export async function guardaEventoAbierto(body: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy, { tambienBorrador = false } = {}): Promise<Respuesta | null> {
+  const eventId = body.event_id ?? body.rfx_event_id;
+  if (!eventId) return error(400, "FALTA_EVENTO", "Preparar invitaciones necesita el evento.");
+  const lectura = await leerDetalle(eventId, autorizacion, op);
+  if (lectura === "sin_respuesta") return error(504, "SIN_RESPUESTA", "No se pudo comprobar el evento. No se preparó nada.");
+  if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
+  const estado = detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico() }).evento.estado;
+  if (estado !== "abierto" && !(tambienBorrador && estado === "borrador"))
+    return error(409, "EVENTO_CERRADO", "El evento ya no recibe ofertas: no se preparan invitaciones. Reábrelo o extiende el plazo.");
+  return null;
+}
+
+// Los mensajes del evento en páginas de 200 hasta encontrar los que se van a enviar
+// (un evento grande pasa de 200). Si Rateware ignora offset, la página se repite y se para.
+async function leerMensajes(eventId: unknown, ids: unknown[], autorizacion: string | null, op: OpcionesProxy): Promise<Respuesta> {
+  const filas: any[] = [];
+  const vistos = new Set<unknown>();
+  let ultima: Respuesta | null = null;
+  for (let pagina = 0; pagina < 10; pagina++) {
+    const r = await op.enviar("rateware-api", { action: "list_outreach_messages", rfx_event_id: eventId, limit: 200, offset: pagina * 200 }, autorizacion);
+    if (r.status !== 200) return r;
+    ultima = r;
+    const nuevas = ((r.body?.rows || r.body?.messages || []) as any[]).filter((m) => !vistos.has(m?.id));
+    for (const m of nuevas) {
+      vistos.add(m?.id);
+      filas.push(m);
+    }
+    if (nuevas.length < 200 || ids.every((id) => vistos.has(id))) return { ...(ultima as Respuesta), body: { rows: filas } };
+  }
+  // Pasó de 2 000 mensajes sin encontrarlos todos: se dice, no se toma como «no es de este evento».
+  return error(413, "DEMASIADOS_MENSAJES", "El evento tiene más de 2 000 mensajes y no se encontraron todos los seleccionados. No se envió nada; archiva borradores viejos y vuelve a intentarlo.");
 }
 
 async function leerDetalle(eventId: unknown, autorizacion: string | null, op: OpcionesProxy): Promise<Respuesta | "sin_respuesta"> {

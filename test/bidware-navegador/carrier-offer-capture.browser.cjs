@@ -22,7 +22,7 @@ async function run(browser,scenario,mobile=false){
   if(body.action==='submit_bid'){
    if(fail){fail=false;return route.fulfill({status:503,json:{error:'Synthetic temporary failure'}});}
    const lane=lanes.find(l=>l.invitation_token===body.token);assert.ok(lane);assert.equal(scenario==='closed',false);
-   Object.assign(lane,body,{business_status:'quoted'});return route.fulfill({json:{saved:true}});
+   Object.assign(lane,body,{business_status:'quoted',bid_currency:body.currency});return route.fulfill({json:{saved:true}});
   }
   unexpected.push(body.action);return route.fulfill({status:501,json:{error:'Unexpected fixture action'}});
  });

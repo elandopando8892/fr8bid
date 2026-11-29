@@ -1,3 +1,5 @@
+import { leerMonto } from "./montos.js";
+
 // Lectura con IA de la respuesta de un carrier que llegó por correo o WhatsApp
 // (pedido de Jose del 12-nov-2026). La IA solo PROPONE: lo que sale de aquí es
 // un borrador que el equipo revisa y confirma en la página del evento. Regla de
@@ -131,13 +133,138 @@ function fechaValida(x: unknown): string | null {
   return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== x ? null : x;
 }
 
-// «2,350», «2.350», «2 350» y «$2350.00» son el mismo número escrito distinto:
-// se quitan los separadores de miles (seguidos de tres dígitos) antes de buscar.
+// Ambos cotejos usan las mismas apariciones completas del importe. Nunca se
+// asocian los centavos ni la moneda a otra cantidad con la misma parte entera.
+function aparicionesDeTarifa(tarifa: number, original: string): { inicio: number; fin: number }[] {
+  if (!Number.isFinite(tarifa) || tarifa <= 0 || Math.round(tarifa * 100) / 100 !== tarifa) return [];
+  const apariciones: { inicio: number; fin: number }[] = [];
+  const numeros = /(?<![\d.,])[-−]?\d+(?:[.,]\d+|[ \u00a0\u202f]\d{3}(?!\d))*/g;
+  for (const m of original.matchAll(numeros)) {
+    const importe = m[0].replace(/\u202f/g, " ");
+    // En correos se conserva el formato ya admitido de miles con punto:
+    // «1.250 dólares». En los campos de edición se sigue pidiendo desambiguar.
+    const monto = /^[1-9]\d{0,2}\.\d{3}$/.test(importe) ? Number(importe.replace(".", "")) : leerMonto(importe);
+    if (monto === tarifa) apariciones.push({ inicio: m.index, fin: m.index + m[0].length });
+  }
+  return apariciones;
+}
+
 export function tarifaEnTexto(tarifa: number, original: string): boolean {
-  const entero = String(Math.trunc(tarifa));
-  const pegado = original.replace(/(\d)[,.\u00a0 ](?=\d{3}(\D|$))/g, "$1");
-  // No basta con que los dígitos estén dentro de otro número más largo.
-  return new RegExp(`(^|\\D)${entero}(\\D|$)`).test(pegado);
+  return aparicionesDeTarifa(tarifa, original).length > 0;
+}
+
+// Solo texto contiguo en el mismo renglón, con signo $ opcional. Sin frases
+// intermedias, sin tomar como evidencia el encabezado ni la tarifa anterior.
+type MonedaMencionada = "USD" | "MXN" | "CAD" | "otra moneda";
+// Primero la denominación completa: «Canadian dollars» contiene «dollars».
+const cad = /cad(?:[ \t\u00a0\u202f]+(?:d[oó]lar(?:es)?|dollars?))?|(?:ca|c)[ \t\u00a0\u202f]*\$|canadian[ \t\u00a0\u202f]+dollars?|(?:d[oó]lar(?:es)?|dollars?)[ \t\u00a0\u202f]+(?:cad|canadienses?|de[ \t\u00a0\u202f]+canad[aá]|\(cad\))/.source;
+const usd = /usd|u\.s\.d\.?|us[ \t\u00a0\u202f]*\$|dlls?|d[oó]lar(?:es)?|dollars?/.source;
+const mxn = /mxn|mxp|pesos?|m\.?[ \t\u00a0\u202f]*n\.?|moneda[ \t\u00a0\u202f]+nacional/.source;
+// Otras divisas llamadas «peso». Una denominación calificada prevalece sobre «pesos».
+const paisPeso = /argentinos?|colombianos?|chilenos?|cubanos?|dominicanos?|filipinos?|uruguayos?|de (?:argentina|colombia|chile|cuba|rep[uú]blica dominicana|filipinas|uruguay)/.source;
+const otroPeso = String.raw`(?:pesos?\s+(?:${paisPeso}|\(?(?:ars|clp|cop|cup|cuc|dop|php|uyu)\)?)|(?:argentine|argentinian|chilean|colombian|cuban|dominican|philippine|uruguayan)\s+pesos?|ars|clp|cop|cup|cuc|dop|php|uyu)`;
+const etiquetaMoneda = String.raw`\b(?:(?<CAD>${cad})|(?<otra>${otroPeso})|(?<USD>${usd})|(?<MXN>${mxn}))(?![\p{L}\p{N}])`;
+const etiquetasEnTexto = new RegExp(etiquetaMoneda, "giu");
+const espacioMoneda = /[ \t\u00a0\u202f]*/.source;
+const monedaAntes = new RegExp(etiquetaMoneda + espacioMoneda + "(?:\\$" + espacioMoneda + ")?$", "iu");
+const monedaDespues = new RegExp("^" + espacioMoneda + "(?:\\$" + espacioMoneda + ")?" + etiquetaMoneda, "iu");
+
+function evidenciaDeMoneda(tarifa: number, original: string) {
+  const apariciones = aparicionesDeTarifa(tarifa, original);
+  const monedas = new Set<MonedaMencionada>();
+  let sinEtiqueta = 0;
+  for (const { inicio, fin } of apariciones) {
+    const antes = original.slice(Math.max(0, inicio - 40), inicio).match(monedaAntes)?.[0];
+    const despues = original.slice(fin, fin + 40).match(monedaDespues)?.[0];
+    // Si una sola etiqueta queda entre dos cifras (p. ej. «1750 USD 1750.50»),
+    // no queda acreditado a cuál corresponde. No la prestes a ambos montos.
+    const antesCompite = antes && /\d[ \t\u00a0\u202f$]*$/.test(original.slice(Math.max(0, inicio - antes.length - 40), inicio - antes.length));
+    const despuesCompite = despues && /^[ \t\u00a0\u202f$]*[-−]?\d/.test(original.slice(fin + despues.length));
+    const etiquetas = [antesCompite ? null : antes, despuesCompite ? null : despues].filter((e): e is string => Boolean(e));
+    if (!etiquetas.length) sinEtiqueta++;
+    for (const etiqueta of etiquetas) for (const moneda of monedasEnTexto(etiqueta)) monedas.add(moneda);
+  }
+  return { cantidad: apariciones.length, sinEtiqueta, monedas };
+}
+
+export function monedasJuntoATarifa(tarifa: number, original: string): Set<MonedaMencionada> {
+  const evidencia = evidenciaDeMoneda(tarifa, original);
+  return evidencia.sinEtiqueta ? new Set() : evidencia.monedas;
+}
+
+// Qué monedas menciona el texto. «$» solo no dice cuál (en México es peso y dólar).
+export function monedasEnTexto(original: string): Set<MonedaMencionada> {
+  const out = new Set<MonedaMencionada>();
+  for (const etiqueta of original.matchAll(etiquetasEnTexto)) {
+    out.add(etiqueta.groups!.otra ? "otra moneda" : etiqueta.groups!.CAD ? "CAD" : etiqueta.groups!.MXN ? "MXN" : "USD");
+  }
+  return out;
+}
+
+// Cuando también hay archivos, una cifra o una cita histórica no atribuyen al
+// cuerpo la oferta actual. Exige que el propio correo la formule en esa frase.
+function citaDeOfertaActual(cuerpo: string, cita: string, tarifa: number, moneda: "USD" | "MXN"): boolean {
+  const normalizar = (s: string) => s.replace(/\s+/gu, " ").trim().toLowerCase();
+  const fragmento = normalizar(cita);
+  if (!fragmento || !normalizar(cuerpo).includes(fragmento) || !monedasJuntoATarifa(tarifa, fragmento).has(moneda)) return false;
+  const frases = cuerpo.split(/[;!?\r\n]+|\.(?=\s|$)/u).map(normalizar).filter(Boolean);
+  const archivo = /\b(?:pdf|adjunt[oa]s?|anex[oa]s?|attachment|attached|spreadsheet|excel)\b/u;
+  const tarifaEnArchivo = frases.some((f) => archivo.test(f) && /\b(?:tarifas?|cotizaci[oó]n|ofertas?|precios?|rates?|quotes?|offers?|pric(?:e|es|ing))\b/u.test(f));
+  if (tarifaEnArchivo) return false;
+  const historica = /\b(?:anterior(?:es)?|hist[oó]ric[oa]s?|pasad[oa]s?|prev[ií][oa]s?|antes|pag[aá]bamos|previous|historical|old|last|formerly)\b/u;
+  const afirmaOferta = /\b(?:cotizo|cotizamos|ofrezco|ofrecemos|ofertamos|(?:nuestra|nueva|actual|our|new|current)\s+(?:tarifa|cotizaci[oó]n|oferta|precio|rate|quote|offer|price))\b|^(?:tarifa|precio|oferta|rate|quote|price)\s*[:$\d]/u;
+  return frases.some((f) => (f.includes(fragmento) || fragmento.includes(f)) && !historica.test(f) &&
+    afirmaOferta.test(f) && monedasJuntoATarifa(tarifa, f).has(moneda));
+}
+
+// Una moneda escrita debe sostenerse en cada aparición del importe que podría
+// ser la oferta. La cita propuesta por la IA tampoco desambigua cuál es la actual.
+function monedaParaCaptura(tarifa: number, propuesta: unknown, evidencia: ReturnType<typeof evidenciaDeMoneda>, original: string, cita: string, conAdjuntos: boolean, dudas: string[]): "USD" | "MXN" | null {
+  // El mismo precio puede aparecer en el historial del correo y en el PDF actual.
+  // Para atribuir la cita al cuerpo deben encontrarse allí el fragmento completo y,
+  // en ese fragmento, tanto la cifra como la moneda que se quiere precargar.
+  if (conAdjuntos) {
+    if (!evidencia.cantidad || (propuesta !== "USD" && propuesta !== "MXN") || !citaDeOfertaActual(original, cita, tarifa, propuesta)) {
+      dudas.push("Comprueba la moneda junto al importe en el archivo adjunto y elígela antes de guardar.");
+      return null;
+    }
+  }
+  if (evidencia.cantidad > 1 && evidencia.sinEtiqueta) {
+    dudas.push(`El importe ${tarifa} aparece varias veces y falta identificar la moneda de esta oferta: elígela a mano.`);
+    return null;
+  }
+  const junto = evidencia.monedas;
+  if (junto.has("otra moneda")) {
+    dudas.push("La denominación del importe corresponde a otra moneda. Confirma el importe y la moneda con el carrier antes de guardar.");
+    return null;
+  }
+  if (junto.has("CAD")) {
+    dudas.push("El importe aparece en CAD. Esta captura admite USD o MXN: verifica el importe y la moneda con el carrier antes de guardar.");
+    return null;
+  }
+  if (junto.size > 1) {
+    dudas.push(`El importe ${tarifa} aparece con más de una moneda: elige la moneda a mano.`);
+    return null;
+  }
+  if (propuesta !== "USD" && propuesta !== "MXN") {
+    dudas.push("Elige la moneda de la oferta antes de guardar.");
+    return null;
+  }
+  const enTexto = monedasEnTexto(original);
+  for (const indicada of junto) enTexto.add(indicada);
+  if (junto.has(propuesta)) {
+    if (enTexto.size > 1) dudas.push("El texto menciona varias monedas: confirma la de esta ruta.");
+    return propuesta;
+  }
+  if (enTexto.size) {
+    dudas.push(enTexto.has(propuesta)
+      ? `El texto dice ${propuesta} en otra parte, pero no junto a ${tarifa}: elige la moneda a mano.`
+      : `La IA propuso ${propuesta}, pero el texto habla de ${[...enTexto].join(" y ")}: elige la moneda a mano.`);
+    return null;
+  }
+  // Una única cifra sin denominación mantiene la advertencia de moneda supuesta.
+  dudas.push(`El texto no dice la moneda; la IA supuso ${propuesta}. Confírmala antes de guardar.`);
+  return propuesta;
 }
 
 // Limpia lo que devolvió la IA. Todo lo que no se puede sostener con el texto o
@@ -162,15 +289,22 @@ export function aceptarLectura(original: string, rutas: RutaLectura[], cruda: an
     vistas.add(ruta.id);
     const propias: string[] = (Array.isArray(o?.dudas) ? o.dudas : []).map((x: unknown) => texto(x, 200)).filter(Boolean).slice(0, 5);
     let tarifa = positivo(o?.tarifa);
-    if (tarifa !== null && !tarifaEnTexto(tarifa, original)) {
+    // Más de dos decimales no es un importe: se cotejaría redondeado y se guardaría otro.
+    if (tarifa !== null && Math.round(tarifa * 100) / 100 !== tarifa) {
+      propias.push(`La IA propuso ${tarifa}, que no es un importe con centavos: captúralo a mano.`);
+      tarifa = null;
+    }
+    const evidencia = tarifa !== null ? evidenciaDeMoneda(tarifa, original) : null;
+    const importeEnTexto = Boolean(evidencia?.cantidad);
+    if (tarifa !== null && !importeEnTexto) {
       if (conAdjuntos) propias.push("La tarifa sale del archivo adjunto: compárala con el archivo antes de guardar.");
       else {
         propias.push(`La IA propuso ${tarifa}, pero ese número no aparece en el texto: captúralo a mano.`);
         tarifa = null;
       }
     }
-    const moneda = o?.moneda === "USD" || o?.moneda === "MXN" ? o.moneda : null;
-    if (tarifa !== null && !moneda) propias.push("El texto no dice la moneda.");
+    const cita = typeof o?.cita === "string" ? o.cita.trim() : "";
+    const moneda = tarifa !== null && evidencia ? monedaParaCaptura(tarifa, o?.moneda, evidencia, original, cita, conAdjuntos, propias) : null;
     if (o?.vigencia && !fechaValida(o.vigencia)) propias.push("La vigencia no se pudo leer como fecha.");
     ofertas.push({
       rutaId: ruta.id,

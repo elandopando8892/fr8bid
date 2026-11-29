@@ -8,7 +8,7 @@ import { confirmAsync } from "@/components/confirm";
 import { useAsync } from "@/components/useAsync";
 import { useAuth } from "@/auth/AuthContext";
 import { ErrorBanner, InfoBanner, Pill, Spinner, money } from "@/components/ui";
-import { pct, toNumber } from "./calc";
+import { lanePriced, pct, toNumber } from "./calc";
 import { LaneEditor } from "./LaneEditor";
 import { LaunchBidRoomDialog } from "./LaunchBidRoomDialog";
 import { SendQuoteDialog } from "./SendQuoteDialog";
@@ -124,7 +124,8 @@ export function QuotePanel({
 
   const lane = lanes.find((l) => l.id === selected) ?? null;
   const locked = CLOSED.includes(quote.status);
-  const allPriced = lanes.length > 0 && lanes.every((l) => toNumber(l.all_in_rate) !== null);
+  // Same rule as the detail: no send with a sale ≤ 0 or below cost, even on lanes saved before the guard.
+  const allPriced = lanes.length > 0 && lanes.every(lanePriced);
   const canLaunch = !quote.rfx_event_id && ["new", "estimating", "quoted"].includes(quote.status);
   const stale = !detail.loading && detail.error;
 

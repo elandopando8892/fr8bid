@@ -106,6 +106,9 @@ export class RatewareSimulado {
   events: Fila[] = [];
   lanes: Fila[] = [];
   laneVendors: Fila[] = [];
+  // El registro privado de Rateware no forma parte de la fila enviada a la página.
+  private rolesRevalidados = new Map<string, string>();
+  private recibosAdjudicacion = new Map<string, { evento: string; participacion: string; payload: string; version?: string; confirmaSinVigencia?: boolean }>();
   // Propuestas al shipper (rateware #234): una vigente por evento, con versión.
   propuestas: Fila[] = [];
   aceptaciones: Fila[] = [];
@@ -237,7 +240,7 @@ export class RatewareSimulado {
   private ratewareApi(action: string, body: Fila, autorizacion: string | null): RespuestaSimulada {
     const u = this.usuario(autorizacion);
     const roles = u.roles.length ? u.roles : ["viewer"];
-    if (ADMIN_ACTIONS.has(action) && !roles.includes("admin")) throw new Falla(403, "Esta acción es del Administrador.", "TEAM_ROLE_REQUIRED");
+    if ((ADMIN_ACTIONS.has(action) || action === "lookup_rfx_award_receipt") && !roles.includes("admin")) throw new Falla(403, "Esta acción es del Administrador.", "TEAM_ROLE_REQUIRED");
     if (WRITE_ACTIONS.has(action) && roles.includes("viewer") && !roles.includes("admin") && !roles.includes("operator"))
       throw new Falla(403, "Tu rol es de consulta.", "TEAM_ROLE_REQUIRED");
     const ok = (b: unknown, headers: Record<string, string> = {}) => ({ status: 200, body: b, headers });
@@ -770,6 +773,9 @@ export class RatewareSimulado {
         // lo usa nunca; el proxy lo bloquea. El cierre a ofertas es due_date.
         const event = this.evento(u, body.event_id || body.id);
         const patch: Fila = body.patch && typeof body.patch === "object" ? body.patch : {};
+        // Como rateware-api: expected_status se comprueba en la misma escritura.
+        if (body.expected_status != null && String(body.expected_status) !== String(event.status))
+          throw new Falla(409, `El evento está ${event.status}, no ${body.expected_status}.`, "RFX_STATUS_CHANGED");
         if (patch.status !== undefined) {
           const destino = String(patch.status);
           if (destino === "closed") {
@@ -901,28 +907,67 @@ export class RatewareSimulado {
         }
         return ok({ updated, rows: filas.map((lv: Fila) => this.invitacionCruda(lv)) });
       }
+      case "lookup_rfx_award_receipt": {
+        const evento = this.evento(u, body.event_id);
+        const lv = this.laneVendor(u, body.rfx_lane_vendor_id);
+        const recibo = this.recibosAdjudicacion.get(JSON.stringify([u.ownerEmail.toLowerCase(), body.operation_id]));
+        if (lv.rfx_event_id !== evento.id || (recibo && (recibo.evento !== evento.id || recibo.participacion !== lv.id)))
+          throw new Falla(404, "No encontrado.", "NOT_FOUND");
+        if (!recibo) return ok({ found: false });
+        const motivo = String(body.award_reason || "").trim();
+        const notas = String(body.award_notes || "").trim();
+        if (JSON.parse(recibo.payload).join("|") !== [lv.id, body.award_role, motivo, notas].join("|"))
+          throw new Falla(409, "El recibo corresponde a otra decisión.", "AWARD_RECEIPT_PAYLOAD_MISMATCH");
+        if (motivo.includes("|") || notas.includes("|")) throw new Falla(409, "El recibo histórico es ambiguo.", "AWARD_RECEIPT_PAYLOAD_AMBIGUOUS");
+        const versionada = body.expected_updated_at != null;
+        if (versionada && (recibo.version !== body.expected_updated_at || recibo.confirmaSinVigencia !== body.confirma_sin_vigencia))
+          throw new Falla(409, "El recibo no acredita esta versión y su vigencia.", "AWARD_RECEIPT_PAYLOAD_MISMATCH");
+        return ok({ ...(versionada ? { expected_updated_at: recibo.version, confirma_sin_vigencia: recibo.confirmaSinVigencia } : {}), found: true, event_id: evento.id, rfx_lane_vendor_id: lv.id, operation_id: body.operation_id, award_role: body.award_role });
+      }
       case "award_rfx_lane_vendor": {
         const lv = this.laneVendor(u, body.rfx_lane_vendor_id || body.id);
         const lane = this.lanes.find((l) => l.id === lv.rfx_lane_id)!;
         const op = String(body.operation_id || "");
-        const previa = this.bitacora.find((b) => b.accion === "rfx.award" && b.operation_id === op && op);
-        if (previa) return ok({ row: this.invitacionCruda(lv), replayed: true });
+        const clave = JSON.stringify([u.ownerEmail.toLowerCase(), op]);
+        const role = body.award_role === "backup" ? "backup" : "primary";
+        const motivo = String(body.award_reason || "").trim() || (role === "primary" ? "Primary procurement award" : "Backup carrier");
+        const notas = String(body.award_notes || "").trim();
+        const payload = JSON.stringify([lv.id, role, motivo, notas]);
+        const previo = this.recibosAdjudicacion.get(clave);
+        if (previo !== undefined) {
+          if (previo.payload !== payload || (body.expected_updated_at != null && (previo.version !== body.expected_updated_at || previo.confirmaSinVigencia !== (body.confirma_sin_vigencia === true)))) throw new Falla(409, "La operación ya se usó para otra decisión.", "409");
+          return ok({ row: this.invitacionCruda(lv), operation_id: op, award_role: role, idempotent: true });
+        }
+        if (body.expected_updated_at === undefined && lv.award_role && this.rolesRevalidados.get(lv.id) !== lv.award_role)
+          throw new Falla(409, "Recarga el evento y revisa la oferta antes de confirmar.", "409");
+        if (body.expected_updated_at !== undefined && body.expected_updated_at !== this.versionLaneVendor(lv))
+          throw new Falla(409, "La oferta cambió. Recarga el evento para revisar la versión vigente.", "409");
         if (lv.bid_rate === null) throw new Falla(422, "La participación no tiene oferta.", "RFX_AWARD_REQUIRES_BID");
         // rateware #229 (RFX_COMMERCIAL_MODEL_MISSING): sin modelo propio ni modelo único del evento no se adjudica.
         if (!effectiveCommercialModel(lv.commercial_model, acceptedCommercialModels(this.events.find((x) => x.id === lv.rfx_event_id))))
           throw new Falla(409, "La oferta no tiene modelo comercial: defínelo antes de adjudicar.", "RFX_AWARD_LOCKED");
         if (lane.no_award_reason) throw new Falla(409, "La ruta está desierta.", "RFX_LANE_NO_AWARD");
-        const role = body.award_role === "backup" ? "backup" : "primary";
-        const otros = this.laneVendors.filter((x) => x.rfx_lane_id === lane.id && x.id !== lv.id);
+        if (lv.invitation_status === "archived") throw new Falla(409, "La participación está archivada.", "409");
+        const otros = this.laneVendors.filter((x) => x.rfx_lane_id === lane.id && x.id !== lv.id && x.invitation_status !== "archived");
         if (role === "primary" && otros.some((x) => x.award_role === "primary")) throw new Falla(409, "La ruta ya tiene primario.", "RFX_AWARD_CONFLICT");
         if (role === "backup" && !otros.some((x) => x.award_role === "primary")) throw new Falla(409, "El respaldo requiere primario.", "RFX_AWARD_CONFLICT");
         const antes = lv.award_role;
+        this.recibosAdjudicacion.set(clave, {
+          evento: lv.rfx_event_id, participacion: lv.id, payload,
+          version: body.expected_updated_at, confirmaSinVigencia: body.confirma_sin_vigencia === true
+        });
+        if (this.rolesRevalidados.get(lv.id) === role && antes === role && lv.award_reason === motivo && (lv.award_notes || "") === notas)
+          return ok({ row: this.invitacionCruda(lv), award_role: role, operation_id: op, idempotent: true });
         lv.award_role = role;
-        lv.award_reason = body.award_reason || null;
+        lv.award_reason = motivo;
+        lv.award_notes = notas || null;
         lv.awarded_by = u.email;
-        lv.awarded_at = this.ahora();
+        lv.awarded_at = this.marca();
+        lv.updated_at = lv.awarded_at;
+        lv.award_evidence_operation_id = op || null;
+        this.rolesRevalidados.set(lv.id, role);
         this.bitacorar(u.email, "rfx.award", "rfx_lane_vendors", lv.id, antes, role, { operation_id: op || null, bid_rate: lv.bid_rate });
-        return ok({ row: this.invitacionCruda(lv) });
+        return ok({ row: this.invitacionCruda(lv), award_role: role, operation_id: op, idempotent: false });
       }
       case "clear_rfx_award": {
         const lv = this.laneVendor(u, body.rfx_lane_vendor_id || body.id);
@@ -932,6 +977,9 @@ export class RatewareSimulado {
         lv.award_reason = null;
         lv.awarded_by = null;
         lv.awarded_at = null;
+        lv.award_evidence_operation_id = null;
+        lv.updated_at = this.marca();
+        this.rolesRevalidados.delete(lv.id);
         this.bitacorar(u.email, "rfx.award.clear", "rfx_lane_vendors", lv.id, antes, null);
         return ok({ row: this.invitacionCruda(lv), before: { award_role: antes } });
       }
@@ -1090,7 +1138,7 @@ export class RatewareSimulado {
     const conflicto = () => new Falla(409, "La entrega cambió durante la preparación. Actualiza y revisa antes de intentar otra vez.", "RFX_HANDOFF_CONFLICT");
     if (this.recibos.some((r) => r.rfx_event_id === event.id)) throw conflicto();
     const lanes = this.lanes.filter((l) => l.rfx_event_id === event.id);
-    const filas = this.laneVendors.filter((lv) => lv.rfx_event_id === event.id);
+    const filas = this.laneVendors.filter((lv) => lv.rfx_event_id === event.id && lv.invitation_status !== "archived");
     const hoy = this.hoy();
     // requireCompleteRfxAwardDecisions / requireEligibleRfxCloseout / requireHandoffParity
     if (!filas.some((lv) => lv.bid_rate !== null && lv.bid_rate !== undefined)) throw new Falla(409, "At least one carrier bid is required before Rateware closeout.", "RFX_NO_BIDS");
@@ -1101,6 +1149,11 @@ export class RatewareSimulado {
     }
     const adjudicadas = filas.filter((lv) => lv.award_role);
     for (const lv of adjudicadas) {
+      if (this.rolesRevalidados.get(lv.id) !== lv.award_role) {
+        const ruta = lanes.find((l) => l.id === lv.rfx_lane_id);
+        const rol = lv.award_role === "primary" ? "primario" : "respaldo";
+        return { status: 409, headers: {}, body: { code: "409", stage: "rfx_award_revalidation", error: `Ruta ${ruta?.lane_number ?? lv.id} (${rol}): revalida la oferta desde la página del evento antes de entregar.` } };
+      }
       const vendor = this.vendors.find((v) => v.id === lv.vendor_id)!;
       if ((lv.valid_through && lv.valid_through < hoy) || String(vendor.status).toLowerCase() === "blocked") throw conflicto();
       if (Object.values(this.confirmaciones.get(lv.id) || {}).includes("disagree")) throw new Falla(409, "Un rubro con negativa expresa bloquea el cierre.", "RFX_SEGMENT_BLOCKED");
@@ -1258,6 +1311,8 @@ export class RatewareSimulado {
   private registrarOferta(lv: Fila, body: Fila, fuente: string, actor: string) {
     const modelo = this.modeloDeOferta(lv, body, fuente);
     const ahora = this.ahora();
+    this.rolesRevalidados.delete(lv.id);
+    lv.award_evidence_operation_id = null;
     const antes = lv.invitation_status;
     Object.assign(lv, {
       invitation_status: "quoted",

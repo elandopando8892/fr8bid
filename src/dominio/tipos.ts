@@ -46,7 +46,7 @@ export type ModeloComercial = "fee_plus" | "cost_plus" | "sell_share" | "brokera
 export interface OfertaVersion {
   numero: number;
   tarifaAllIn: number;
-  moneda: string;
+  moneda: string | null;
   // Modelo con el que cuenta la oferta: el suyo o, si nadie lo eligió, el único
   // que acepta el evento. null = «sin elegir»: el equipo lo define antes de
   // adjudicar (decisión de Jose, 23 y 24-nov-2026).
@@ -80,6 +80,8 @@ export interface Participacion {
   // rfx_lane_vendors.updated_at: la versión de la fila que se mostró (rechazar solo esa).
   actualizadaEn?: string | null;
   rol: "primario" | "respaldo" | null;
+  // Identificador público de la decisión cuya evidencia privada comprueba Rateware al entregar.
+  operacionEvidencia?: string | null;
   motivo: string | null;
   // Versión que el Administrador adjudicó (número y huella en el momento de decidir).
   adjudicada: { numero: number; huella: string; por: string; en: string } | null;
@@ -107,7 +109,7 @@ export interface Ruta {
   equipo: string;
   volumenSemanal: number | null;
   objetivo: number | null;
-  moneda: string;
+  moneda: string | null;
   desiertaMotivo: string | null;
   // Datos crudos del segmento (operación, caja y países) para la sugerencia
   // por historial. Opcional: un evento viejo puede no traerlos.

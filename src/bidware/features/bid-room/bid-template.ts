@@ -1,7 +1,7 @@
 import type { WorkBook } from "xlsx";
 import {
   acceptedModelKeys, billingNotice, canQuote, COMMERCIAL_MODELS, commercialPolicyKey, isLockedBrokerage, modelCopy, modelSpec, offerForm, offerPayload, offerProblems,
-  offerWarnings, type BookLane, type ModelChoice, type OfferForm,
+  numberText, offerWarnings, type BookLane, type ModelChoice, type OfferForm,
 } from "./bidroom.service";
 import { getLang, type Lang } from "../../i18n/language";
 import { q, quoteCopy } from "../../i18n/bid-room-quote";
@@ -216,7 +216,8 @@ export async function parseBidTemplate(data: ArrayBuffer, lanes: BookLane[]): Pr
           }
           form.commercial_model = model.key;
         } else {
-          Object.assign(form, { [key]: text(value) });
+          // A numeric cell keeps its value: 1.125 days is never read as 1,125.
+          Object.assign(form, { [key]: typeof value === "number" ? numberText(value) : text(value) });
         }
       }
       form.currency = form.currency.toUpperCase();

@@ -17,12 +17,16 @@ describe("paso de los módulos de Bidware (/api/funcion)", () => {
   it("sin «si» solo pasan lecturas; con «borradores», también los borradores", () => {
     expect(llamada("rateware-api", { action: "list_vendors" }, "no")).toBeNull();
     expect(llamada("quotedesk-api", { action: "list_quotes" }, "no")).toBeNull();
-    expect(llamada("shipper-directory-api", { action: "shipper_summary" }, "no")).toBeNull();
+    expect(llamada("shipper-directory-api", { action: "shipper_crm_summary" }, "no")).toBeNull();
+    // Del directorio de shippers solo pasan sus lecturas conocidas: borrar o fusionar es escritura.
+    expect(llamada("shipper-directory-api", { action: "merge_shipper_accounts" }, "no")?.status).toBe(423);
+    expect(llamada("shipper-directory-api", { action: "delete_shipper_record" }, "borradores")?.body.code).toBe("SOLO_BORRADORES");
     expect(llamada("rateware-api", { action: "update_vendor", id: "v" }, "no")?.status).toBe(423);
     expect(llamada("rfx-bid-api", { action: "submit_bid", token: "t" }, "no")?.status).toBe(423);
     expect(llamada("carrier-profile-api", { action: "get_profile", token: "t" }, "no")).toBeNull();
     expect(llamada("create-raw-upload", null, "no")?.status).toBe(423);
-    expect(llamada("rateware-api", { action: "draft_bid_room_carrier_message", rfx_event_id: "e" }, "borradores")).toBeNull();
+    // El intento pasa el modo «borradores», pero se prepara en la página del evento (sus candados).
+    expect(llamada("rateware-api", { action: "draft_bid_room_carrier_message", rfx_event_id: "e" }, "borradores")?.body.code).toBe("EN_LA_MESA");
     expect(llamada("rateware-api", { action: "update_vendor", id: "v" }, "borradores")?.body.code).toBe("SOLO_BORRADORES");
     expect(llamada("rateware-api", { action: "update_vendor", id: "v" }, "si")).toBeNull();
     // La vista previa de fusionar duplicados solo lee; ejecutarla escribe.
@@ -51,7 +55,9 @@ describe("paso de los módulos de Bidware (/api/funcion)", () => {
       expect(llamada("rateware-api", { action, operation_id: op })?.body.code).toBe("EN_LA_MESA");
     expect(llamada("rateware-api", { action: "update_rfx_event", id: "e", patch: { status: "closed" } })?.body.code).toBe("CIERRE_POR_ENTREGA");
     expect(llamada("rateware-api", { action: "update_rfx_event", id: "e", patch: { status: "open" } })).toBeNull();
-    expect(llamada("rateware-api", { action: "update_rfx_event", id: "e", patch: { status: "draft" } })).toBeNull();
+    // Archivar y restaurar llevan candados en la página del evento.
+    for (const status of ["draft", "archived", " Closed "])
+      expect(llamada("rateware-api", { action: "update_rfx_event", id: "e", patch: { status } })?.body.code).toBe("CIERRE_POR_ENTREGA");
   });
 
   it("un operation_id que no es UUID no pasa (Rateware pondría uno nuevo en cada intento)", () => {

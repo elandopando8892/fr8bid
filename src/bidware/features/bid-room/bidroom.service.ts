@@ -3,6 +3,7 @@ import { getLang } from "../../i18n/language";
 import { lockedBrokeragePolicy } from "../../../../packages/carrier-commercial/locked-policy.mjs";
 import { acceptedCommercialModels } from "../../../dominio/modelosAceptados";
 import { callRfxBidApi, ApiError } from "@/lib/api-client";
+import { leerCantidad, leerMonto, leerNumero, monedaEscrita } from "../../../dominio/montos";
 
 /**
  * Carrier private Bid Room, over the token-based `rfx-bid-api`. The invitation
@@ -48,7 +49,9 @@ export interface BookLane {
   /** quoted | invited | declined | withdrawn | awarded | backup | not_awarded */
   business_status?: string;
   bid_rate?: number | null;
-  currency?: string;
+  /** Declared on the saved bid; older API responses expose only a display default. */
+  bid_currency?: string | null;
+  currency?: string | null;
   lane_number?: number | string | null;
   origin?: string;
   destination?: string;
@@ -83,7 +86,8 @@ export interface InvitationResponse {
 function flattenBookRow<T extends Record<string, unknown>>(row: T): T {
   const lane = (row.lane ?? {}) as Record<string, unknown>;
   const { id: laneId, ...laneFields } = lane;
-  return { ...laneFields, rfx_lane_id: laneId, ...row };
+  // The lane currency can prefill a new quote. A saved rate has only its invitation's currency.
+  return { ...laneFields, rfx_lane_id: laneId, ...row, ...(row.bid_rate != null ? { currency: row.bid_currency ?? null } : {}) };
 }
 
 /**
@@ -322,6 +326,16 @@ export interface OfferForm {
 }
 
 const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+/**
+ * A number already stored (or typed as a number in Excel) back into the form. JavaScript writes
+ * 1.125 as "1.125", which a carrier could also mean as 1,125, so the ambiguous form gets a
+ * trailing zero ("1.1250"): same value, and the parser reads it as a decimal.
+ */
+export function numberText(v: unknown): string {
+  const text = str(v).trim();
+  if (typeof v !== "number" && !/^\d+\.\d+$/.test(text)) return text;
+  return /^[1-9]\d{0,2}\.\d{3}$/.test(text) ? `${text}0` : text;
+}
 
 /** An ISO instant as a datetime-local value, in the carrier's own clock. */
 function toLocalInput(value: unknown): string {
@@ -410,17 +424,17 @@ export function offerForm(lane: BookLane): OfferForm {
   const pct = !model || model !== stored ? null : model === "carrier_share" ? lane.carrier_share_pct : lane.marksman_margin_pct;
   const available = lane.equipment_available;
   return {
-    bid_rate: str(lane.bid_rate),
-    currency: str(lane.currency) || "USD",
-    weekly_capacity: str(lane.weekly_capacity),
-    transit_days: str(lane.transit_days),
+    bid_rate: numberText(lane.bid_rate),
+    currency: str(lane.currency).trim().toUpperCase() || (isRevision(lane) ? "" : "USD"),
+    weekly_capacity: numberText(lane.weekly_capacity),
+    transit_days: numberText(lane.transit_days),
     valid_through: str(lane.valid_through).slice(0, 10),
     commercial_model: model,
-    pct: locked ? "" : str(pct),
+    pct: locked ? "" : numberText(pct),
     notes: str(lane.notes),
     equipment_available: available === true ? "yes" : available === false ? "no" : "",
     current_unit_location: str(lane.current_unit_location),
-    deadhead_distance: str(lane.deadhead_distance),
+    deadhead_distance: numberText(lane.deadhead_distance),
     deadhead_unit: lane.deadhead_unit === "km" ? "km" : "mi",
     unit_details: str(lane.unit_details),
     eta_pickup: toLocalInput(lane.eta_pickup),
@@ -428,24 +442,33 @@ export function offerForm(lane: BookLane): OfferForm {
     mirror_account_enabled: lane.mirror_account_enabled === true,
     best_alternative_offered: lane.best_alternative_offered === true,
     alternative_equipment: str(lane.alternative_equipment),
-    alternative_units: str(lane.alternative_units),
+    alternative_units: numberText(lane.alternative_units),
     alternative_notes: str(lane.alternative_notes),
     best_final: false,
   };
 }
 
-/** "17,200" and "17200.00" are the same number; blank is no number. */
+/** Any number the carrier types (capacity, %, units): México and US formats, never a guess. */
 export function parseAmount(value: string): number | null {
-  const text = value.replace(/[,\s$]/g, "");
-  if (!text) return null;
-  const n = Number(text);
-  return Number.isFinite(n) ? n : NaN;
+  return leerCantidad(value);
+}
+
+/** A percentage: "12.345" is twelve point three four five, never twelve thousand. */
+export function parsePct(value: string): number | null {
+  const text = String(value ?? "").replace(/[\s%]/g, "");
+  if (/^\d{1,3}\.\d+$/.test(text)) return Number(text);
+  return leerNumero(text);
+}
+
+/** The rate: same formats, and money stops at cents (see leerMonto). */
+export function parseRate(value: string): number | null {
+  return leerMonto(value);
 }
 
 /** Commercial notice supplied by the owner; informational, not an invoicing scheduler. */
 export function billingNotice(form: Pick<OfferForm, "commercial_model" | "pct">): string | null {
   if (!form.commercial_model || form.commercial_model === "xbf_buy_sell") return null;
-  const pct = parseAmount(form.pct) ?? modelSpec(form.commercial_model).blank;
+  const pct = parsePct(form.pct) ?? modelSpec(form.commercial_model).blank;
   const amount = Number.isFinite(pct) ? ` (${pct} %)` : "";
   return q("billing.notice", amount);
 }
@@ -453,8 +476,12 @@ export function billingNotice(form: Pick<OfferForm, "commercial_model" | "pct">)
 /** What stops the form from being sent, in the carrier's words. */
 export function offerProblems(form: OfferForm): string[] {
   const problems: string[] = [];
-  const rate = parseAmount(form.bid_rate);
-  if (rate === null || Number.isNaN(rate) || rate <= 0) problems.push(q("problem.rate"));
+  const rate = parseRate(form.bid_rate);
+  if (rate !== null && Number.isNaN(rate)) problems.push(q("form.rateUnclear"));
+  else if (rate === null || rate <= 0) problems.push(q("problem.rate"));
+  const written = monedaEscrita(form.bid_rate);
+  if (!/^[A-Z]{3}$/.test(form.currency)) problems.push(q("form.chooseCurrency"));
+  else if (written && written !== form.currency) problems.push(q("problem.currencyMismatch", written, form.currency));
   for (const [value, label] of [
     [form.weekly_capacity, q("problem.capacity")],
     [form.transit_days, q("problem.transit")],
@@ -464,7 +491,9 @@ export function offerProblems(form: OfferForm): string[] {
     const n = parseAmount(value);
     if (n !== null && (Number.isNaN(n) || n < 0)) problems.push(q("problem.number", label));
   }
-  const pct = parseAmount(form.pct);
+  // An offer that already expired cannot be awarded: say so before it is sent.
+  if (form.valid_through && /^\d{4}-\d{2}-\d{2}$/.test(form.valid_through) && form.valid_through < localToday()) problems.push(q("problem.validPast"));
+  const pct = parsePct(form.pct);
   if (!form.commercial_model) {
     // A percentage means nothing without the model it belongs to.
     if (pct !== null) problems.push(q("problem.pctNoModel"));
@@ -475,6 +504,11 @@ export function offerProblems(form: OfferForm): string[] {
     problems.push(q("problem.pct", spec.min, spec.max));
   }
   return problems;
+}
+
+/** Today in Mexico City: the same calendar the award checks use (hoyMexico). */
+export function localToday(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Mexico_City", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
 /** Advisory completeness, separate from errors: missing context never blocks a bid. */
@@ -539,6 +573,7 @@ export function commercialPolicyKey(lane: BookLane): string {
 
 /** The offer ready to send. Throws, in the carrier's words, when the event would not take its model. */
 export function offerPayload(form: OfferForm, lane: BookLane): BidInput {
+  if (!/^[A-Z]{3}$/.test(form.currency)) throw new Error(q("form.chooseCurrency"));
   if (isLockedBrokerage(lane) && (form.commercial_model !== "xbf_buy_sell" || form.pct.trim())) {
     throw new Error(q("error.locked"));
   }
@@ -559,11 +594,11 @@ export function offerDraft(form: OfferForm, lane: BookLane): BidInput {
   const locked = isLockedBrokerage(lane);
   const chosen = form.commercial_model;
   const spec = chosen ? modelSpec(chosen) : null;
-  const pct = parseAmount(form.pct);
+  const pct = parsePct(form.pct);
   const num = (v: string) => parseAmount(v);
   const instant = (v: string) => (v ? new Date(v).toISOString() : null);
   return {
-    bid_rate: parseAmount(form.bid_rate) ?? 0,
+    bid_rate: parseRate(form.bid_rate) ?? 0,
     currency: form.currency,
     weekly_capacity: num(form.weekly_capacity),
     transit_days: num(form.transit_days),
@@ -768,6 +803,7 @@ export interface LiveBoardRow {
   amount: number | null;
   amount_display?: string;
   currency?: string;
+  bid_currency?: string | null;
   marketplace_score?: number | null;
   score_bucket?: string;
   is_current?: boolean;
@@ -786,6 +822,8 @@ export interface LiveBoard {
   bid_count?: number;
   current_rank?: number | null;
   currency?: string;
+  /** Common currency of all bids used for price comparison, certified before rows are hidden. */
+  comparison_currency?: string | null;
   position_signal?: string;
   current_score?: number | null;
   current_score_bucket?: string | null;

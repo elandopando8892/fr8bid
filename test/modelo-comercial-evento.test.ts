@@ -50,7 +50,7 @@ const oferta = (id: string, extra: Record<string, unknown> = {}) =>
 const part = (d: Detalle, id: string) => d.rutas.flatMap((r) => r.participaciones).find((p) => p.id === id) as Participacion;
 const vigente = async (id: string) => versionVigente(part(await admin.detalle(eventId), id))!;
 const adjudicar = (d: Detalle, id: string) =>
-  admin.adjudicar({ eventId, participacionId: id, rol: "primario", motivo: "mejor all-in", operationId: operacionAdjudicacion(eventId, id, "primario", versionVigente(part(d, id))!.huella), confirmaSinVigencia: false });
+  admin.adjudicar({ eventId, participacionId: id, versionVista: part(d, id).actualizadaEn!, rol: "primario", motivo: "mejor all-in", operationId: operacionAdjudicacion(eventId, id, "primario", versionVigente(part(d, id))!.huella), confirmaSinVigencia: false });
 const cruda = (id: string) => sim.laneVendors.find((x) => x.id === id)!;
 
 describe("el evento define qué modelos comerciales acepta", () => {

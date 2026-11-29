@@ -8,6 +8,7 @@
 // uno aleatorio y se pierde la idempotencia. Por eso se marca como versión 5.
 
 import { sha256 } from "./huella.js";
+import { activas } from "./recorrido.js";
 import type { Detalle } from "./tipos.js";
 
 export const UUID_RATEWARE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -24,9 +25,10 @@ export function decisionesDelEvento(detalle: Detalle): string[] {
   const filas: string[] = [];
   for (const ruta of detalle.rutas) {
     if (ruta.desiertaMotivo) filas.push(`${ruta.id}:desierta`);
-    for (const p of ruta.participaciones) {
+    for (const p of activas(ruta)) {
       if (!p.rol) continue;
-      filas.push(`${ruta.id}:${p.id}:${p.rol}:${p.adjudicada?.huella ?? "sin-version"}`);
+      const decision = p.operacionEvidencia ? `decision:${p.operacionEvidencia}` : p.adjudicada?.huella ?? "sin-version";
+      filas.push(`${ruta.id}:${p.id}:${p.rol}:${decision}`);
     }
   }
   return filas.sort();
@@ -38,6 +40,8 @@ export function operacionEntrega(detalle: Detalle): string {
 
 // Idempotencia de la decisión (patrón rfx_award_operations): un doble clic o un
 // reintento de la misma decisión sobre la misma versión no crea otra.
-export function operacionAdjudicacion(eventId: string, participacionId: string, rol: string, huellaVersion: string): string {
-  return uuidDesde(["fr8bid.adjudicacion.v1", eventId, participacionId, rol, huellaVersion].join("\n"));
+export function operacionAdjudicacion(eventId: string, participacionId: string, rol: string, huellaVersion: string, versionVista?: string, motivo?: string, confirmaSinVigencia = false): string {
+  if (!versionVista) return uuidDesde(["fr8bid.adjudicacion.v1", eventId, participacionId, rol, huellaVersion].join("\n"));
+  if (motivo !== undefined) return uuidDesde(JSON.stringify(["fr8bid.adjudicacion.v3", eventId, participacionId, rol, huellaVersion, versionVista, motivo.trim(), confirmaSinVigencia]));
+  return uuidDesde(["fr8bid.adjudicacion.v2", eventId, participacionId, rol, huellaVersion, versionVista].join("\n"));
 }

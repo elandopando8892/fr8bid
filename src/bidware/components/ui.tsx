@@ -236,6 +236,16 @@ export function money(n: unknown, currency = "USD"): string {
   });
 }
 
+/** Like money(), with the cents the carrier typed: what is sent is what is shown. */
+export function moneyExact(n: unknown, currency: string | null = "USD"): string {
+  const value = Number(n);
+  if (!Number.isFinite(value)) return "—";
+  const cents = Math.round(value * 100) % 100 !== 0;
+  const digits = { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 };
+  const code = currency?.trim().toUpperCase();
+  return code && /^[A-Z]{3}$/.test(code) ? formatCurrency(value, code, digits) : value.toLocaleString(locale(), digits);
+}
+
 export function dateShort(v: unknown): string {
   if (!v) return "—";
   // A calendar date ("2026-10-15", or that date at UTC midnight) is not an

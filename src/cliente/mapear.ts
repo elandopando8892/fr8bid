@@ -87,6 +87,7 @@ const ESTADO_AVISO: Record<string, EstadoAviso> = {
 };
 
 const num = (x: unknown): number | null => (x === null || x === undefined || x === "" ? null : Number(x));
+const moneda = (x: unknown): string | null => typeof x === "string" && /^[a-z]{3}$/i.test(x.trim()) ? x.trim().toUpperCase() : null;
 const lugar = (ciudad: unknown, estado: unknown, libre: unknown) =>
   [ciudad, estado].filter(Boolean).join(", ") || String(libre || "—");
 
@@ -98,7 +99,7 @@ function version(r: Fila, numero: number, aceptados: ModeloComercial[] | null): 
   const propio = r.commercial_model ? String(r.commercial_model) : null;
   const base = {
     tarifaAllIn: Number(r.bid_rate),
-    moneda: String(r.currency || "USD").toUpperCase(),
+    moneda: moneda(r.currency),
     modeloComercial: propio ?? modeloEfectivo(null, aceptados),
     carrierSharePct: num(r.carrier_share_pct),
     margenPct: num(r.marksman_margin_pct),
@@ -129,6 +130,8 @@ function instante(fecha: string): number {
   return Date.parse(fecha);
 }
 
+const UUID_EVIDENCIA = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function participacion(lv: Fila, confirmaciones: Fila[], aceptados: ModeloComercial[] | null): Participacion {
   // Rateware real: solo la versión vigente (columnas de rfx_lane_vendors).
   // Simulado: además `bid_revisions`, el historial que Rateware no expone.
@@ -143,8 +146,8 @@ function participacion(lv: Fila, confirmaciones: Fila[], aceptados: ModeloComerc
   const rol = lv.award_role === "primary" ? "primario" : lv.award_role === "backup" ? "respaldo" : null;
   let adjudicada: Participacion["adjudicada"] = null;
   if (rol && versiones.length) {
-    // C2 sigue pendiente: solo inferir con una cronología completa y coherente.
-    // Sin evidencia suficiente, null conserva el bloqueo de prepararEntrega.
+    // La cronología solo identifica una revisión cuando las fechas son coherentes.
+    // La referencia a la evidencia de Rateware se conserva por separado.
     const corte = String(lv.awarded_at || "");
     const limite = instante(corte);
     const ordenadas = [...versiones].sort((a, b) => a.numero - b.numero);
@@ -178,6 +181,7 @@ function participacion(lv: Fila, confirmaciones: Fila[], aceptados: ModeloComerc
     versiones,
     actualizadaEn: lv.updated_at ? String(lv.updated_at) : null,
     rol,
+    operacionEvidencia: rol && typeof lv.award_evidence_operation_id === "string" && UUID_EVIDENCIA.test(lv.award_evidence_operation_id) ? lv.award_evidence_operation_id : null,
     motivo: lv.award_reason || null,
     adjudicada,
     entregadaEn: lv.rateware_closeout_at || null,
@@ -212,7 +216,7 @@ function ruta(l: Fila, confirmaciones: Fila[], condiciones: Fila[] = [], aceptad
     equipo: [l.equipment, l.trailer].filter(Boolean).map(String).join(" · ") || "—",
     volumenSemanal: num(l.weekly_volume),
     objetivo: num(l.target_rate),
-    moneda: String(l.currency || "USD"),
+    moneda: moneda(l.currency),
     desiertaMotivo: l.no_award_reason || (l.no_award_at ? "Ruta desierta" : null),
     segmento: {
       operacion: String(l.operation || ""),

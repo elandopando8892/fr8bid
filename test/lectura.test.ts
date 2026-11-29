@@ -53,7 +53,7 @@ describe("aceptarLectura", () => {
   it("no supone moneda ni fecha", () => {
     const l = aceptarLectura(correo, rutas, { tipo: "oferta", resumen: "", ofertas: [oferta({ moneda: "EUR", vigencia: "30 de noviembre", capacidad_semanal: -3, dias_transito: "dos" })], dudas: [] });
     expect(l.ofertas[0]).toMatchObject({ tarifa: 1250, moneda: null, vigencia: null, capacidadSemanal: null, diasTransito: null });
-    expect(l.ofertas[0].dudas).toEqual(["El texto no dice la moneda.", "La vigencia no se pudo leer como fecha."]);
+    expect(l.ofertas[0].dudas).toEqual(["Elige la moneda de la oferta antes de guardar.", "La vigencia no se pudo leer como fecha."]);
     expect(aceptarLectura(correo, rutas, { tipo: "oferta", ofertas: [oferta({ vigencia: "2026-02-31" })] }).ofertas[0].vigencia).toBeNull();
   });
 
@@ -138,7 +138,7 @@ describe("archivos del carrier", () => {
       return { tipo: "oferta", resumen: "Cotizó en el PDF", ofertas: [oferta({ tarifa: 4350, cita: "cotizacion.pdf: MTY-ALBANY 4,350" })], dudas: [] };
     });
     expect(enviados).toEqual([pdf]);
-    expect(r.body).toMatchObject({ lectura: { tipo: "oferta", ofertas: [{ tarifa: 4350, dudas: ["La tarifa sale del archivo adjunto: compárala con el archivo antes de guardar."] }] } });
+    expect(r.body).toMatchObject({ lectura: { tipo: "oferta", ofertas: [{ tarifa: 4350, moneda: null, dudas: ["La tarifa sale del archivo adjunto: compárala con el archivo antes de guardar.", "Comprueba la moneda junto al importe en el archivo adjunto y elígela antes de guardar."] }] } });
   });
 
   it("basta el archivo, sin texto", async () => {
