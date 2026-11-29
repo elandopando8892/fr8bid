@@ -181,7 +181,13 @@ const CLAVES_SECRETAS = /^(token|token_digest|token_hash|bid_link|invitation_tok
 const TOKEN_EN_TEXTO = /([?&](?:amp;)?token=)[^&\s"'<>]+/gi;
 
 export function sinSecretos(x: any): any {
-  if (typeof x === "string") return x.replace(TOKEN_EN_TEXTO, "$1[oculto]");
+  if (typeof x === "string") {
+    const directo = x.replace(TOKEN_EN_TEXTO, "$1[oculto]");
+    if (!x.includes("%")) return directo;
+    const normal = normalizarNoReservados(directo);
+    const limpio = normal.replace(TOKEN_EN_TEXTO, "$1[oculto]");
+    return limpio === normal ? directo : limpio;
+  }
   if (Array.isArray(x)) return x.map(sinSecretos);
   if (x && typeof x === "object") {
     const out: Record<string, unknown> = {};
@@ -199,7 +205,7 @@ const TOKENS_DE_INVITACION = /^(bid_link|invitation_token(_encrypted|_hash|_ciph
 // el equipo ve una marca estable en su lugar. Misma liga, misma marca, así la revisión
 // masiva sigue detectando una liga repetida entre carriers; el token no se puede recuperar.
 // También codificada dentro de otra URL (el «body» de un enlace de Gmail: %2F, %3F, %26, %3D, y %25 si va doble).
-const LIGA_BID_ROOM = /((?:\/|%(?:25)?2F)rfx-bid(?:\.html)?(?:\/|%(?:25)?2F)?(?:\?|%(?:25)?3F)(?:[^\s"'<>#]*?(?:&|%(?:25)?26)(?:amp;)?)?token(?:=|%(?:25)?3D))([^&#\s"'<>%]+)/gi;
+const LIGA_BID_ROOM = /((?:\/|%(?:25)?2F)rfx-bid(?:\.html)?(?:\/|%(?:25)?2F)?(?:\?|%(?:25)?3F)(?:[^\s"'<>#]*?(?:&|%(?:25)?26)(?:amp;)?)?token(?:=|%(?:25)?3D))((?:[^&#\s"'<>%]|%(?!(?:25)?(?:2[03267]|3[CE]|0[9AD]))(?:25)?[0-9A-Fa-f]{2})+)/gi;
 function marca(token: string): string {
   // cyrb53: sin dependencias (este archivo también corre en el navegador en modo simulado).
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
@@ -212,8 +218,28 @@ function marca(token: string): string {
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return `oculto-${(4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)}`;
 }
-export function ocultarLigasBidRoom(texto: string): string {
+// Un carácter no reservado codificado (%74 = «t», %2574 si va doble) es la misma URL
+// (RFC 3986 §6.2.2.2): se decodifica antes de buscar la liga, así `?%74oken=` no se escapa.
+const NO_RESERVADO_CODIFICADO = /%(?:25)?([46][1-9A-F]|[57][0-9A]|3[0-9]|2D|2E|5F|7E)/gi;
+function normalizarNoReservados(texto: string): string {
+  let antes = "";
+  let ahora = texto;
+  for (let i = 0; i < 3 && ahora !== antes; i++) {
+    antes = ahora;
+    ahora = ahora.replace(NO_RESERVADO_CODIFICADO, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  }
+  return ahora;
+}
+function reemplazarLigas(texto: string): string {
   return texto.replace(LIGA_BID_ROOM, (_, antes: string, token: string) => `${antes}${token.startsWith("oculto-") ? token : marca(token)}`);
+}
+export function ocultarLigasBidRoom(texto: string): string {
+  const directo = reemplazarLigas(texto);
+  if (!texto.includes("%")) return directo;
+  // Con codificación: se normaliza y, si ahí aparece una liga que el texto original no mostraba, sale la versión normalizada.
+  const normal = normalizarNoReservados(directo);
+  const limpio = reemplazarLigas(normal);
+  return limpio === normal ? directo : limpio;
 }
 
 export function sinTokensDeInvitacion(x: any): any {
@@ -345,9 +371,7 @@ async function guardaWhatsappDeLaCola(body: Record<string, unknown>, autorizacio
   if (detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico() }).evento.estado !== "abierto")
     return error(409, "EVENTO_CERRADO", "El evento ya no recibe ofertas: no se envían WhatsApp.");
   // El carrier tiene que seguir invitado: una invitación retirada no recibe recordatorios.
-  const vigentes = new Map<string, string>();
-  for (const l of lectura.body?.lanes || []) for (const lv of l.invitations || [])
-    if (!["archived", "declined", "removed"].includes(String(lv?.invitation_status || "").toLowerCase())) vigentes.set(String(lv.id), String(lv.vendor_id));
+  const vigentes = invitacionesVigentes(lectura.body);
   for (const id of ids) {
     const m = porId.get(id);
     const vendor = String(m?.vendor_id || "");
@@ -989,16 +1013,33 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
   }
   if (!invitaciones.length) return null;
   // Reintento de una tanda que ya salió (se perdió la respuesta): nada vuelve a enviarse y
-  // Rateware devuelve el recibo guardado de ese operation_id, aunque el plazo ya venció.
-  if (invitaciones.every((m) => m.send_completed_at || ["sent", "delivered"].includes(String(m.status || "").toLowerCase()))) return null;
+  // Rateware devuelve el recibo guardado, aunque el plazo ya venció. Solo cuenta un envío
+  // exitoso: `send_completed_at` también se llena cuando el intento falla, y un mensaje
+  // «failed» sí se puede volver a mandar, así que ese pasa por todos los candados.
+  if (invitaciones.every((m) => ["sent", "delivered"].includes(String(m.status || "").toLowerCase()) && !m.send_error && !m.error)) return null;
   const estado = detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico() }).evento.estado;
   if (estado !== "abierto")
     return error(409, "EVENTO_CERRADO", "El evento no está recibiendo ofertas (en borrador o cerrado): no se envían invitaciones ni intentos.");
+  // La invitación pudo retirarse o archivarse después de preparar el borrador.
+  const vigentes = invitacionesVigentes(lectura.body);
+  const vendorIds: string[] = [];
+  for (const m of invitaciones) {
+    const vendor = m.rfx_lane_vendor_id ? vigentes.get(String(m.rfx_lane_vendor_id)) : [...vigentes.values()].find((v) => v === String(m.vendor_id || ""));
+    if (!vendor || (m.vendor_id && String(m.vendor_id) !== vendor))
+      return error(409, "CARRIER_NO_INVITADO", "Un carrier ya no está invitado a este evento. No se envió nada.");
+    vendorIds.push(vendor);
+  }
   // La revisión pudo revocarse después de preparar el borrador.
-  const carrierDe = new Map<string, string>();
-  for (const l of lectura.body?.lanes || []) for (const lv of l.invitations || []) carrierDe.set(String(lv.id), String(lv.vendor_id));
-  const vendorIds = invitaciones.map((m) => carrierDe.get(String(m.rfx_lane_vendor_id)) || String(m.vendor_id || ""));
   return comprobarRevisados(eventId, vendorIds, autorizacion, op, "No se envió nada.");
+}
+
+// Invitaciones que siguen vigentes en el detalle del evento: id de participación → carrier.
+function invitacionesVigentes(detalleEvento: any): Map<string, string> {
+  const vigentes = new Map<string, string>();
+  for (const l of detalleEvento?.lanes || []) for (const lv of l.invitations || [])
+    if (lv?.id && lv?.vendor_id && !["archived", "declined", "removed"].includes(String(lv?.invitation_status || "").toLowerCase()))
+      vigentes.set(String(lv.id), String(lv.vendor_id));
+  return vigentes;
 }
 
 export async function guardaEventoAbierto(body: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy, { tambienBorrador = false } = {}): Promise<Respuesta | null> {

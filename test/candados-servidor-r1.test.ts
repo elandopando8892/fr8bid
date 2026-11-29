@@ -423,4 +423,62 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     expect(repetida.code).toBe(200);
     expect(repetida.env).toContain("send_outreach_messages");
   });
+
+  it("quinta ronda de Codex: un envío fallido no cuenta como recibo y pasa por los candados", async () => {
+    const tanda = { action: "send_outreach_messages", rfx_event_id: EV, ids: ["m1"], expected_versions: [{ id: "m1", updated_at: "v1" }], provider: "gmail", channel: "email", confirmed: true, confirmation_action: "send_outreach_messages", operation_id: "9b1c2d3e-4f50-4a6b-8c7d-8e9f0a1b2c3d" };
+    const correr = async (mensaje: Record<string, unknown>, due = "2020-01-01") => {
+      const env: string[] = [];
+      const enviar = async (_s: string, b: any) => {
+        env.push(b.action);
+        if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("open", [lv()], due) };
+        if (b.action === "list_outreach_messages") return { status: 200, headers: {}, body: { rows: [{ id: "m1", rfx_event_id: EV, updated_at: "v1", vendor_id: "v1", rfx_lane_vendor_id: "lv-1", metadata: {}, ...mensaje }] } };
+        return { status: 200, headers: {}, body: { sent: 1 } };
+      };
+      const r = await manejar("rateware-api", tanda, "Bearer x", { enviar, permitirEscrituras: true, real: true, hoy: () => HOY } as any);
+      return { code: r.body?.code ?? r.status, escribio: env.includes("send_outreach_messages") };
+    };
+    // Rateware llena send_completed_at también cuando falla; con plazo vencido, un fallido no sale.
+    expect(await correr({ status: "failed", send_completed_at: "2026-11-28T10:00:00Z" })).toEqual({ code: "EVENTO_CERRADO", escribio: false });
+    expect(await correr({ status: "drafted", send_completed_at: "2026-11-28T10:00:00Z" })).toEqual({ code: "EVENTO_CERRADO", escribio: false });
+    expect(await correr({ status: "sent", send_error: "smtp 550" })).toEqual({ code: "EVENTO_CERRADO", escribio: false });
+  });
+
+  it("quinta ronda de Codex: el correo solo va a una invitación vigente", async () => {
+    const tanda = { action: "send_outreach_messages", rfx_event_id: EV, ids: ["m1"], expected_versions: [{ id: "m1", updated_at: "v1" }], provider: "gmail", channel: "email", confirmed: true, confirmation_action: "send_outreach_messages", operation_id: OP };
+    const correr = async (invitacion: Record<string, unknown>, mensaje: Record<string, unknown> = {}) => {
+      const env: string[] = [];
+      const enviar = async (_s: string, b: any) => {
+        env.push(b.action);
+        if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("open", [lv(invitacion)], "2099-01-01") };
+        if (b.action === "list_outreach_messages") return { status: 200, headers: {}, body: { rows: [{ id: "m1", rfx_event_id: EV, updated_at: "v1", vendor_id: "v1", rfx_lane_vendor_id: "lv-1", status: "drafted", metadata: {}, ...mensaje }] } };
+        if (b.action === "list_rfx_invitation_wave_reviews") return { status: 200, headers: {}, body: { rows: [{ vendor_id: "v1", reviewed: true, reviewed_at: "2026-11-27T12:00:00Z" }] } };
+        return { status: 200, headers: {}, body: { sent: 1 } };
+      };
+      const r = await manejar("rateware-api", tanda, "Bearer x", { enviar, permitirEscrituras: true, real: true, hoy: () => HOY } as any);
+      return { code: r.body?.code ?? r.status, escribio: env.includes("send_outreach_messages") };
+    };
+    for (const invitation_status of ["archived", "removed", "declined"])
+      expect(await correr({ invitation_status })).toEqual({ code: "CARRIER_NO_INVITADO", escribio: false });
+    expect(await correr({ vendor_id: "otro" })).toEqual({ code: "CARRIER_NO_INVITADO", escribio: false });
+    expect(await correr({}, { rfx_lane_vendor_id: "lv-borrada" })).toEqual({ code: "CARRIER_NO_INVITADO", escribio: false });
+    expect(await correr({})).toEqual({ code: 200, escribio: true });
+  });
+
+  it("quinta ronda de Codex: la liga del Bid Room se oculta con cualquier codificación equivalente", async () => {
+    const { ocultarLigasBidRoom, sinSecretos } = await import("../src/servidor/proxy");
+    const casos = [
+      "https://fr8bid.heymarksman.com/rfx-bid?%74oken=SECRETO1",
+      "https://x/rfx-bid?%54%4F%4B%45%4E=SECRETO2",
+      "https://x/%72fx-bid?token=SECRETO3",
+      "body=https%3A%2F%2Fx%2Frfx-bid%3F%2574oken%3DSECRETO4%26b%3D1",
+      "https://x/rfx-bid?token=SECR%2FETO5&a=1"
+    ];
+    for (const t of casos) {
+      const fuera = ocultarLigasBidRoom(t);
+      expect(fuera).not.toMatch(/SECR/);
+      expect(fuera).toMatch(/oculto-[a-z0-9]+/);
+    }
+    expect(ocultarLigasBidRoom("Hola%20mundo, sin liga")).toBe("Hola%20mundo, sin liga");
+    expect(sinSecretos("https://x/y?%74oken=SECRETO6")).not.toContain("SECRETO6");
+  });
 });
