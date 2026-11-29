@@ -185,9 +185,13 @@ const etiquetasEnTexto = new RegExp(etiquetaMoneda, "giu");
 const espacioMoneda = /[ \t\u00a0\u202f]*/.source;
 const monedaAntes = new RegExp(etiquetaMoneda + espacioMoneda + "(?:\\$" + espacioMoneda + ")?$", "iu");
 const monedaDespues = new RegExp("^" + espacioMoneda + "(?:\\$" + espacioMoneda + ")?" + etiquetaMoneda, "iu");
-const separadorDeMonedas = /(?:[,/|]|\b(?:o(?: bien)?|u|or|y\/o|and\/or|y|and)\b)/.source;
-const enlaceAntes = new RegExp(espacioMoneda + separadorDeMonedas + espacioMoneda + "$", "iu");
-const enlaceDespues = new RegExp("^" + espacioMoneda + separadorDeMonedas + espacioMoneda, "iu");
+// Un conector explícito puede quedar al borde del renglón en un correo. La
+// coma por sí sola, o una línea en blanco, no enlazan dos renglones.
+const juntoAlConector = espacioMoneda + "(?:(?:\\r\\n|[\\r\\n])" + espacioMoneda + ")?";
+const conectorExplicito = /(?:[/|]|\b(?:o(?: bien)?|u|or|y\/o|and\/or|y|and)\b)/.source;
+const enlaceMonedas = `(?:${espacioMoneda},${espacioMoneda}|${juntoAlConector}${conectorExplicito}${juntoAlConector})`;
+const enlaceAntes = new RegExp(enlaceMonedas + "$", "iu");
+const enlaceDespues = new RegExp("^" + enlaceMonedas, "iu");
 
 // «USD o MXN 1750» y «1750 USD/MXN» comparten el importe. En cambio, en
 // «1750 USD o MXN 2000» la segunda moneda lleva su propia cifra.

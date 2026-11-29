@@ -110,7 +110,10 @@ describe("lectura con IA: tarifa y moneda sostenidas por el texto", () => {
     }
   });
 
-  it.each(["1750 USD o MXN", "USD/MXN 1750", "1750 MXN, USD", "USD or MXN 1750", "1750 USD o USD o MXN", "1750 USD o pesos"])(
+  it.each([
+    "1750 USD o MXN", "USD/MXN 1750", "1750 MXN, USD", "USD or MXN 1750", "1750 USD o USD o MXN", "1750 USD o pesos",
+    "USD o\nMXN 1750", "USD\n  o MXN 1750", "1750 USD o\r\n  MXN", "1750 USD\n or MXN",
+  ])(
     "requiere elegir entre denominaciones del mismo importe: %s", (importe) => {
       const texto = `Nuestra tarifa es ${importe}`;
       for (const moneda of ["USD", "MXN"]) {
@@ -124,12 +127,20 @@ describe("lectura con IA: tarifa y moneda sostenidas por el texto", () => {
     }
   );
 
-  it.each(["1750 USD o MXN 2000", "1750 USD / MXN $2000", "1750 USD y 2000 MXN"])(
+  it.each(["1750 USD o MXN 2000", "1750 USD / MXN $2000", "1750 USD y 2000 MXN", "1750 USD o\nMXN 2000"])(
     "conserva la moneda específica cuando cada alternativa aporta su cifra: %s", (texto) => {
       expect(leer(texto, { tarifa: 1750, moneda: "USD" })).toMatchObject({ moneda: "USD", monedaVerificada: true });
       expect(leer(texto, { tarifa: 2000, moneda: "MXN" })).toMatchObject({ moneda: "MXN", monedaVerificada: true });
     }
   );
+
+  it.each([
+    ["Otra ruta en USD\nMXN 1750", "MXN"], ["1750 USD\nMXN para otra ruta", "USD"],
+    ["USD o\n\nMXN 1750", "MXN"], ["1750 USD.\nOtras tarifas en MXN", "USD"],
+    ["1750 USD,\nMXN para otra ruta", "USD"],
+  ] as const)("la moneda de otra línea sin una alternativa contigua no modifica la oferta: %s", (texto, moneda) => {
+    expect(leer(texto, { tarifa: 1750, moneda })).toMatchObject({ tarifa: 1750, moneda, monedaVerificada: true });
+  });
 
   it("una tarifa de la IA con más de dos decimales no se acepta (hallazgo de Codex)", () => {
     const o = leer("Tarifa 1,750.50 USD", { tarifa: 1750.504, moneda: "USD" });
