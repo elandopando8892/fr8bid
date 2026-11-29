@@ -571,7 +571,9 @@ function EditorRuta({ eventoId, ruta, accion, onCerrar }: { eventoId: string; ru
     const v = valores[c.clave].trim();
     return c.numerico && v !== "" && !(Number.isFinite((leerNumero(v) ?? NaN)) && (leerNumero(v) ?? NaN) >= 0);
   });
-  const puede = cambiados.length > 0 && valores.origin.trim() !== "" && valores.destination.trim() !== "" && !numeroMalo;
+  // «17500 MXN» en una ruta en dólares no se guarda como 17 500 USD (séptima ronda de Codex).
+  const monedaMala = valores.target_rate.trim() ? monedaDistinta(valores.target_rate, valores.currency.trim() || ruta.moneda || "") : null;
+  const puede = cambiados.length > 0 && valores.origin.trim() !== "" && valores.destination.trim() !== "" && !numeroMalo && !monedaMala;
   const guardar = () => {
     const patch: Record<string, unknown> = {};
     for (const c of cambiados) {
@@ -597,6 +599,7 @@ function EditorRuta({ eventoId, ruta, accion, onCerrar }: { eventoId: string; ru
         ))}
       </div>
       {numeroMalo && <p className="error">«{numeroMalo.texto}» debe ser un número, cero o mayor.</p>}
+      {monedaMala && <p className="error" role="alert">Objetivo de compra: {monedaMala}</p>}
       <div className="fila-icono">
         <button className="btn-chico" onClick={onCerrar}>Cancelar</button>
         <button className="btn-primario" disabled={!puede} onClick={guardar}>{cambiados.length ? `Guardar ${plural(cambiados.length, "cambio", "cambios")}` : "Sin cambios"}</button>

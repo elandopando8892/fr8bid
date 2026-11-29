@@ -129,3 +129,11 @@ describe("sexta ronda de Codex: una cantidad con coma y tres cifras se pide sin 
     expect(offerProblems(forma).length).toBeGreaterThan(0);
   });
 });
+
+describe("séptima ronda de Codex: objetivo de compra con otra moneda", () => {
+  it("«17500 MXN» en una ruta en USD se dice antes de guardar", () => {
+    expect(monedaDistinta("17500 MXN", "USD")).toMatch(/MXN.*USD/);
+    expect(monedaDistinta("17500", "USD")).toBeNull();
+    expect(monedaDistinta("USD 17,500", "USD")).toBeNull();
+  });
+});

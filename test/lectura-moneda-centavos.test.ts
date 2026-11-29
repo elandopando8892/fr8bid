@@ -55,3 +55,22 @@ describe("lectura con IA: tarifa y moneda sostenidas por el texto", () => {
     expect(o.dudas.join(" ")).toMatch(/quizá del adjunto/);
   });
 });
+
+import { monedasJuntoATarifa } from "../src/dominio/lectura";
+
+describe("séptima ronda de Codex: la moneda va con la tarifa, no con otro importe del correo", () => {
+  it("«el año pasado 3,000 USD; nueva tarifa 1,750» no deja 1,750 en dólares sin preguntar", () => {
+    const o = leer("El año pasado pagamos 3,000 USD; nueva tarifa 1,750, moneda por confirmar", { tarifa: 1750, moneda: "USD" });
+    expect(o.tarifa).toBe(1750);
+    expect(o.moneda).toBeNull();
+    expect(o.dudas.join(" ")).toMatch(/no junto a 1750/);
+  });
+  it("la moneda pegada al importe sí cuenta", () => {
+    expect([...monedasJuntoATarifa(1750, "Tarifa 1,750 USD all in")]).toEqual(["USD"]);
+    expect([...monedasJuntoATarifa(1750, "USD 1,750 por viaje")]).toEqual(["USD"]);
+    expect([...monedasJuntoATarifa(1750.5, "$1,750.50 dlls")]).toEqual(["USD"]);
+    expect([...monedasJuntoATarifa(17500, "MXN $17,500 más IVA")]).toEqual(["MXN"]);
+    expect([...monedasJuntoATarifa(1750, "3,000 USD; nueva tarifa 1,750")]).toEqual([]);
+    expect(leer("Nuestra tarifa es 1,750 USD", { tarifa: 1750, moneda: "USD" }).moneda).toBe("USD");
+  });
+});

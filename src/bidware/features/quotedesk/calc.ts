@@ -135,6 +135,11 @@ export function lanePriced(lane: { all_in_rate: unknown; markup_amount?: unknown
   return base === null && acc === null ? true : venta >= round2((base ?? 0) + (acc ?? 0));
 }
 
+/** A quote can be prepared or sent only when every lane is priced (detail page and delivery queue). */
+export function quotePriced(lanes: Parameters<typeof lanePriced>[0][]): boolean {
+  return lanes.length > 0 && lanes.every(lanePriced);
+}
+
 /** US fuel surcharge for the US miles, in the quote's currency. */
 export function suggestedFuel(usMiles: unknown, fscPerMile: unknown, currency: string, fxUsdMxn: unknown): number | null {
   const miles = toNumber(usMiles);

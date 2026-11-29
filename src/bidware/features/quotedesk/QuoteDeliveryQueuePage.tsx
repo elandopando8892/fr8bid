@@ -5,7 +5,8 @@ import { Dialog, ErrorBanner, InfoBanner, Pill, Spinner, TopBar } from "@/compon
 import { confirmAsync } from "@/components/confirm";
 import { useLang } from "@/i18n/language";
 import { tr, queueError } from "@/i18n/quote-queue";
-import { listQuoteQueue, sendQuoteQueueMessage, type QuoteQueueMessage } from "./quotedesk.service";
+import { getQuote, listQuoteQueue, sendQuoteQueueMessage, type QuoteQueueMessage } from "./quotedesk.service";
+import { quotePriced } from "./calc";
 
 type Queue = Awaited<ReturnType<typeof listQuoteQueue>>;
 function state(row: QuoteQueueMessage) {
@@ -62,6 +63,10 @@ function QuoteDeliveryQueueContent() {
     const message = selected;
     setBusy(true); setActionError(null);
     try {
+      // Un borrador viejo pudo prepararse antes del candado de precio: se revisa otra vez antes de enviar.
+      const fresh = await getQuote(id);
+      if (!live()) return;
+      if (!quotePriced(fresh.lanes || [])) { setActionError(tr("unpriced")); return; }
       const approved = await confirmAsync(tr("confirm", data?.quote.folio, message.recipient_email,
         message.metadata.cc.length ? tr("confirmCc", message.metadata.cc.join(", ")) : "", message.metadata.from), { ok: tr("approve") });
       if (!approved || !live() || !allowed.current) return;

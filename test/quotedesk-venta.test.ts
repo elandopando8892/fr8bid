@@ -39,3 +39,13 @@ describe("quinta ronda de Codex: markup guardado contra costo guardado", () => {
     expect(lanePriced({ all_in_rate: 1120, markup_amount: 120 })).toBe(true);
   });
 });
+
+import { quotePriced } from "@/features/quotedesk/calc";
+
+describe("séptima ronda de Codex: la cola de envío usa el mismo candado de precio", () => {
+  it("una cotización con una ruta abajo del costo no se envía", () => {
+    expect(quotePriced([])).toBe(false);
+    expect(quotePriced([{ all_in_rate: 1120, markup_amount: 120, base_cost: 1000, accessorials_total: 0 }])).toBe(true);
+    expect(quotePriced([{ all_in_rate: 1120, markup_amount: 120, base_cost: 1000, accessorials_total: 0 }, { all_in_rate: 900, markup_amount: 0, base_cost: 1000, accessorials_total: 0 }])).toBe(false);
+  });
+});

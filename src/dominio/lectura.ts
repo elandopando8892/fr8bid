@@ -149,6 +149,26 @@ export function tarifaEnTexto(tarifa: number, original: string): boolean {
   return new RegExp(`(^|\\D)${entero}(?:[.,]00?)?(?![.,]\\d)(\\D|$)`).test(pegado);
 }
 
+// Las monedas escritas junto a esa tarifa (unos 30 caracteres antes o después).
+// «El año pasado 3,000 USD; nueva tarifa 1,750» no dice que la nueva sea en dólares.
+export function monedasJuntoATarifa(tarifa: number, original: string): Set<"USD" | "MXN"> {
+  const entero = String(Math.trunc(tarifa));
+  const pegado = original.replace(/(\d)[,.\u00a0 ](?=\d{3}(\D|$))/g, "$1");
+  const out = new Set<"USD" | "MXN">();
+  const re = new RegExp(`(^|\\D)(${entero}(?:[.,]\\d{1,2})?)(?![.,]?\\d)`, "g");
+  for (const m of pegado.matchAll(re)) {
+    const inicio = (m.index ?? 0) + m[1].length;
+    // Pegada al importe: «USD 1750», «MXN $1,750», «1750 USD», «1,750.00 dólares», «1750 dlls + IVA».
+    // Una moneda más lejos, o detrás de otro número, es de otro importe.
+    const antes = pegado.slice(Math.max(0, inicio - 6), inicio);
+    let despues = pegado.slice(inicio + m[2].length, inicio + m[2].length + 14);
+    const siguiente = despues.search(/\d/);
+    if (siguiente >= 0) despues = despues.slice(0, siguiente);
+    for (const c of monedasEnTexto(/\d/.test(antes) ? despues : `${antes} ${despues}`)) out.add(c);
+  }
+  return out;
+}
+
 // Qué monedas menciona el texto. «$» solo no dice cuál (en México es peso y dólar).
 export function monedasEnTexto(original: string): Set<"USD" | "MXN"> {
   const t = original.toLowerCase();
@@ -203,6 +223,14 @@ export function aceptarLectura(original: string, rutas: RutaLectura[], cruda: an
         : `El texto no dice la moneda; la IA supuso ${moneda}. Confírmala antes de guardar.`);
     } else if (moneda && enTexto.size > 1) {
       propias.push("El texto menciona pesos y dólares: confirma la moneda de esta ruta.");
+    }
+    // La moneda tiene que ir con esta tarifa, no con otro importe del correo (sexta ronda de Codex).
+    if (moneda && tarifa !== null && enTexto.size && !conAdjuntos) {
+      const junto = monedasJuntoATarifa(tarifa, original);
+      if (!junto.has(moneda)) {
+        propias.push(`El texto dice ${moneda} en otra parte, pero no junto a ${tarifa}: elige la moneda a mano.`);
+        moneda = null;
+      }
     }
     if (tarifa !== null && !moneda) propias.push("El texto no dice la moneda.");
     if (o?.vigencia && !fechaValida(o.vigencia)) propias.push("La vigencia no se pudo leer como fecha.");
