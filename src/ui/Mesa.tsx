@@ -47,6 +47,7 @@ import { LecturaIA } from "./LecturaIA";
 import { Bw } from "./bidware";
 import { PanelPropuesta } from "./PropuestaShipper";
 import { cargarPantalla } from "./recargaVersion";
+import { leerMonto, leerNumero, monedaDistinta } from "../dominio/montos";
 
 // Corregir una ruta y ver la preselección de carriers: módulos de Bidware, cargados al usarse.
 const Preseleccion = lazy(() => cargarPantalla(() => import("../bidware/features/rfx-admin/CarrierPreselection")).then((m) => ({ default: m.CarrierPreselection })));
@@ -568,14 +569,16 @@ function EditorRuta({ eventoId, ruta, accion, onCerrar }: { eventoId: string; ru
   const cambiados = CAMPOS_EDITABLES_RUTA.filter((c) => valores[c.clave].trim() !== inicial[c.clave].trim());
   const numeroMalo = cambiados.find((c) => {
     const v = valores[c.clave].trim();
-    return c.numerico && v !== "" && !(Number.isFinite(Number(v.replace(/,/g, ""))) && Number(v.replace(/,/g, "")) >= 0);
+    return c.numerico && v !== "" && !(Number.isFinite((leerNumero(v) ?? NaN)) && (leerNumero(v) ?? NaN) >= 0);
   });
-  const puede = cambiados.length > 0 && valores.origin.trim() !== "" && valores.destination.trim() !== "" && !numeroMalo;
+  // «17500 MXN» en una ruta en dólares no se guarda como 17 500 USD (séptima ronda de Codex).
+  const monedaMala = valores.target_rate.trim() ? monedaDistinta(valores.target_rate, valores.currency.trim() || ruta.moneda || "") : null;
+  const puede = cambiados.length > 0 && valores.origin.trim() !== "" && valores.destination.trim() !== "" && !numeroMalo && !monedaMala;
   const guardar = () => {
     const patch: Record<string, unknown> = {};
     for (const c of cambiados) {
       const v = valores[c.clave].trim();
-      patch[c.clave] = c.numerico ? (v ? Number(v.replace(/,/g, "")) : null) : v || null;
+      patch[c.clave] = c.numerico ? (v ? (leerNumero(v) ?? NaN) : null) : v || null;
     }
     onCerrar();
     return accion(() => s.api.corregirRuta(eventoId, ruta.id, patch), "Ruta corregida.");
@@ -596,6 +599,7 @@ function EditorRuta({ eventoId, ruta, accion, onCerrar }: { eventoId: string; ru
         ))}
       </div>
       {numeroMalo && <p className="error">«{numeroMalo.texto}» debe ser un número, cero o mayor.</p>}
+      {monedaMala && <p className="error" role="alert">Objetivo de compra: {monedaMala}</p>}
       <div className="fila-icono">
         <button className="btn-chico" onClick={onCerrar}>Cancelar</button>
         <button className="btn-primario" disabled={!puede} onClick={guardar}>{cambiados.length ? `Guardar ${plural(cambiados.length, "cambio", "cambios")}` : "Sin cambios"}</button>
@@ -1477,9 +1481,10 @@ function CapturaEquipo({ d, ruta, accion }: { d: Detalle; ruta: Ruta; accion: Pr
   const [abierto, setAbierto] = useState(false);
   if (s.rol === "viewer" || !candidatas.length) return null;
   if (!abierto) return <button className="btn-texto con-icono" onClick={() => setAbierto(true)}><I.Mas size={14} />Capturar oferta recibida por otro canal</button>;
-  const tarifa = Number(f.tarifa.replace(/,/g, ""));
+  const tarifa = (leerMonto(f.tarifa) ?? NaN);
   const num = (x: string) => (x.trim() === "" ? null : Number(x));
-  const valido = f.id && tarifa > 0 && [f.capacidad, f.transito].every((x) => x.trim() === "" || Number.isFinite(Number(x))) && pct !== "mal";
+  const otraMoneda = monedaDistinta(f.tarifa, f.moneda);
+  const valido = f.id && tarifa > 0 && !otraMoneda && [f.capacidad, f.transito].every((x) => x.trim() === "" || Number.isFinite(Number(x))) && pct !== "mal";
   const elegida = candidatas.find((x) => x.id === f.id);
   // El modelo propio de la oferta que ese carrier ya tiene; el que solo viene del evento no cuenta.
   const vigente = elegida ? versionVigente(elegida) : null;
@@ -1499,6 +1504,7 @@ function CapturaEquipo({ d, ruta, accion }: { d: Detalle; ruta: Ruta; accion: Pr
         </label>
         <label className="campo"><span>Tarifa all-in</span><input inputMode="decimal" value={f.tarifa} onChange={(e) => setF({ ...f, tarifa: e.target.value })} /></label>
         <label className="campo"><span>Moneda</span><select value={f.moneda} onChange={(e) => setF({ ...f, moneda: e.target.value })}><option>USD</option><option>MXN</option></select></label>
+        {otraMoneda && <p className="error" role="alert">{otraMoneda}</p>}
         <label className="campo"><span>Vigente hasta</span><input type="date" value={f.vigencia} onChange={(e) => setF({ ...f, vigencia: e.target.value })} /></label>
         <label className="campo"><span>Capacidad semanal</span><input inputMode="numeric" value={f.capacidad} onChange={(e) => setF({ ...f, capacidad: e.target.value })} /></label>
         <label className="campo"><span>Tránsito (días)</span><input inputMode="numeric" value={f.transito} onChange={(e) => setF({ ...f, transito: e.target.value })} /></label>
@@ -2322,7 +2328,7 @@ function Respaldo({ d, ruta, p, ctx, accion }: { d: Detalle; ruta: Ruta; p: Part
     <div className="aviso-caja">
       <h3>Respaldo de la ruta {ruta.numero}</h3>
       <p>
-        <b>{p.carrier}</b> · {p.adjudicada ? <>v{p.adjudicada.numero} · {dinero(p.versiones.find((v) => v.numero === p.adjudicada?.numero)?.tarifaAllIn, ruta.moneda)}</> : "Versión adjudicada por revisar"}
+        <b>{p.carrier}</b> · {p.adjudicada ? <>v{p.adjudicada.numero} · {montoAdjudicado(p)}</> : "Versión adjudicada por revisar"}
       </p>
       <p className="tenue">Motivo: {p.motivo}</p>
       {!p.entregadaEn && ctx.rol === "admin" && (
@@ -2344,7 +2350,7 @@ function PrimarioActual({ d, ruta, p, ctx, accion }: { d: Detalle; ruta: Ruta; p
     <>
       <h3>Primario de la ruta {ruta.numero}</h3>
       <p>
-        <b>{p.carrier}</b> · {p.adjudicada ? <>v{p.adjudicada.numero} · {dinero(p.versiones.find((v) => v.numero === p.adjudicada?.numero)?.tarifaAllIn, ruta.moneda)}</> : "Versión adjudicada por revisar"}
+        <b>{p.carrier}</b> · {p.adjudicada ? <>v{p.adjudicada.numero} · {montoAdjudicado(p)}</> : "Versión adjudicada por revisar"}
       </p>
       <p className="tenue">Motivo: {p.motivo} · {p.adjudicada?.por} · {fecha(p.adjudicada?.en)}</p>
       {!p.adjudicada && <div className="estado estado-error" role="alert">Revisa la adjudicación y las fechas de sus ofertas. No se puede identificar la versión adjudicada con certeza.</div>}
@@ -2402,7 +2408,7 @@ function PanelEntrega({ d, ctx, accion, entrega, setEntrega, recibo, setRecibo }
         {d.rutas.map((ruta) => {
           const p = primario(ruta);
           const resp = ruta.participaciones.filter((x) => x.rol === "respaldo");
-          const monto = (x: Participacion) => dinero(x.versiones.find((v) => v.numero === x.adjudicada?.numero)?.tarifaAllIn, ruta.moneda);
+          const monto = montoAdjudicado;
           return (
             <p key={ruta.id}>
               Ruta {ruta.numero} · {ruta.origen} → {ruta.destino}:{" "}
@@ -2711,4 +2717,10 @@ function Cadena({ d, recibo, entrega, incrustada = false }: { d: Detalle; recibo
       })}
     </div>
   );
+}
+
+// La versión adjudicada con SU moneda: una oferta en MXN no se rotula con la moneda de la ruta.
+function montoAdjudicado(p: Participacion) {
+  const v = p.versiones.find((x) => x.numero === p.adjudicada?.numero);
+  return dinero(v?.tarifaAllIn, v?.moneda);
 }

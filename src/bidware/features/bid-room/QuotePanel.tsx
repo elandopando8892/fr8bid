@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { confirmAsync, promptAsync } from "@/components/confirm";
-import { ErrorBanner, dateShort, money } from "@/components/ui";
+import { ErrorBanner, dateShort, moneyExact } from "@/components/ui";
 import { useLang } from "@/i18n/language";
 import { q } from "@/i18n/bid-room-quote";
 import {
@@ -24,7 +24,7 @@ import {
   offerProblems,
   offerGaps,
   offerWarnings,
-  parseAmount,
+  parseRate,
   submitBid,
   withdrawBid,
   type BookLane,
@@ -42,7 +42,7 @@ const route = (lane: BookLane) => `${String(lane.origin ?? "—")} → ${String(
 /** "$17,200 MXN": the code already names the currency, so the symbol stays plain. */
 const offerAmount = (lane: BookLane) => {
   const currency = String(lane.currency || "USD");
-  return `${money(lane.bid_rate, currency).replace(/^[A-Z]*\$/, "$")} ${currency}`;
+  return `${moneyExact(lane.bid_rate, currency).replace(/^[A-Z]*\$/, "$")} ${currency}`;
 };
 
 /** Why a lane can't be priced here, in the order the server checks it. */
@@ -262,7 +262,9 @@ export function QuotePanel({
             value={form.bid_rate}
             onChange={(e) => set({ bid_rate: e.target.value })}
             placeholder="0.00"
+            aria-describedby="croom-rate-preview"
           />
+          <RatePreview value={form.bid_rate} currency={form.currency} />
         </label>
         <label className="w-currency">
           <span>{q("form.currency")}</span>
@@ -340,7 +342,7 @@ export function QuotePanel({
         <button
           type="button"
           className="primary"
-          disabled={busy || (tried && problems.length > 0) || parseAmount(form.bid_rate) === null}
+          disabled={busy || (tried && problems.length > 0) || parseRate(form.bid_rate) === null}
           onClick={send}
         >
           {busy ? q("form.sending") : revision ? q("form.update") : next ? q("form.sendNext", laneLabel(next)) : q("form.send")}
@@ -524,5 +526,16 @@ export function QuotePanelEmpty() {
       <h3 className="croom-panel-title">{q("panel.emptyTitle")}</h3>
       <p className="croom-hint ayuda">{q("panel.emptyHint")}</p>
     </aside>
+  );
+}
+
+/** The amount as it will be sent, so "17,50" is never read as 1,750 by surprise. */
+function RatePreview({ value, currency }: { value: string; currency: string }) {
+  const n = parseRate(value);
+  if (n === null) return null;
+  return (
+    <small id="croom-rate-preview" className={Number.isNaN(n) ? "croom-rate-preview is-bad" : "croom-rate-preview"} aria-live="polite">
+      {Number.isNaN(n) ? q("form.rateUnclear") : q("form.ratePreview", `${moneyExact(n, currency).replace(/^[A-Z]*\$/, "$")} ${currency}`)}
+    </small>
   );
 }

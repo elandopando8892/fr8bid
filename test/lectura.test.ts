@@ -138,7 +138,7 @@ describe("archivos del carrier", () => {
       return { tipo: "oferta", resumen: "Cotizó en el PDF", ofertas: [oferta({ tarifa: 4350, cita: "cotizacion.pdf: MTY-ALBANY 4,350" })], dudas: [] };
     });
     expect(enviados).toEqual([pdf]);
-    expect(r.body).toMatchObject({ lectura: { tipo: "oferta", ofertas: [{ tarifa: 4350, dudas: ["La tarifa sale del archivo adjunto: compárala con el archivo antes de guardar."] }] } });
+    expect(r.body).toMatchObject({ lectura: { tipo: "oferta", ofertas: [{ tarifa: 4350, dudas: ["La tarifa sale del archivo adjunto: compárala con el archivo antes de guardar.", "El texto no dice la moneda; la IA propuso USD (quizá del adjunto). Confírmala con el archivo antes de guardar."] }] } });
   });
 
   it("basta el archivo, sin texto", async () => {
