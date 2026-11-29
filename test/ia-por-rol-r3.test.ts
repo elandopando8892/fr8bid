@@ -43,3 +43,11 @@ describe("IA solo para Operador y Administrador", () => {
     expect(r.body.code).toBe("IA_NO_CONFIGURADA");
   });
 });
+
+describe("R3: modelo de la lectura con IA", () => {
+  it("lee respuestas y documentos con Sonnet 5.5 (decisión de Jose, 29-nov)", async () => {
+    const m = await import("../src/servidor/claude");
+    expect(m.MODELO_LECTURA).toBe("claude-sonnet-5-5");
+    expect(m.MODELO_DOCUMENTOS).toBe("claude-sonnet-5-5");
+  });
+});

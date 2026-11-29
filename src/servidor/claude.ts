@@ -55,7 +55,7 @@ export function preguntarAClaude(apiKey: string): Preguntar {
 
 
 // ——— Lectura de la respuesta de un carrier (correo o WhatsApp) ———
-export const MODELO_LECTURA = "claude-opus-5-5";
+export const MODELO_LECTURA = "claude-sonnet-5-5";
 
 const INSTRUCCIONES_LECTURA = `Eres parte de Fr8Bid, donde Marksman licita fletes entre México y EE. UU.
 Un carrier contestó una invitación a cotizar por correo o WhatsApp en vez de usar su liga. Tu trabajo es leer su respuesta y proponer, para cada ruta del evento que el carrier cotizó, lo que una persona del equipo capturaría. Una persona revisa tu propuesta antes de guardarla, así que es mejor dejar un dato vacío que suponerlo.
@@ -146,7 +146,7 @@ export function leerConClaude(apiKey: string): Leer {
 
 
 // ——— Lectura de documentos del carrier o del shipper (perfil y solicitud) ———
-export const MODELO_DOCUMENTOS = "claude-opus-5-5";
+export const MODELO_DOCUMENTOS = "claude-sonnet-5-5";
 
 const INSTRUCCIONES_DOCUMENTOS = `Eres parte de Fr8Bid, donde Marksman licita fletes entre México, EE. UU. y Canadá.
 Un carrier o un shipper subió sus documentos (constancia de situación fiscal, W-9, autoridad MC/USDOT, póliza de seguro, estado de cuenta, acta, carta de presentación) o pegó un correo o una hoja de Excel desde su liga privada, para no teclear su perfil o sus rutas. Tu trabajo es proponer, para los campos de la lista, el valor que dicen esos documentos. La persona revisa cada valor antes de usarlo, así que es mejor dejar un campo fuera que suponerlo.
