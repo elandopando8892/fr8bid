@@ -728,6 +728,7 @@ export class MesaApi {
       if (!p) return { estado: "sin_preparar", operationId: null, error: `La ruta ${ruta.numero} no tiene primario.` };
       for (const x of [p, ...respaldosActivos(ruta)]) {
         const bloqueo = bloqueoVersionEntrega(x);
+        if (bloqueo === "sin_moneda") return { estado: "sin_preparar", operationId: null, error: `La oferta de ${x.carrier} no tiene moneda acreditada. Confirma la moneda en la oferta y revalida la adjudicación antes de entregar.` };
         if (bloqueo === "sin_version") return { estado: "sin_preparar", operationId: null, error: `No se identifica con certeza la versión adjudicada de ${x.carrier}. Revisa la adjudicación y revalida la oferta desde la página del evento antes de entregar.` };
         if (bloqueo === "cambio") return { estado: "sin_preparar", operationId: null, error: `${x.carrier} tiene una versión más reciente que la adjudicada: revalida la oferta desde la página del evento.` };
       }

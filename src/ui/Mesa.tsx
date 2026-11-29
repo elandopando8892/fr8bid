@@ -2426,10 +2426,12 @@ function PanelEntrega({ d, ctx, accion, entrega, setEntrega, recibo, setRecibo }
 
   const [verTraza, setVerTraza] = useState(false);
   const adjudicadas = d.rutas.flatMap(activas).filter((p) => p.rol);
-  const bloqueoVersion = adjudicadas.some((p) => bloqueoVersionEntrega(p));
+  const bloqueos = adjudicadas.map(bloqueoVersionEntrega);
+  const faltaMoneda = bloqueos.includes("sin_moneda");
+  const bloqueoVersion = bloqueos.some(Boolean);
   const candadosEntrega = [
     { regla: "I4", ok: decidido, texto: decidido ? "Todas las rutas decididas" : "Faltan rutas por decidir" },
-    { regla: "I2", ok: !bloqueoVersion, texto: bloqueoVersion ? "Revisa la versión adjudicada antes de entregar" : "Rateware verifica la versión adjudicada al entregar" },
+    { regla: "I2", ok: !bloqueoVersion, texto: faltaMoneda ? "Confirma la moneda de la oferta y revalida la adjudicación antes de entregar" : bloqueoVersion ? "Revisa la versión adjudicada antes de entregar" : "Rateware verifica la versión adjudicada al entregar" },
     { regla: "I5", ok: entrega.estado !== "incierta", texto: entrega.estado === "incierta" ? "Incierta: concilia con la misma operación" : "Sin entregas inciertas" },
     { regla: "rol", ok: ctx.rol === "admin", texto: ctx.rol === "admin" ? "Tu rol: Administrador" : "Solo el Administrador entrega" }
   ];
@@ -2476,6 +2478,7 @@ function PanelEntrega({ d, ctx, accion, entrega, setEntrega, recibo, setRecibo }
             {entrega.estado === "sin_preparar" || entrega.estado === "rechazada" ? (
               <Confirmar
                 etiqueta="Entregar a Rateware"
+                deshabilitado={faltaMoneda}
                 advertencia={
                   <>
                     {respaldoPendiente && <b>Abriste el respaldo de {respaldoPendiente.carrier} y no lo adjudicaste: si entregas ahora, va sin ese respaldo y ya no se puede agregar. </b>}

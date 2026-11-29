@@ -48,7 +48,7 @@ export function LigaCarrier({ token }: { token: string }) {
         if (v?.bid_rate !== null && v?.bid_rate !== undefined)
           setForm((f) => (f.bid_rate ? f : {
             bid_rate: String(v.bid_rate),
-            currency: v.currency || "USD",
+            currency: v.bid_currency ?? "",
             commercial_model: v.commercial_model || "",
             weekly_capacity: v.weekly_capacity == null ? "" : String(v.weekly_capacity),
             transit_days: v.transit_days == null ? "" : String(v.transit_days),
@@ -110,7 +110,7 @@ export function LigaCarrier({ token }: { token: string }) {
         <div className="tarjeta">
           <h2>Tu oferta vigente</h2>
           <p>
-            {dinero(inv.bid_rate, inv.currency)} all-in · {describirModelo({ modeloComercial: inv.commercial_model ? String(inv.commercial_model) : modeloEfectivo(null, aceptados), carrierSharePct: inv.carrier_share_pct ?? null, margenPct: inv.marksman_margin_pct ?? null })} · {inv.valid_through ? `vigente hasta ${fecha(inv.valid_through)}` : "sin vigencia"}
+            {dinero(inv.bid_rate, inv.bid_currency ?? null)} all-in · {describirModelo({ modeloComercial: inv.commercial_model ? String(inv.commercial_model) : modeloEfectivo(null, aceptados), carrierSharePct: inv.carrier_share_pct ?? null, margenPct: inv.marksman_margin_pct ?? null })} · {inv.valid_through ? `vigente hasta ${fecha(inv.valid_through)}` : "sin vigencia"}
           </p>
           {inv.award_role && <p><b>Adjudicada como {inv.award_role === "primary" ? "primario" : "respaldo"}.</b></p>}
         </div>
@@ -140,7 +140,7 @@ export function LigaCarrier({ token }: { token: string }) {
           <h2>{inv.bid_rate === null ? "Enviar oferta" : "Corregir oferta"}</h2>
           <div className="rejilla">
             <label className="campo"><span>Tarifa all-in</span><input required inputMode="decimal" value={form.bid_rate} onChange={(e) => setForm({ ...form, bid_rate: e.target.value })} /></label>
-            <label className="campo"><span>Moneda</span><select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}><option>USD</option><option>MXN</option></select></label>
+            <label className="campo"><span>Moneda</span><select required value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}><option value="">Elige la moneda</option><option>USD</option><option>MXN</option>{inv.bid_currency && !["USD", "MXN"].includes(inv.bid_currency) && <option>{inv.bid_currency}</option>}</select></label>
             <label className="campo"><span>Modelo comercial{puedeNoElegir ? " (opcional)" : ""}</span>
               {modelos.length === 1
                 ? <input value={nombreModelo(modelos[0])} disabled />

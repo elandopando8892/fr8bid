@@ -108,7 +108,7 @@ export class RatewareSimulado {
   laneVendors: Fila[] = [];
   // El registro privado de Rateware no forma parte de la fila enviada a la página.
   private rolesRevalidados = new Map<string, string>();
-  private recibosAdjudicacion = new Map<string, { evento: string; participacion: string; payload: string; version?: string; confirmaSinVigencia?: boolean }>();
+  private recibosAdjudicacion = new Map<string, { evento: string; participacion: string; payload: string; version: string | null; confirmaSinVigencia: boolean | null }>();
   // Propuestas al shipper (rateware #234): una vigente por evento, con versión.
   propuestas: Fila[] = [];
   aceptaciones: Fila[] = [];
@@ -566,6 +566,7 @@ export class RatewareSimulado {
             awarded_at: null,
             bid_rate: null,
             currency: "USD",
+            bid_currency: null,
             weekly_capacity: null,
             transit_days: null,
             valid_through: null,
@@ -664,10 +665,14 @@ export class RatewareSimulado {
         if (body.confirmed !== true || body.confirmation_action !== "send_outreach_messages") throw new Falla(400, "Confirmation required", "CONFIRMATION_REQUIRED");
         const ids: string[] = Array.isArray(body.ids) ? body.ids : [];
         if (ids.length > 100) throw new Falla(400, "At most 100 messages per call.", "TOO_MANY_MESSAGES");
-        const previa = body.operation_id ? this.operacionesEnvio.get(String(body.operation_id)) : null;
-        if (previa) return ok(structuredClone(previa));
-        const versiones = new Map((body.expected_versions || []).map((v: Fila) => [v.id, v.updated_at]));
+        const versiones = new Map<string, string>((body.expected_versions || []).map((v: Fila) => [v.id, v.updated_at]));
         const mensajes = ids.map((id) => this.mensaje(u, id));
+        const operacion = body.operation_id ? String(body.operation_id).toLowerCase() : null;
+        // Tras una aceptación parcial el proxy reenvía solo los ids pendientes con la misma operación.
+        const clave = JSON.stringify([u.ownerEmail, operacion, body.rfx_event_id, body.channel, body.provider,
+          [...ids].sort().map(id => [id, versiones.get(id)])]);
+        const previa = operacion && this.operacionesEnvio.get(clave);
+        if (previa) return ok(structuredClone(previa));
         for (const m of mensajes) {
           if (versiones.get(m.id) !== m.updated_at) throw new Falla(409, "The message changed since it was reviewed.", "OUTREACH_VERSION_CONFLICT");
           if (!["drafted", "queued", "failed"].includes(m.status)) throw new Falla(409, "The message is not sendable.", "OUTREACH_NOT_SENDABLE");
@@ -690,6 +695,14 @@ export class RatewareSimulado {
           m.status = "sent";
           m.delivery_error = null;
           m.provider_message_id = `gm_${m.id.slice(-6)}`;
+          if (m.channel === "email" && body.provider === "gmail" && operacion && UUID_RATEWARE.test(operacion)) {
+            m.send_attempt_id = nuevoId("acce");
+            m.send_result = {
+              approval_contract: "outreach-version-v1", approved_updated_at: versiones.get(m.id),
+              operation_id: operacion, attempt_id: m.send_attempt_id, stage: "completed",
+              channel: "email", provider: "gmail", outcome: "accepted", provider_message_id: m.provider_message_id
+            };
+          }
           m.sent_at = this.ahora();
           m.updated_at = this.marca();
           this.bitacorar(u.email, "outreach.send", "outreach_messages", m.id, antes, "sent", { provider_message_id: m.provider_message_id, version: versiones.get(m.id) });
@@ -709,7 +722,7 @@ export class RatewareSimulado {
           operation_id: body.operation_id ?? null,
           rows: mensajes.map((m) => structuredClone(m))
         };
-        if (body.operation_id) this.operacionesEnvio.set(String(body.operation_id), structuredClone(resultado));
+        if (operacion) this.operacionesEnvio.set(clave, structuredClone(resultado));
         return ok(resultado);
       }
       case "prepare_whatsapp_rfx_reminder": {
@@ -823,7 +836,7 @@ export class RatewareSimulado {
         if (body.patch.bid_rate === null || body.patch.bid_rate === undefined) {
           // Igual que rateware-api: sin tarifa queda el estado que se mande.
           const antes = lv.invitation_status;
-          Object.assign(lv, { bid_rate: null, invitation_status: body.patch.invitation_status || "drafted", notes: body.patch.notes ?? null, responded_at: null });
+          Object.assign(lv, { bid_rate: null, bid_currency: null, invitation_status: body.patch.invitation_status || "drafted", notes: body.patch.notes ?? null, responded_at: null });
           this.bitacorar(u.email, "rfx.vendor.status", "rfx_lane_vendors", lv.id, antes, lv.invitation_status);
           return ok({ row: this.invitacionCruda(lv) });
         }
@@ -908,6 +921,9 @@ export class RatewareSimulado {
         return ok({ updated, rows: filas.map((lv: Fila) => this.invitacionCruda(lv)) });
       }
       case "lookup_rfx_award_receipt": {
+        const versionada = body.expected_updated_at != null;
+        if (versionada !== (body.confirma_sin_vigencia != null) || (versionada && typeof body.confirma_sin_vigencia !== "boolean"))
+          throw new Falla(400, "Indica la versión y la confirmación de vigencia originales.", "INVALID_INPUT");
         const evento = this.evento(u, body.event_id);
         const lv = this.laneVendor(u, body.rfx_lane_vendor_id);
         const recibo = this.recibosAdjudicacion.get(JSON.stringify([u.ownerEmail.toLowerCase(), body.operation_id]));
@@ -919,8 +935,7 @@ export class RatewareSimulado {
         if (JSON.parse(recibo.payload).join("|") !== [lv.id, body.award_role, motivo, notas].join("|"))
           throw new Falla(409, "El recibo corresponde a otra decisión.", "AWARD_RECEIPT_PAYLOAD_MISMATCH");
         if (motivo.includes("|") || notas.includes("|")) throw new Falla(409, "El recibo histórico es ambiguo.", "AWARD_RECEIPT_PAYLOAD_AMBIGUOUS");
-        const versionada = body.expected_updated_at != null;
-        if (versionada && (recibo.version !== body.expected_updated_at || recibo.confirmaSinVigencia !== body.confirma_sin_vigencia))
+        if (recibo.confirmaSinVigencia !== (body.confirma_sin_vigencia ?? null) || (versionada && recibo.version !== body.expected_updated_at))
           throw new Falla(409, "El recibo no acredita esta versión y su vigencia.", "AWARD_RECEIPT_PAYLOAD_MISMATCH");
         return ok({ ...(versionada ? { expected_updated_at: recibo.version, confirma_sin_vigencia: recibo.confirmaSinVigencia } : {}), found: true, event_id: evento.id, rfx_lane_vendor_id: lv.id, operation_id: body.operation_id, award_role: body.award_role });
       }
@@ -933,9 +948,14 @@ export class RatewareSimulado {
         const motivo = String(body.award_reason || "").trim() || (role === "primary" ? "Primary procurement award" : "Backup carrier");
         const notas = String(body.award_notes || "").trim();
         const payload = JSON.stringify([lv.id, role, motivo, notas]);
+        const version = body.expected_updated_at ?? null;
+        const confirmaSinVigencia = body.confirma_sin_vigencia ?? null;
+        if (confirmaSinVigencia !== null && (typeof confirmaSinVigencia !== "boolean" || version === null))
+          throw new Falla(409, "Falta la versión de la oferta o la confirmación de vigencia es inválida.", "409");
         const previo = this.recibosAdjudicacion.get(clave);
         if (previo !== undefined) {
-          if (previo.payload !== payload || (body.expected_updated_at != null && (previo.version !== body.expected_updated_at || previo.confirmaSinVigencia !== (body.confirma_sin_vigencia === true)))) throw new Falla(409, "La operación ya se usó para otra decisión.", "409");
+          if (previo.payload !== payload || previo.confirmaSinVigencia !== confirmaSinVigencia || (version !== null && previo.version !== version))
+            throw new Falla(409, "La operación ya se usó para otra decisión.", "409");
           return ok({ row: this.invitacionCruda(lv), operation_id: op, award_role: role, idempotent: true });
         }
         if (body.expected_updated_at === undefined && lv.award_role && this.rolesRevalidados.get(lv.id) !== lv.award_role)
@@ -953,8 +973,7 @@ export class RatewareSimulado {
         if (role === "backup" && !otros.some((x) => x.award_role === "primary")) throw new Falla(409, "El respaldo requiere primario.", "RFX_AWARD_CONFLICT");
         const antes = lv.award_role;
         this.recibosAdjudicacion.set(clave, {
-          evento: lv.rfx_event_id, participacion: lv.id, payload,
-          version: body.expected_updated_at, confirmaSinVigencia: body.confirma_sin_vigencia === true
+          evento: lv.rfx_event_id, participacion: lv.id, payload, version, confirmaSinVigencia
         });
         if (this.rolesRevalidados.get(lv.id) === role && antes === role && lv.award_reason === motivo && (lv.award_notes || "") === notas)
           return ok({ row: this.invitacionCruda(lv), award_role: role, operation_id: op, idempotent: true });
@@ -1085,6 +1104,7 @@ export class RatewareSimulado {
         const antes = lv.bid_rate;
         lv.invitation_status = "declined";
         lv.bid_rate = null;
+        lv.bid_currency = null;
         lv.updated_at = this.ahora();
         this.bitacorar(u.email, "rfx.bid.reject", "rfx_lane_vendors", lv.id, antes, null, { reason: String(body.reason || "") });
         return ok({ row: this.invitacionCruda(lv) });
@@ -1149,6 +1169,7 @@ export class RatewareSimulado {
     }
     const adjudicadas = filas.filter((lv) => lv.award_role);
     for (const lv of adjudicadas) {
+      if (!lv.bid_currency) return { status: 409, headers: {}, body: { code: "409", stage: "rfx_bid_currency", error: "Confirma la moneda de la oferta y revalida la adjudicación antes de entregar." } };
       if (this.rolesRevalidados.get(lv.id) !== lv.award_role) {
         const ruta = lanes.find((l) => l.id === lv.rfx_lane_id);
         const rol = lv.award_role === "primary" ? "primario" : "respaldo";
@@ -1172,7 +1193,7 @@ export class RatewareSimulado {
         rfx_lane_vendor_id: lv.id,
         all_in_rate: lv.bid_rate,
         carrier_cost_rate: lv.bid_rate,
-        currency: lv.currency,
+        currency: lv.bid_currency,
         status: "pending_review",
         rfx_bid_outcome: lv.award_role === "primary" ? "awarded" : "backup"
       };
@@ -1318,6 +1339,7 @@ export class RatewareSimulado {
       invitation_status: "quoted",
       bid_rate: Number(body.bid_rate),
       currency: body.currency || lv.currency || "USD",
+      bid_currency: typeof body.currency === "string" && /^[a-z]{3}$/i.test(body.currency.trim()) ? body.currency.trim().toUpperCase() : null,
       weekly_capacity: body.weekly_capacity ?? null,
       transit_days: body.transit_days ?? null,
       valid_through: body.valid_through ?? null,
@@ -1337,6 +1359,7 @@ export class RatewareSimulado {
       revision: historial.length + 1,
       bid_rate: lv.bid_rate,
       currency: lv.currency,
+      bid_currency: lv.bid_currency,
       weekly_capacity: lv.weekly_capacity,
       transit_days: lv.transit_days,
       valid_through: lv.valid_through,
@@ -1437,7 +1460,7 @@ export class RatewareSimulado {
       const clave = lv.award_role === "primary" ? "awarded" : lv.award_role === "backup" ? "backup" : lane.no_award_at ? "no_award" : "not_awarded";
       conteo[clave] = (conteo[clave] || 0) + 1;
       const etiqueta = { awarded: "Adjudicada", backup: "Respaldo", no_award: "Sin adjudicar", not_awarded: "No adjudicada" }[clave];
-      return `${lane.origin_city} → ${lane.destination_city} · ${lane.equipment}: ${etiqueta}${clave === "awarded" ? ` a ${lv.bid_rate} ${lv.currency}` : ""}`;
+      return `${lane.origin_city} → ${lane.destination_city} · ${lane.equipment}: ${etiqueta}${clave === "awarded" ? ` a ${lv.bid_rate} ${lv.bid_currency ?? "(moneda sin declarar)"}` : ""}`;
     });
     const prefijo = conteo.awarded ? "Adjudicación" : conteo.backup ? "Capacidad de respaldo" : "Cierre de RFx";
     const subject = `${prefijo}: ${event.rfx_id}`;

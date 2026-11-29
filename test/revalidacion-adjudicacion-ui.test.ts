@@ -42,8 +42,8 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); vi.unstubAllGlobals(); });
 
-async function abrir(conRespaldo: boolean, { versionVista = version, enLote = false, decisionSinFecha, incierta = false, archivada, posterior, recibo = "ausente" }: {
-  versionVista?: string | null; enLote?: boolean; decisionSinFecha?: string; incierta?: boolean; archivada?: number;
+async function abrir(conRespaldo: boolean, { versionVista = version, enLote = false, decisionSinFecha, incierta = false, archivada, posterior, recibo = "ausente", monedaAcreditada = "MXN" }: {
+  versionVista?: string | null; enLote?: boolean; decisionSinFecha?: string; incierta?: boolean; archivada?: number; monedaAcreditada?: string | null;
   posterior?: "entregado" | "vencida" | "bloqueado"; recibo?: "presente" | "ausente" | "antiguo" | "incompleto" | "sinVersion" | "sinVigencia";
 } = {}) {
   const roles = conRespaldo ? ["primary", "backup"] : ["primary"];
@@ -52,7 +52,7 @@ async function abrir(conRespaldo: boolean, { versionVista = version, enLote = fa
     award_role: rol, award_reason: "Decisión anterior", awarded_at: "2026-01-02T10:00:00Z",
     updated_at: versionVista, responded_at: decisionSinFecha ? null : "2026-01-01T09:00:00Z", invitation_status: i === archivada ? "archived" : "quoted",
     award_evidence_operation_id: decisionSinFecha,
-    bid_rate: 1500 + 100 * i, currency: "MXN", commercial_model: "brokerage", valid_through: posterior === "vencida" ? "2025-01-01" : "2099-01-01",
+    bid_rate: 1500 + 100 * i, currency: "MXN", bid_currency: monedaAcreditada, commercial_model: "brokerage", valid_through: posterior === "vencida" ? "2025-01-01" : "2099-01-01",
     rateware_closeout_at: posterior === "entregado" ? "2026-01-03T12:00:00Z" : null
   }));
   const ruta = { id: "ruta", lane_number: 1, origin_city: "A", destination_city: "B", currency: "MXN", invitations };
@@ -324,5 +324,15 @@ it("identifica la oferta vigente y deja su comprobación a Rateware al entregar"
   await act(async () => boton(elemento.querySelector(".candados")!, "Ver").click());
   expect(elemento.textContent).toContain("Rateware verifica la versión adjudicada al entregar");
   expect(boton(elemento, "Entregar a Rateware").disabled).toBe(false);
+  expect(respuestas).toHaveLength(0);
+});
+
+it("muestra el importe histórico y bloquea la entrega cuando la moneda solo es operativa", async () => {
+  await abrir(false, { monedaAcreditada: null, decisionSinFecha: "00000000-0000-7000-8000-000000000098" });
+  const entrega = [...elemento.querySelectorAll("nav button")].find(x => x.textContent?.includes("Entrega a Rateware")) as HTMLButtonElement;
+  await act(async () => entrega.click());
+  expect(elemento.textContent).toContain("1,500 (moneda sin declarar)");
+  expect(elemento.textContent).toContain("Confirma la moneda de la oferta y revalida la adjudicación");
+  expect(boton(elemento, "Entregar a Rateware").disabled).toBe(true);
   expect(respuestas).toHaveLength(0);
 });

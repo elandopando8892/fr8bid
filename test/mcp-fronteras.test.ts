@@ -16,7 +16,9 @@ describe("fronteras adicionales del MCP de lectura", () => {
     { rutaCruda: {}, ofertaCruda: {}, diferencia: null },
     { rutaCruda: { currency: null }, ofertaCruda: { currency: null }, diferencia: null },
     { rutaCruda: { currency: "USD" }, ofertaCruda: { currency: "CAD" }, diferencia: null },
-    { rutaCruda: { currency: "CAD" }, ofertaCruda: { currency: "CAD" }, diferencia: 50.25 }
+    { rutaCruda: { currency: "USD" }, ofertaCruda: { currency: "USD" }, diferencia: null },
+    { rutaCruda: { currency: "USD" }, ofertaCruda: { currency: "USD", bid_currency: null }, diferencia: null },
+    { rutaCruda: { currency: "CAD" }, ofertaCruda: { currency: "USD", bid_currency: "CAD" }, diferencia: 50.25 }
   ])("calcula diferencia_objetivo para ruta $rutaCruda y oferta $ofertaCruda", async ({ rutaCruda, ofertaCruda, diferencia }) => {
     const leer = lecturaDetalle([{ id: "oferta", bid_rate: 150.25, ...ofertaCruda }], undefined, rutaCruda);
     const resultado = await leer("ofertas_evento", { event_id: evento });
@@ -25,8 +27,8 @@ describe("fronteras adicionales del MCP de lectura", () => {
   it.each(["", null, "no numerico", Infinity, "   ", "Infinity"])("marca bid_rate %s como sin tarifa y no lo compara con target", async bid_rate => {
     const leer = lecturaDetalle([
       { id: "sin-tarifa", bid_rate },
-      { id: "valida", bid_rate: "150", currency: "USD" },
-      { id: "cero", bid_rate: 0, currency: "USD" }
+      { id: "valida", bid_rate: "150", currency: "USD", bid_currency: "USD" },
+      { id: "cero", bid_rate: 0, currency: "USD", bid_currency: "USD" }
     ]);
     const r = await leer("ofertas_evento", { event_id: evento });
     expect(r.rutas[0].ofertas[0]).toMatchObject({ tarifa: null, estado_tarifa: "sin_tarifa", vigente: null, modelo: null, diferencia_objetivo: null });

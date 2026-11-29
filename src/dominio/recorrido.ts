@@ -113,13 +113,15 @@ export function versionMasReciente(p: Participacion): OfertaVersion | null {
   return vigente.numero > p.adjudicada.numero ? vigente : null;
 }
 
-export function bloqueoVersionEntrega(p: Participacion): "sin_version" | "cambio" | null {
+export function bloqueoVersionEntrega(p: Participacion): "sin_version" | "cambio" | "sin_moneda" | null {
   const vigente = versionVigente(p);
   if (!vigente) return "sin_version";
   // Con evidencia registrada, la RPC coteja la decisión bajo bloqueo en el mismo commit.
-  if (p.operacionEvidencia) return null;
-  if (!p.adjudicada) return "sin_version";
-  return p.adjudicada.numero === vigente.numero && p.adjudicada.huella === vigente.huella ? null : "cambio";
+  if (!p.operacionEvidencia) {
+    if (!p.adjudicada) return "sin_version";
+    if (p.adjudicada.numero !== vigente.numero || p.adjudicada.huella !== vigente.huella) return "cambio";
+  }
+  return vigente.moneda ? null : "sin_moneda";
 }
 
 // Condiciones de ruta (R1): una obligatoria con «no cumple», sin respuesta o

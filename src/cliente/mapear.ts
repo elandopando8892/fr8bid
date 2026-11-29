@@ -99,7 +99,8 @@ function version(r: Fila, numero: number, aceptados: ModeloComercial[] | null): 
   const propio = r.commercial_model ? String(r.commercial_model) : null;
   const base = {
     tarifaAllIn: Number(r.bid_rate),
-    moneda: moneda(r.currency),
+    // La moneda operativa de la fila puede ser un valor por defecto de Rateware.
+    moneda: moneda(r.bid_currency),
     modeloComercial: propio ?? modeloEfectivo(null, aceptados),
     carrierSharePct: num(r.carrier_share_pct),
     margenPct: num(r.marksman_margin_pct),

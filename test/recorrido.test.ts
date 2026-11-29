@@ -86,6 +86,17 @@ async function cerrarYAdjudicarB() {
 describe("§9 recorrido de la rebanada", () => {
   beforeEach(preparar);
 
+  it("conserva por revisión solo la moneda recibida con ese precio", async () => {
+    const token = sim.tokenDe(ids.B);
+    await sim.llamar("rfx-bid-api", { action: "submit_bid", token, bid_rate: 1711.25, commercial_model: "fee_plus" }, null);
+    let p = part(await admin.detalle(eventId), ids.B);
+    expect(versionVigente(p)).toMatchObject({ tarifaAllIn: 1711.25, moneda: null });
+    expect(sim.laneVendors.find(lv => lv.id === ids.B)?.currency).toBe("USD");
+    await sim.llamar("rateware-api", { action: "update_rfx_bid", id: ids.B, patch: { bid_rate: 1750.75, currency: "CAD", commercial_model: "fee_plus" } }, "Bearer sim:operador");
+    p = part(await admin.detalle(eventId), ids.B);
+    expect(p.versiones.slice(-2).map(v => [v.tarifaAllIn, v.moneda])).toEqual([[1711.25, null], [1750.75, "CAD"]]);
+  });
+
   it("1 · necesidad → evento → ruta → dos carriers invitados con aviso aprobado", async () => {
     const { sim: s, carriers } = crearSimulado();
     relojDeTicks(s);
@@ -485,11 +496,10 @@ describe("respaldo", () => {
     await admin.quitarAdjudicacion(ids.B, eventId);
     const antes = sim.llamadas.length;
     const consultaVersionada = { ...b, action: "lookup_rfx_award_receipt", expected_updated_at: p.actualizadaEn, confirma_sin_vigencia: false };
-    expect(await viaProxy(consultaVersionada)).toMatchObject({ status: 200, body: { found: true, expected_updated_at: p.actualizadaEn, confirma_sin_vigencia: false } });
-    expect(await viaProxy({ ...consultaVersionada, expected_updated_at: "2099-01-01T00:00:00.000Z" })).toMatchObject({ status: 409 });
-    expect(await viaProxy({ ...consultaVersionada, confirma_sin_vigencia: true })).toMatchObject({ status: 409 });
+    // Este cliente envió updated_at como guarda, pero nunca confirmó la bandera.
+    expect(await viaProxy(consultaVersionada)).toMatchObject({ status: 409, body: { code: "AWARD_RECEIPT_PAYLOAD_MISMATCH" } });
     expect(await viaProxy(b)).toMatchObject({ status: 200, body: { found: true, idempotent: true, operation_id: op } });
-    expect(sim.llamadas.slice(antes).map(l => l.action)).toEqual(Array(4).fill("lookup_rfx_award_receipt"));
+    expect(sim.llamadas.slice(antes).map(l => l.action)).toEqual(["lookup_rfx_award_receipt", "lookup_rfx_award_receipt"]);
     expect(await viaProxy({ ...b, award_reason: "otro motivo" })).toMatchObject({ status: 409, body: { code: "AWARD_RECEIPT_PAYLOAD_MISMATCH" } });
     expect((await viaProxy({ ...b, rfx_lane_vendor_id: ids.A })).status).toBe(404);
     const ambiguo = { ...b, award_reason: "Capacidad|vigencia", operation_id: "00000000-0000-4000-8000-000000000098" };
@@ -507,15 +517,23 @@ describe("respaldo", () => {
   });
 
   it("consulta el recibo tras la entrega con escrituras desactivadas y protege el alcance y el rol", async () => {
-    const d = await cerrarYAdjudicarB();
+    await admin.cerrarAOfertas(eventId);
+    const antes = await admin.detalle(eventId);
+    const versionVista = part(antes, ids.B).actualizadaEn!;
+    // La UI individual y la de lote siempre mandan ambas piezas, también cuando la bandera es false.
+    await adjudicar(admin, antes, ids.B, false);
+    const d = await admin.detalle(eventId);
     const p = part(d, ids.B);
-    const consulta = { action: "lookup_rfx_award_receipt", operation_id: p.operacionEvidencia!, event_id: eventId, rfx_lane_vendor_id: p.id, award_role: "primary", award_reason: p.motivo! };
+    const consulta = { action: "lookup_rfx_award_receipt", operation_id: p.operacionEvidencia!, event_id: eventId, rfx_lane_vendor_id: p.id, award_role: "primary", award_reason: p.motivo!, expected_updated_at: versionVista, confirma_sin_vigencia: false };
     await admin.confirmarEntrega(eventId, admin.prepararEntrega(d).operationId!);
     const desde = sim.llamadas.length;
     const opciones = { permitirEscrituras: false, enviar: sim.llamar.bind(sim) };
     const leer = (sesion: string | null, cambios: Record<string, unknown> = {}) =>
       manejar("rateware-api", { ...consulta, ...cambios }, sesion && "Bearer sim:" + sesion, opciones);
-    expect(await leer("admin")).toMatchObject({ status: 200, body: { found: true, event_id: eventId, rfx_lane_vendor_id: p.id, operation_id: p.operacionEvidencia } });
+    expect(await leer("admin")).toMatchObject({ status: 200, body: { found: true, event_id: eventId, rfx_lane_vendor_id: p.id, operation_id: p.operacionEvidencia, expected_updated_at: versionVista, confirma_sin_vigencia: false } });
+    expect(await leer("admin", { expected_updated_at: "2099-01-01T00:00:00.000Z" })).toMatchObject({ status: 409, body: { code: "AWARD_RECEIPT_PAYLOAD_MISMATCH" } });
+    expect(await leer("admin", { confirma_sin_vigencia: true })).toMatchObject({ status: 409, body: { code: "AWARD_RECEIPT_PAYLOAD_MISMATCH" } });
+    expect(await leer("admin", { expected_updated_at: undefined, confirma_sin_vigencia: undefined })).toMatchObject({ status: 409, body: { code: "AWARD_RECEIPT_PAYLOAD_MISMATCH" } });
     expect(await leer("admin", { operation_id: "00000000-0000-4000-8000-000000000001" })).toMatchObject({ status: 200, body: { found: false } });
     expect((await leer(null)).status).toBe(401);
     expect((await leer("operador")).status).toBe(403);
@@ -549,6 +567,26 @@ describe("respaldo", () => {
       operation_id: decision.operationId, award_role: "primary", row: { id: ids.A }
     } }));
     await expect(acuseAjeno.adjudicar(decision)).rejects.toMatchObject({ code: "RECIBO_INCIERTO", incierta: true });
+  });
+
+  it("la moneda operativa de una oferta antigua no autoriza una entrega nueva y permite recuperar la ya hecha", async () => {
+    const d = await cerrarYAdjudicarB();
+    const op = admin.prepararEntrega(d).operationId!;
+    const lv = sim.laneVendors.find(v => v.id === ids.B)!;
+    sim.revisiones.delete(lv.id); // El DTO de producción expone la oferta vigente en la fila.
+    lv.bid_currency = null;
+    const sinMoneda = await admin.detalle(eventId);
+    expect(versionVigente(part(sinMoneda, ids.B))).toMatchObject({ tarifaAllIn: 1690, moneda: null });
+    expect(admin.prepararEntrega(sinMoneda)).toMatchObject({ estado: "sin_preparar", error: expect.stringContaining("moneda") });
+    const solicitud = { action: "closeout_awarded_rfx_to_rateware", event_id: eventId, operation_id: op };
+    expect(await transporteSimulado(sim, () => "admin")("rateware-api", solicitud)).toMatchObject({ status: 409, body: { code: "OFERTA_SIN_MONEDA" } });
+    expect(await sim.llamar("rateware-api", solicitud, "Bearer sim:admin")).toMatchObject({ status: 409, body: { code: "409", stage: "rfx_bid_currency" } });
+    expect(sim.recibos).toHaveLength(0);
+    lv.bid_currency = "USD";
+    expect((await admin.confirmarEntrega(eventId, op)).entrega.estado).toBe("confirmada");
+    lv.bid_currency = null;
+    expect((await admin.confirmarEntrega(eventId, op)).entrega.estado).toBe("confirmada");
+    expect(sim.recibos).toHaveLength(1);
   });
 
   it.each(["primary", "backup"])("una adjudicación %s archivada queda en el historial y fuera de la entrega", async rol => {
@@ -931,8 +969,22 @@ describe("envío por tandas y cuota de Gmail", () => {
     // respuesta) devuelve el resultado guardado y no reenvía nada.
     const antes = s.bitacora.filter((b) => b.accion === "outreach.send").length;
     expect(s.operacionesEnvio.size).toBe(2);
-    const otraVez = await adm.enviarAvisos(event.id, planearTandas(inicial, 3)[0]);
+    const primera = planearTandas(inicial, 3)[0];
+    const comprobantes = primera.map(aviso => {
+      const mensaje = s.mensajes.find(m => m.id === aviso.id)!;
+      expect(mensaje.send_result).toEqual({
+        approval_contract: "outreach-version-v1", approved_updated_at: aviso.version,
+        operation_id: operacionTanda(event.id, primera), attempt_id: mensaje.send_attempt_id,
+        stage: "completed", channel: "email", provider: "gmail", outcome: "accepted",
+        provider_message_id: mensaje.provider_message_id
+      });
+      return mensaje.send_attempt_id;
+    });
+    expect(new Set(comprobantes).size).toBe(primera.length);
+    expect(s.mensajes.filter(m => m.status !== "sent").every(m => !m.send_result)).toBe(true);
+    const otraVez = await adm.enviarAvisos(event.id, primera);
     expect(otraVez.sent).toBe(3);
+    expect(primera.map(a => s.mensajes.find(m => m.id === a.id)?.send_attempt_id)).toEqual(comprobantes);
     expect(s.bitacora.filter((b) => b.accion === "outreach.send").length).toBe(antes);
 
     // Gmail renueva la cuota: se aprueban otra vez las pendientes, con su versión nueva.
@@ -943,6 +995,40 @@ describe("envío por tandas y cuota de Gmail", () => {
     d = await adm.detalle(event.id);
     expect(d.avisos.every((a) => a.estado === "aceptado")).toBe(true);
     expect(recorrido(d, ctx()).pasos[3].estado).toBe("hecho");
+  });
+
+  it("marcar un borrador enviado manualmente no genera un recibo de Gmail ni acredita un reintento", async () => {
+    const { s, carriers, op, adm, eventId: id } = await eventoConTres();
+    s.revisar(id, carriers.A.id);
+    await op.prepararInvitaciones(id, [carriers.A.id], "RFX-PRBA");
+    const [aviso] = (await adm.detalle(id)).avisos;
+    const mensaje = s.mensajes.find(m => m.id === aviso.id)!;
+    mensaje.status = "sent";
+    await expect(adm.enviarAvisos(id, [aviso])).rejects.toMatchObject({ status: 409 });
+    expect(mensaje.send_result).toBeUndefined();
+    expect(s.bitacora.filter(b => b.accion === "outreach.send")).toHaveLength(0);
+  });
+
+  it("recupera una tanda parcialmente aceptada y solo envía el correo pendiente", async () => {
+    const { s, carriers, op, adm, eventId: id } = await eventoConTres();
+    s.revisar(id, carriers.A.id);
+    s.revisar(id, carriers.B.id);
+    await op.prepararInvitaciones(id, [carriers.A.id, carriers.B.id], "RFX-PRBA");
+    const avisos = (await adm.detalle(id)).avisos;
+    const [primero, segundo] = avisos;
+    const operacion = operacionTanda(id, avisos);
+    const parcial = await s.llamar("rateware-api", {
+      action: "send_outreach_messages", rfx_event_id: id, operation_id: operacion, ids: [primero.id],
+      expected_versions: [{ id: primero.id, updated_at: primero.version }], channel: "email", provider: "gmail",
+      confirmed: true, confirmation_action: "send_outreach_messages"
+    }, "Bearer sim:admin");
+    expect(parcial.body.sent).toBe(1);
+    const intento = parcial.body.rows[0].send_attempt_id;
+    expect(await adm.enviarAvisos(id, avisos)).toMatchObject({ sent: 2, already_sent: [primero.id] });
+    expect(await adm.enviarAvisos(id, avisos)).toMatchObject({ sent: 2, duplicate: true });
+    expect(s.mensajes.find(m => m.id === primero.id)?.send_attempt_id).toBe(intento);
+    expect(s.mensajes.find(m => m.id === segundo.id)?.send_result).toMatchObject({ operation_id: operacion, approved_updated_at: segundo.version });
+    expect(s.bitacora.filter(b => b.accion === "outreach.send")).toHaveLength(2);
   });
 
   it("el proxy rechaza más de 100 avisos por llamada", async () => {

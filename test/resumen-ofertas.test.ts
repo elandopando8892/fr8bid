@@ -67,7 +67,7 @@ describe("resumen de ofertas arriba de las rutas", () => {
   ])("preserva la moneda sin declarar desde Rateware (ruta %s, ofertas %s)", (monedaRuta, monedaOferta) => {
     const invitacion = (nombre: string, precio: number) => ({
       id: nombre, vendor_id: nombre, vendors: { vendor_name: nombre }, invitation_status: "quoted",
-      bid_rate: precio, currency: monedaOferta, commercial_model: "brokerage", valid_through: "2027-01-01",
+      bid_rate: precio, currency: "USD", bid_currency: monedaOferta, commercial_model: "brokerage", valid_through: "2027-01-01",
       responded_at: "2026-11-20T00:00:00Z",
     });
     const titular = {
@@ -91,7 +91,7 @@ describe("resumen de ofertas arriba de las rutas", () => {
 
     const filas = hojaComparativo(d, false).filas.slice(1);
     if (!codigoOferta) {
-      expect(filas.map(f => [f[6], f[7], f[9]])).toEqual([[null, "Alfa", null], [null, "Titular", null], [null, "Zeta", null]]);
+      expect(filas.map(f => [f[6], f[7], f[8], f[9]])).toEqual([[null, "Alfa", 120, null], [null, "Titular", 100, null], [null, "Zeta", 80, null]]);
       expect(hojaComparativo(d, true).filas.slice(1).map(f => f[7])).toEqual([null, null, null]);
       expect(propuestaDelEvento(d).faltan).toContainEqual({ numero: 1, motivo: "la oferta adjudicada no tiene moneda declarada" });
       expect(proyeccionLoads(d, t.id)).toBeNull();
@@ -101,6 +101,18 @@ describe("resumen de ofertas arriba de las rutas", () => {
     }
     t.rol = null;
     expect(propuestaPrimarios(d, { rol: "admin", hoy: "2026-11-23", entrega: { estado: "sin_preparar", operationId: null, error: null } })[0].p).toBeNull();
+  });
+
+  it("usa la moneda acreditada en cada revisión sin trasladarla entre versiones", () => {
+    const d = mapearDetalle({
+      event: { id: "evento", status: "open" },
+      lanes: [{ id: "ruta", currency: "USD", invitations: [{ id: "p", bid_rate: 130, currency: "USD", bid_currency: "CAD", bid_revisions: [
+        { revision: 1, bid_rate: 101, currency: "USD" },
+        { revision: 2, bid_rate: 112, currency: "USD", bid_currency: "MXN" },
+        { revision: 3, bid_rate: 130, currency: "USD", bid_currency: null }
+      ] }] }]
+    });
+    expect(d.rutas[0].participaciones[0].versiones.map(v => [v.tarifaAllIn, v.moneda])).toEqual([[101, null], [112, "MXN"], [130, null]]);
   });
 
   it("una fila por ruta con la más baja, contra objetivo y vigencia", () => {

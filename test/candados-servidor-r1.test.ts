@@ -127,7 +127,7 @@ describe("R1 · candados del proxy", () => {
 
   it("la entrega exige que cada oferta adjudicada siga en la versión adjudicada", async () => {
     const entregar = { action: "closeout_awarded_rfx_to_rateware", event_id: EV, operation_id: OP };
-    const rev = (n: number, rate: number, en: string) => ({ revision: n, bid_rate: rate, all_in_rate: rate, currency: "USD", created_at: en });
+    const rev = (n: number, rate: number, en: string) => ({ revision: n, bid_rate: rate, all_in_rate: rate, currency: "USD", bid_currency: "USD", created_at: en });
     const adjudicada = (revs: unknown[]) => lv({ bid_rate: 1700, award_role: "primary", awarded_at: "2026-11-20T10:00:00.000Z", awarded_by: "admin", bid_revisions: revs });
     const cambio = adjudicada([rev(1, 1800, "2026-11-10T10:00:00.000Z"), rev(2, 1700, "2026-11-21T10:00:00.000Z")]);
     expect(await pasa(entregar, evento("open", [cambio], "2026-11-20"))).toMatchObject({ code: "OFERTA_CAMBIO_TRAS_ADJUDICAR", escribio: false });
@@ -405,6 +405,12 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     expect((await enviar()).code).toBe(200);
   });
 
+  const reciboGmail = {
+    send_attempt_id: "00000000-0000-4000-8000-000000000015", provider_message_id: "correo-fixture",
+    send_result: { operation_id: OP, approval_contract: "outreach-version-v1", approved_updated_at: "v1", stage: "completed",
+      channel: "email", provider: "gmail", outcome: "accepted", attempt_id: "00000000-0000-4000-8000-000000000015", provider_message_id: "correo-fixture" }
+  };
+
   it.each([true, false])("concilia una tanda mixta y conserva el fallo del envío pendiente (%s)", async (exito) => {
     const escritos: unknown[][] = [];
     const tanda = { action: "send_outreach_messages", rfx_event_id: EV, ids: ["anterior", "actual"],
@@ -413,7 +419,7 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     const enviar = async (_s: string, b: any) => {
       if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("open", [lv()], "2099-01-01") };
       if (b.action === "list_outreach_messages") return { status: 200, headers: {}, body: { rows: [
-        { id: "anterior", vendor_id: "v1", status: "sent" }, { id: "actual", vendor_id: "v1", status: "drafted" }
+        { id: "anterior", vendor_id: "v1", status: "sent", ...reciboGmail }, { id: "actual", vendor_id: "v1", status: "drafted" }
       ].map(m => ({ ...m, rfx_event_id: EV, rfx_lane_vendor_id: "lv-1", updated_at: "v1", metadata: {} })) } };
       if (b.action === "list_rfx_invitation_wave_reviews") return { status: 200, headers: {}, body: { rows: [{ vendor_id: "v1", reviewed: true, reviewed_at: "2026-11-27T12:00:00Z" }] } };
       expect(b.action).toBe("send_outreach_messages");
@@ -428,19 +434,27 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
 
   it("repetir una tanda ya enviada no reenvía nada, aunque el plazo venció (Rateware no recupera por operation_id)", async () => {
     const tanda = { action: "send_outreach_messages", rfx_event_id: EV, ids: ["m1"], expected_versions: [{ id: "m1", updated_at: "v1" }], provider: "gmail", channel: "email", confirmed: true, confirmation_action: "send_outreach_messages", operation_id: OP };
-    const correr = async (status: string) => {
+    const correr = async (status: string, prueba: Record<string, unknown> = {}) => {
       const env: string[] = [];
       const enviar = async (_s: string, b: any) => {
         env.push(b.action);
         if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("open", [lv()], "2020-01-01") };
-        if (b.action === "list_outreach_messages") return { status: 200, headers: {}, body: { rows: [{ id: "m1", rfx_event_id: EV, updated_at: "v1", vendor_id: "v1", status, metadata: {} }] } };
+        if (b.action === "list_outreach_messages") return { status: 200, headers: {}, body: { rows: [{ id: "m1", rfx_event_id: EV, updated_at: "v1", vendor_id: "v1", status, metadata: {}, ...prueba }] } };
         return { status: 200, headers: {}, body: { sent: 0, receipt: "guardado" } };
       };
       const r = await manejar("rateware-api", tanda, "Bearer x", { enviar, permitirEscrituras: true, real: true, hoy: () => HOY } as any);
       return { code: r.body?.code ?? r.status, env };
     };
     expect(await correr("drafted")).toMatchObject({ code: "EVENTO_CERRADO" });
-    const repetida = await correr("sent");
+    for (const prueba of [{}, { ...reciboGmail, send_result: { ...reciboGmail.send_result, approved_updated_at: "otra-version" } },
+      { ...reciboGmail, send_result: { ...reciboGmail.send_result, operation_id: "00000000-0000-4000-8000-000000000010" } },
+      { ...reciboGmail, send_result: { ...reciboGmail.send_result, stage: "manual_status" } },
+      { ...reciboGmail, provider_message_id: "otro-mensaje" }]) {
+      const sinPrueba = await correr("sent", prueba);
+      expect(sinPrueba.code).toBe("OUTREACH_RECEIPT_UNCERTAIN");
+      expect(sinPrueba.env).not.toContain("send_outreach_messages");
+    }
+    const repetida = await correr("sent", reciboGmail);
     expect(repetida.code).toBe(200);
     expect(repetida.env).not.toContain("send_outreach_messages");
   });
@@ -461,7 +475,7 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     // Rateware llena send_completed_at también cuando falla; con plazo vencido, un fallido no sale.
     expect(await correr({ status: "failed", send_completed_at: "2026-11-28T10:00:00Z" })).toEqual({ code: "EVENTO_CERRADO", escribio: false });
     expect(await correr({ status: "drafted", send_completed_at: "2026-11-28T10:00:00Z" })).toEqual({ code: "EVENTO_CERRADO", escribio: false });
-    expect(await correr({ status: "sent", send_error: "smtp 550" })).toEqual({ code: "EVENTO_CERRADO", escribio: false });
+    expect(await correr({ status: "sent", send_error: "smtp 550" })).toEqual({ code: "OUTREACH_RECEIPT_UNCERTAIN", escribio: false });
   });
 
   it("quinta ronda de Codex: el correo solo va a una invitación vigente", async () => {
@@ -572,7 +586,7 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
       env.push(JSON.parse(JSON.stringify(b)));
       if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("open", [lv()], "2099-01-01") };
       if (b.action === "list_outreach_messages") return { status: 200, headers: {}, body: { rows: [
-        { id: "m1", rfx_event_id: EV, updated_at: "v1", vendor_id: "v1", rfx_lane_vendor_id: "lv-1", status: "sent", metadata: {} },
+        { id: "m1", rfx_event_id: EV, updated_at: "v1", vendor_id: "v1", rfx_lane_vendor_id: "lv-1", status: "sent", metadata: {}, ...reciboGmail },
         { id: "m2", rfx_event_id: EV, updated_at: "v2", vendor_id: "v1", rfx_lane_vendor_id: "lv-1", status: "drafted", metadata: {} }] } };
       if (b.action === "list_rfx_invitation_wave_reviews") return { status: 200, headers: {}, body: { rows: [{ vendor_id: "v1", reviewed: true, reviewed_at: "2026-11-27T12:00:00Z" }] } };
       return { status: 200, headers: {}, body: { sent: 1 } };

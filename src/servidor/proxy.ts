@@ -720,7 +720,10 @@ async function guardaEntrega(action: string, body: Record<string, unknown>, auto
     if (!primario(ruta)) return error(409, "RFX_AWARD_INCOMPLETE", `La ruta ${ruta.numero} necesita un primario activo antes de entregar.`);
     for (const p of activas(ruta)) {
       if (!p.rol) continue;
-      if (bloqueoVersionEntrega(p))
+      const bloqueo = bloqueoVersionEntrega(p);
+      if (bloqueo === "sin_moneda")
+        return error(409, "OFERTA_SIN_MONEDA", "Confirma la moneda de la oferta y revalida la adjudicación antes de entregar.", { rfx_lane_vendor_id: p.id });
+      if (bloqueo)
         return error(409, "OFERTA_CAMBIO_TRAS_ADJUDICAR", "Una oferta adjudicada cambió después de adjudicarla. Revalida la oferta desde la página del evento antes de entregar.", { rfx_lane_vendor_id: p.id });
     }
   }
@@ -1105,13 +1108,22 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
       return error(409, "OUTREACH_VERSION_CONFLICT", "El texto cambió desde que lo viste. Revísalo otra vez.");
   }
   if (!invitaciones.length) return null;
-  // Reintento de una tanda que ya salió (se perdió la respuesta). Rateware (origin/main 6a58750)
-  // NO recupera el resultado por operation_id y podría reenviar, así que lo ya enviado con éxito
-  // se quita aquí: si no queda nada, se responde que ya salió sin llamar a Rateware. Solo cuenta
-  // un envío exitoso: `send_completed_at` también se llena cuando falla, y un «failed» pasa por
-  // todos los candados.
-  const yaSalio = (m: any) => ["sent", "delivered"].includes(String(m.status || "").toLowerCase()) && !m.send_error && !m.error;
-  const enviadas = invitaciones.filter(yaSalio);
+  // Un estado manual o el recibo de otra operación no acredita la tanda actual.
+  const enviadas = [];
+  for (const mensaje of invitaciones) {
+    const comprobante = mensaje.send_result;
+    const estadoEnviado = ["sent", "delivered"].includes(String(mensaje.status || "").toLowerCase());
+    if (!estadoEnviado && !mensaje.provider_message_id && comprobante?.outcome !== "accepted") continue;
+    if (!estadoEnviado || mensaje.send_error || mensaje.delivery_error || mensaje.error ||
+        !UUID_RECIBO.test(String(body.operation_id)) || comprobante?.operation_id !== String(body.operation_id).toLowerCase() ||
+        comprobante.approval_contract !== "outreach-version-v1" || comprobante.approved_updated_at !== versiones.get(mensaje.id) ||
+        comprobante.stage !== "completed" || comprobante.channel !== "email" || comprobante.provider !== "gmail" ||
+        comprobante.outcome !== "accepted" || !UUID_RECIBO.test(String(mensaje.send_attempt_id)) ||
+        comprobante.attempt_id !== mensaje.send_attempt_id || !mensaje.provider_message_id ||
+        comprobante.provider_message_id !== mensaje.provider_message_id)
+      return error(409, "OUTREACH_RECEIPT_UNCERTAIN", "Hay un envío previo que no acredita la versión y la operación aprobadas. Revisa su recibo antes de continuar.", { incierta: true });
+    enviadas.push(mensaje);
+  }
   if (enviadas.length) {
     const fuera = new Set(enviadas.map((m) => m.id));
     if (enviadas.length === ids.length)
