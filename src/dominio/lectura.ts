@@ -167,17 +167,20 @@ type MonedaMencionada = "USD" | "MXN" | "CAD" | "otra moneda";
 const cad = /cad(?:[ \t\u00a0\u202f]+(?:d[oó]lar(?:es)?|dollars?))?|(?:ca|c)[ \t\u00a0\u202f]*\$|canadian[ \t\u00a0\u202f]+dollars?|(?:d[oó]lar(?:es)?|dollars?)[ \t\u00a0\u202f]+(?:cad|canadienses?|de[ \t\u00a0\u202f]+canad[aá]|\(cad\))/.source;
 const dolar = /(?:d[oó]lar(?:es)?|dollars?)/.source;
 const dolarEU = String.raw`(?:(?:u\.?s\.?|american)[^\S\r\n]+${dolar}|${dolar}[^\S\r\n]+(?:estadounidenses?|americanos?|de (?:los )?(?:estados unidos|ee\.? ?uu\.?|eua)|\(?usd\)?))`;
-const usd = /usd|u\.s\.d\.?|us[ \t\u00a0\u202f]*\$|dlls?/.source;
+const usd = /usd|u\.s\.d\.?|us[ \t\u00a0\u202f]*\$/.source;
 // Una denominación calificada o un código extranjero prevalece sobre «dólares».
 const codigoOtroDolar = /aud|bbd|bmd|bnd|bsd|bzd|fjd|gyd|hkd|jmd|kyd|lrd|nad|nzd|sbd|sgd|srd|ttd|twd|xcd|zwl/.source;
 const regionDolar = /australian|barbadian|bermudan|bermudian|brunei|bahamian|belize(?:an)?|fijian|guyan(?:a)?ese|hong kong|jamaican|cayman islands?|liberian|namibian|new zealand|solomon islands?|singapore(?:an)?|surinamese|trinidad (?:and|&) tobago|(?:new )?taiwan(?:ese)?|east caribbean|zimbabwean/.source;
 const adjetivoDolar = /australianos?|barbadenses?|bermudeñ[oa]s?|bruneanos?|bahameñ[oa]s?|beliceñ[oa]s?|fiyianos?|guyan[eé]s(?:es)?|hongkon[eé]s(?:es)?|jamaicanos?|liberianos?|namibios?|neozeland[eé]s(?:es)?|salomonenses?|singapurenses?|surinam[eé]s(?:es)?|taiwan[eé]s(?:es)?|zimbabuenses?/.source;
 const otroDolar = String.raw`(?:(?:${codigoOtroDolar})|(?:a|au|nz|hk|sg|nt)\$|(?:${regionDolar})[^\S\r\n]+${dolar}|${dolar}[^\S\r\n]+(?:${adjetivoDolar}|(?:de|del) [\p{L}]+(?: [\p{L}]+){0,3}|\(?(?:${codigoOtroDolar})\)?))`;
-const mxn = /mxn|mxp|pesos?|m\.?[ \t\u00a0\u202f]*n\.?|moneda[ \t\u00a0\u202f]+nacional/.source;
+const mxn = /mxn|mx[ \t\u00a0\u202f]*\$|mexican[^\S\r\n]+pesos?|pesos?[^\S\r\n]+(?:mexicanos?|de m[eé]xico|\(?mxn\)?)/.source;
+const denominacionGenerica = String.raw`(?:${dolar}|dlls?|pesos?|m\.?[^\S\r\n]*n\.?|moneda[^\S\r\n]+nacional)`;
+const nombreGenericoSolo = new RegExp(`^${denominacionGenerica}$`, "iu");
+const nombreSinIdentificar = String.raw`(?:${denominacionGenerica}(?:[^\S\r\n]+[\p{L}]+)?|(?!(?:en|es|son|in|is|of)\b)[\p{L}]+[^\S\r\n]+(?:dollars?|pesos?))`;
 // Otras divisas llamadas «peso». Una denominación calificada prevalece sobre «pesos».
 const paisPeso = /argentinos?|colombianos?|chilenos?|cubanos?|dominicanos?|filipinos?|uruguayos?|de (?:argentina|colombia|chile|cuba|rep[uú]blica dominicana|filipinas|uruguay)/.source;
 const otroPeso = String.raw`(?:pesos?\s+(?:${paisPeso}|\(?(?:ars|clp|cop|cup|cuc|dop|php|uyu)\)?)|(?:argentine|argentinian|chilean|colombian|cuban|dominican|philippine|uruguayan)\s+pesos?|ars|clp|cop|cup|cuc|dop|php|uyu)`;
-const etiquetaMoneda = String.raw`\b(?:(?<CAD>${cad})|(?<dolarEU>${dolarEU})|(?<otra>${otroDolar}|${otroPeso})|(?<USD>${usd}|${dolar})|(?<MXN>${mxn}))(?![\p{L}\p{N}])`;
+const etiquetaMoneda = String.raw`\b(?:(?<CAD>${cad})|(?<dolarEU>${dolarEU})|(?<otra>${otroDolar}|${otroPeso}|mxp)|(?<USD>${usd})|(?<MXN>${mxn})|(?<generica>${nombreSinIdentificar}))(?![\p{L}\p{N}])`;
 const etiquetasEnTexto = new RegExp(etiquetaMoneda, "giu");
 const espacioMoneda = /[ \t\u00a0\u202f]*/.source;
 const monedaAntes = new RegExp(etiquetaMoneda + espacioMoneda + "(?:\\$" + espacioMoneda + ")?$", "iu");
@@ -187,6 +190,7 @@ function evidenciaDeMoneda(tarifa: number, original: string) {
   const { apariciones, ambigua } = aparicionesDeTarifa(tarifa, original);
   const monedas = new Set<MonedaMencionada>();
   let sinEtiqueta = 0;
+  let denominacionIncierta = false;
   for (const { inicio, fin } of apariciones) {
     const antes = original.slice(Math.max(0, inicio - 40), inicio).match(monedaAntes)?.[0];
     const despues = original.slice(fin, fin + 40).match(monedaDespues)?.[0];
@@ -195,21 +199,36 @@ function evidenciaDeMoneda(tarifa: number, original: string) {
     const antesCompite = antes && /\d[ \t\u00a0\u202f$]*$/.test(original.slice(Math.max(0, inicio - antes.length - 40), inicio - antes.length));
     const despuesCompite = despues && /^[ \t\u00a0\u202f$]*[-−]?\d/.test(original.slice(fin + despues.length));
     const etiquetas = [antesCompite ? null : antes, despuesCompite ? null : despues].filter((e): e is string => Boolean(e));
-    if (!etiquetas.length) sinEtiqueta++;
-    for (const etiqueta of etiquetas) for (const moneda of monedasEnTexto(etiqueta)) monedas.add(moneda);
+    const especificas = new Set<MonedaMencionada>();
+    const genericas: string[] = [];
+    for (const etiqueta of etiquetas) {
+      const identificadas = monedasEnTexto(etiqueta);
+      if (!identificadas.size) genericas.push(etiqueta);
+      for (const moneda of identificadas) especificas.add(moneda);
+    }
+    if (!especificas.size) sinEtiqueta++;
+    // Un nombre genérico por sí solo no identifica el país. Si rodea al
+    // mismo importe junto con un código, ambos deben designar la misma familia.
+    for (const nombre of genericas) {
+      const esDolar = /d[oó]lar|dollar|dll/i.test(nombre);
+      const coincide = esDolar ? especificas.has("USD") || especificas.has("CAD") : especificas.has("MXN");
+      if (!coincide || !nombreGenericoSolo.test(nombre.trim())) denominacionIncierta = true;
+    }
+    for (const moneda of especificas) monedas.add(moneda);
   }
-  return { cantidad: apariciones.length, sinEtiqueta, monedas, ambigua };
+  return { cantidad: apariciones.length, sinEtiqueta, monedas, ambigua, denominacionIncierta };
 }
 
 export function monedasJuntoATarifa(tarifa: number, original: string): Set<MonedaMencionada> {
   const evidencia = evidenciaDeMoneda(tarifa, original);
-  return evidencia.ambigua || evidencia.sinEtiqueta ? new Set() : evidencia.monedas;
+  return evidencia.ambigua || evidencia.sinEtiqueta || evidencia.denominacionIncierta ? new Set() : evidencia.monedas;
 }
 
 // Qué monedas menciona el texto. «$» solo no dice cuál (en México es peso y dólar).
 export function monedasEnTexto(original: string): Set<MonedaMencionada> {
   const out = new Set<MonedaMencionada>();
   for (const etiqueta of original.matchAll(etiquetasEnTexto)) {
+    if (etiqueta.groups!.generica) continue;
     out.add(etiqueta.groups!.otra ? "otra moneda" : etiqueta.groups!.CAD ? "CAD" : etiqueta.groups!.MXN ? "MXN" : "USD");
   }
   return out;
@@ -242,6 +261,10 @@ function monedaParaCaptura(tarifa: number, propuesta: unknown, evidencia: Return
       dudas.push("Comprueba la moneda junto al importe en el archivo adjunto y elígela antes de guardar.");
       return null;
     }
+  }
+  if (evidencia.denominacionIncierta) {
+    dudas.push("La denominación no identifica la moneda de esta tarifa: elige la moneda a mano.");
+    return null;
   }
   if (evidencia.cantidad > 1 && evidencia.sinEtiqueta) {
     dudas.push(`El importe ${tarifa} aparece varias veces y falta identificar la moneda de esta oferta: elígela a mano.`);

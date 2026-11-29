@@ -40,7 +40,7 @@ describe("lectura con IA: tarifa y moneda sostenidas por el texto", () => {
 
   it.each(["1750 dólares estadounidenses", "US dollars 1750", "dólares de Estados Unidos 1750"])(
     "conserva la denominación explícita estadounidense: %s", (texto) => {
-      expect(leer(texto, { tarifa: 1750, moneda: "USD" })).toMatchObject({ tarifa: 1750, moneda: "USD" });
+      expect(leer(texto, { tarifa: 1750, moneda: "USD" })).toMatchObject({ tarifa: 1750, moneda: "USD", monedaVerificada: true });
     }
   );
 
@@ -75,11 +75,39 @@ describe("lectura con IA: tarifa y moneda sostenidas por el texto", () => {
   });
 
   it("reconoce cómo escriben la moneda los carriers", () => {
-    expect([...monedasEnTexto("1750 dlls")]).toEqual(["USD"]);
-    expect([...monedasEnTexto("1750 dólares")]).toEqual(["USD"]);
-    expect([...monedasEnTexto("17500 M.N.")]).toEqual(["MXN"]);
-    expect([...monedasEnTexto("17500 m.n. o 1000 usd")].sort()).toEqual(["MXN", "USD"]);
+    expect([...monedasEnTexto("1750 dlls")]).toEqual([]);
+    expect([...monedasEnTexto("1750 dólares")]).toEqual([]);
+    expect([...monedasEnTexto("17500 M.N.")]).toEqual([]);
+    expect([...monedasEnTexto("17500 m.n. o 1000 usd")]).toEqual(["USD"]);
     expect(monedasEnTexto("$1750 all in").size).toBe(0);
+  });
+
+  it.each([
+    ["1750 dólares", "USD"], ["dollars 1750", "USD"], ["1750 dólares jamaiquinos", "USD"],
+    ["1750 pesos", "MXN"], ["pesos 1750", "MXN"], ["1750 pesos isleños", "MXN"],
+    ["1750 dlls", "USD"], ["1750 M.N.", "MXN"], ["pesos 1750 USD", "USD"],
+    ["MXN 1750 dollars", "MXN"], ["Anterior 1750 USD. Nueva tarifa 1750 dólares", "USD"],
+    ["USD 1750 dólares jamaiquinos", "USD"], ["USD 1750 island dollars", "USD"],
+  ] as const)("una etiqueta genérica no acredita la divisa: %s", (importe, moneda) => {
+    const texto = `Nuestra tarifa es ${importe}`;
+    for (const conAdjuntos of [false, true]) {
+      const entrada = { ofertas: [{ ruta_id: "r1", tarifa: 1750, moneda, cita: texto }] };
+      const oferta = aceptarLectura(texto, rutas, entrada, conAdjuntos).ofertas[0];
+      expect(oferta).toMatchObject({ tarifa: 1750, moneda: null });
+      expect(oferta.monedaVerificada).toBeUndefined();
+      expect(oferta.dudas.join(" ")).toMatch(/elige|elígela/);
+    }
+  });
+
+  it.each([
+    ["1750 pesos mexicanos", "MXN"], ["Mexican pesos 1750", "MXN"], ["pesos de México 1750", "MXN"],
+    ["pesos 1750 MXN", "MXN"], ["USD 1750 dollars", "USD"], ["US$1750", "USD"],
+  ] as const)("un código o país explícito permite acreditar: %s", (importe, moneda) => {
+    const texto = `Nuestra tarifa es ${importe}`;
+    for (const conAdjuntos of [false, true]) {
+      const entrada = { ofertas: [{ ruta_id: "r1", tarifa: 1750, moneda, cita: texto }] };
+      expect(aceptarLectura(texto, rutas, entrada, conAdjuntos).ofertas[0]).toMatchObject({ tarifa: 1750, moneda, monedaVerificada: true });
+    }
   });
 
   it("una tarifa de la IA con más de dos decimales no se acepta (hallazgo de Codex)", () => {
@@ -107,7 +135,7 @@ describe("séptima ronda de Codex: la moneda va con la tarifa, no con otro impor
   it("la moneda pegada al importe sí cuenta", () => {
     expect([...monedasJuntoATarifa(1750, "Tarifa 1750 USD all in")]).toEqual(["USD"]);
     expect([...monedasJuntoATarifa(1750, "USD 1750 por viaje")]).toEqual(["USD"]);
-    expect([...monedasJuntoATarifa(1750.5, "$1,750.50 dlls")]).toEqual(["USD"]);
+    expect([...monedasJuntoATarifa(1750.5, "$1,750.50 USD")]).toEqual(["USD"]);
     expect([...monedasJuntoATarifa(17500, "MXN $17500 más IVA")]).toEqual(["MXN"]);
     expect([...monedasJuntoATarifa(1750, "3000 USD; nueva tarifa 1750")]).toEqual([]);
     expect(leer("Nuestra tarifa es 1750 USD", { tarifa: 1750, moneda: "USD" }).moneda).toBe("USD");
@@ -231,8 +259,8 @@ describe("octava ronda: la moneda corresponde al importe completo", () => {
     expect(tarifaEnTexto(125, "0,125 USD")).toBe(false);
     expect(tarifaEnTexto(50, ".50 USD")).toBe(false);
     expect([...monedasJuntoATarifa(1750.5, "MXN $1.750,5")]).toEqual(["MXN"]);
-    expect([...monedasJuntoATarifa(1750.5, "1 750,50 M.N.")]).toEqual(["MXN"]);
-    expect([...monedasJuntoATarifa(1, "1 dólar")]).toEqual(["USD"]);
+    expect([...monedasJuntoATarifa(1750.5, "1 750,50 MXN")]).toEqual(["MXN"]);
+    expect([...monedasJuntoATarifa(1, "1 dólar")]).toEqual([]);
     expect(leer("Tarifa 1750.50MXN", { tarifa: 1750.5, moneda: "USD" }).moneda).toBeNull();
   });
 

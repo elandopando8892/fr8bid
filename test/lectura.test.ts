@@ -10,7 +10,7 @@ const rutas: RutaLectura[] = [
   { id: "r1", numero: 1, origen: "Monterrey, NL", destino: "Laredo, TX", equipo: "Dry Van 53" },
   { id: "r2", numero: 2, origen: "Monterrey, NL", destino: "Dallas, TX", equipo: "Dry Van 53" }
 ];
-const correo = "Buen día, cotizamos MTY-Laredo en $1,250.00 USD y MTY-Dallas en 2,100.50 dlls, vigencia al 30 de noviembre. Cruce incluido.";
+const correo = "Buen día, cotizamos MTY-Laredo en $1,250.00 USD y MTY-Dallas en 2,100.50 USD, vigencia al 30 de noviembre. Cruce incluido.";
 const oferta = (extra: Record<string, unknown>) => ({ ruta_id: "r1", tarifa: 1250, moneda: "USD", vigencia: "2026-11-30", capacidad_semanal: null, dias_transito: null, notas: "Cruce incluido", cita: "MTY-Laredo en $1,250.00 USD", dudas: [], ...extra });
 
 describe("la tarifa tiene que estar en el texto", () => {
