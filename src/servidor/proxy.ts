@@ -183,7 +183,7 @@ const TOKEN_EN_TEXTO = /([?&](?:amp;)?token=)[^&\s"'<>]+/gi;
 
 export function sinSecretos(x: any): any {
   if (typeof x === "string") {
-    const directo = x.replace(TOKEN_EN_TEXTO, "$1[oculto]");
+    const directo = ocultarLigasBidRoom(x).replace(TOKEN_EN_TEXTO, "$1[oculto]");
     if (!/[%&]/.test(x)) return directo;
     const normal = normalizarNoReservados(directo);
     const limpio = normal.replace(TOKEN_EN_TEXTO, "$1[oculto]");

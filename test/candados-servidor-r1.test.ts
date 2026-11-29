@@ -34,6 +34,20 @@ async function pasa(body: Record<string, unknown>, det: unknown) {
 }
 
 describe("R1 · /api/funcion ya no salta los candados de la página del evento", () => {
+  it("oculta la invitación dentro de un enlace de composición que devuelve el proxy", async () => {
+    const invitacion = "https://carrier.example.invalid/rfx-bid.html?token=ejemplo-sintetico";
+    const composicion = "https://correo.example.invalid/compose?body=" + encodeURIComponent(invitacion);
+    const body = { rows: [{ metadata: { gmail_compose_url: composicion, mensaje: invitacion } }] };
+    const respuesta = await manejar("rateware-api", { action: "list_outreach_messages" }, "Bearer prueba", {
+      permitirEscrituras: false,
+      enviar: async () => ({ status: 200, headers: {}, body }),
+    });
+    expect(respuesta.status).toBe(200);
+    expect(JSON.stringify(respuesta.body)).not.toContain("ejemplo-sintetico");
+    expect(respuesta.body.rows[0].metadata.gmail_compose_url).toMatch(/token%3Doculto-[a-z0-9]+$/);
+    expect(respuesta.body.rows[0].metadata.mensaje).toContain("token=[oculto]");
+  });
+
   const llamada = (fn: string, json: Record<string, unknown>, modo: "no" | "borradores" | "si" = "si") => revisar({ fn, json, autorizacion: "Bearer x", modo });
 
   it("las acciones con candados de la página se rechazan por /api/funcion", () => {
