@@ -344,11 +344,29 @@ describe("§9 recorrido de la rebanada", () => {
   it("7b · si las decisiones cambian entre preparar y confirmar, Fr8Bid no envía", async () => {
     const d = await cerrarYAdjudicarB();
     const prep = admin.prepararEntrega(d);
-    await admin.quitarAdjudicacion(ids.B, eventId);
+    await admin.quitarAdjudicacion(ids.B, eventId, part(d, ids.B));
     const llamadas = sim.llamadas.filter((l) => l.action === "closeout_awarded_rfx_to_rateware").length;
     const r = await admin.confirmarEntrega(eventId, prep.operationId!);
     expect(r.entrega.estado).toBe("rechazada");
     expect(sim.llamadas.filter((l) => l.action === "closeout_awarded_rfx_to_rateware").length).toBe(llamadas);
+  });
+
+  it("retirar una decisión exige la versión vista; repetir un retiro ya aplicado conserva la bitácora", async () => {
+    const p = part(await cerrarYAdjudicarB(), ids.B);
+    const base = { action: "clear_rfx_award", event_id: eventId, rfx_lane_vendor_id: p.id };
+    const directo = (extra: Record<string, unknown>) => sim.llamar("rateware-api", { ...base, ...extra }, "Bearer sim:admin");
+    expect(await directo({})).toMatchObject({ status: 409, body: { code: "RFX_AWARD_DECISION_CHANGED" } });
+    const visto = { expected_updated_at: p.actualizadaEn, expected_award_role: "primary", expected_award_operation_id: p.operacionEvidencia };
+    expect(await directo({ ...visto, expected_award_role: "backup" })).toMatchObject({ status: 409, body: { code: "RFX_AWARD_DECISION_CHANGED" } });
+    const auditorias = () => sim.bitacora.filter(f => f.accion === "rfx.award.clear");
+    expect(auditorias()).toHaveLength(0);
+    await admin.quitarAdjudicacion(p.id, eventId, p);
+    const retirada = part(await admin.detalle(eventId), p.id);
+    expect(retirada.rol).toBeNull();
+    expect(await directo({})).toMatchObject({ status: 200, body: { before: { award_role: null } } });
+    expect(await directo(visto)).toMatchObject({ status: 200, body: { before: { award_role: null } } });
+    expect(auditorias()).toHaveLength(1);
+    expect(part(await admin.detalle(eventId), p.id).actualizadaEn).toBe(retirada.actualizadaEn);
   });
 
   it("8 · respuesta perdida tras el COMMIT: incierta; reintento manual con la misma operación devuelve el recibo", async () => {
@@ -500,7 +518,7 @@ describe("respaldo", () => {
     expect((await viaProxy({ ...b, expected_updated_at: p.actualizadaEn })).status).toBe(200);
     const auditar = () => sim.bitacora.filter(f => f.accion === "rfx.award");
     expect(auditar()).toHaveLength(1);
-    await admin.quitarAdjudicacion(ids.B, eventId);
+    await admin.quitarAdjudicacion(ids.B, eventId, part(await admin.detalle(eventId), ids.B));
     const antes = sim.llamadas.length;
     const consultaVersionada = { ...b, action: "lookup_rfx_award_receipt", expected_updated_at: p.actualizadaEn, confirma_sin_vigencia: false };
     // Este cliente envió updated_at como guarda, pero nunca confirmó la bandera.
@@ -512,7 +530,7 @@ describe("respaldo", () => {
     const ambiguo = { ...b, award_reason: "Capacidad|vigencia", operation_id: "00000000-0000-4000-8000-000000000098" };
     expect((await viaProxy({ ...ambiguo, expected_updated_at: part(await admin.detalle(eventId), ids.B).actualizadaEn })).status).toBe(200);
     expect(await viaProxy(ambiguo)).toMatchObject({ status: 409, body: { code: "AWARD_RECEIPT_PAYLOAD_AMBIGUOUS" } });
-    await admin.quitarAdjudicacion(ids.B, eventId);
+    await admin.quitarAdjudicacion(ids.B, eventId, part(await admin.detalle(eventId), ids.B));
     expect(await directo(b)).toMatchObject({ status: 200, body: { operation_id: op, idempotent: true } });
     expect((await directo({ ...b, award_reason: "otro motivo" })).status).toBe(409);
     const actual = part(await admin.detalle(eventId), ids.B);

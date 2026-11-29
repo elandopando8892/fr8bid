@@ -16,7 +16,7 @@ import {
   RFX_CONDITION_CATALOG_VERSION,
   sameRequirement
 } from "../dominio/condiciones-r1.js";
-import { UUID_RATEWARE } from "../dominio/operacion.js";
+import { coincideRetiroVisto, UUID_RATEWARE } from "../dominio/operacion.js";
 import {
   acceptedCommercialModels,
   acceptedCommercialModelsChangeDenial,
@@ -990,8 +990,14 @@ export class RatewareSimulado {
       }
       case "clear_rfx_award": {
         const lv = this.laneVendor(u, body.rfx_lane_vendor_id || body.id);
-        if (lv.rateware_closeout_at) throw new Falla(409, "Una adjudicación entregada no se quita.", "RFX_CLOSED_OUT");
+        const event = this.evento(u, body.event_id);
+        if (event.id !== lv.rfx_event_id) throw new Falla(404, "La participación no pertenece al evento.", "NOT_FOUND");
+        if (event.status === "awarded" || this.recibos.some(r => r.rfx_event_id === event.id) ||
+          this.laneVendors.some(v => v.rfx_event_id === event.id && v.rateware_closeout_at))
+          throw new Falla(409, "Una adjudicación entregada no se quita.", "RFX_ALREADY_HANDED_OFF");
         const antes = lv.award_role;
+        if (antes == null) return ok({ row: this.invitacionCruda(lv), before: { award_role: null } });
+        if (!coincideRetiroVisto(body, lv)) throw new Falla(409, "Recarga la adjudicación antes de anularla.", "RFX_AWARD_DECISION_CHANGED");
         lv.award_role = null;
         lv.award_reason = null;
         lv.awarded_by = null;

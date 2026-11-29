@@ -10,7 +10,7 @@
 // - sin respuesta = 504 «incierta», nunca reintento automático.
 
 import { detalle } from "../cliente/mapear.js";
-import { UUID_RATEWARE } from "../dominio/operacion.js";
+import { coincideRetiroVisto, UUID_RATEWARE } from "../dominio/operacion.js";
 import { paginaTarifario } from "../mcp/tarifario.js";
 import { claveCampana, esPlantillaInvitacion } from "../dominio/invitacion.js";
 import { esProtegido, mencionaProtegido } from "../dominio/protegidos.js";
@@ -704,10 +704,13 @@ async function guardaEntrega(action: string, body: Record<string, unknown>, auto
     if (!participacion) return error(400, "FALTA_PARTICIPACION", "Indica la participación.");
     if (body.id !== undefined && body.rfx_lane_vendor_id !== undefined && String(body.id) !== String(body.rfx_lane_vendor_id))
       return error(400, "PARTICIPACION_CONTRADICTORIA", "Llegaron dos participaciones distintas. No se quitó nada.");
-    const fila = ((lectura.body?.lanes || []) as any[]).flatMap((l) => l.invitations || []).find((v: any) => String(v?.id) === String(participacion));
+    const participantes = ((lectura.body?.lanes || []) as any[]).flatMap((l) => l.invitations || []);
+    const fila = participantes.find(v => String(v?.id) === String(participacion));
     if (!fila) return error(404, "NOT_FOUND", "La participación no pertenece a este evento.");
-    if (["awarded", "closed", "archived"].includes(estadoCrudo) || fila.rateware_closeout_at)
+    if (["awarded", "closed", "archived"].includes(estadoCrudo) || participantes.some(v => v?.rateware_closeout_at))
       return error(409, "EVENTO_ENTREGADO", "El evento ya se entregó a Rateware: la adjudicación no se quita desde Fr8Bid.");
+    if (fila.award_role != null && !coincideRetiroVisto(body, fila))
+      return error(409, "RFX_AWARD_DECISION_CHANGED", "La adjudicación cambió o falta la versión que revisaste. Recarga el evento antes de anularla.");
     body.rfx_lane_vendor_id = participacion;
     body.id = participacion;
     return null;

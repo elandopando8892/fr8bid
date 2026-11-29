@@ -346,3 +346,22 @@ it("muestra el importe histórico y bloquea la entrega cuando la moneda solo es 
   expect(boton(elemento, "Entregar a Rateware").disabled).toBe(true);
   expect(respuestas).toHaveLength(0);
 });
+
+it.each([
+  { respaldo: false, botonRetiro: "Anular adjudicación", rol: "primary", uuid: undefined },
+  { respaldo: true, botonRetiro: "Anular respaldo", rol: "backup", uuid: "00000000-0000-7000-8000-000000000098" }
+])("anula el $rol únicamente con la decisión vista al abrir la confirmación", async ({ respaldo, botonRetiro, rol, uuid }) => {
+  const d = await abrir(respaldo, { decisionSinFecha: uuid });
+  await act(async () => boton(elemento, botonRetiro).click());
+  expect(respuestas).toHaveLength(0);
+  await act(async () => boton(elemento, "Sí, confirmar").click());
+  expect(respuestas).toEqual([expect.objectContaining({ action: "clear_rfx_award", event_id: d.evento.id,
+    rfx_lane_vendor_id: respaldo ? "p1" : "p0", expected_updated_at: version, expected_award_role: rol, expected_award_operation_id: uuid ?? null })]);
+});
+
+it("sin versión de adjudicación la página pide recargar antes de retirar", async () => {
+  await abrir(false, { versionVista: null });
+  expect(elemento.textContent).toContain("Recarga el evento para comprobar la adjudicación");
+  expect([...elemento.querySelectorAll("button")].some(b => b.textContent === "Anular adjudicación")).toBe(false);
+  expect(respuestas).toHaveLength(0);
+});

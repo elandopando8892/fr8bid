@@ -13,6 +13,17 @@ import type { Detalle } from "./tipos.js";
 
 export const UUID_RATEWARE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+// Se compara el token de la fila tal como se leyó, incluidos los microsegundos.
+export function coincideRetiroVisto(esperado: Record<string, unknown>, fila: { award_role?: unknown; updated_at?: unknown; award_evidence_operation_id?: unknown }): boolean {
+  const version = esperado.expected_updated_at;
+  const operacion = esperado.expected_award_operation_id;
+  return (fila.award_role === "primary" || fila.award_role === "backup")
+    && esperado.expected_award_role === fila.award_role
+    && typeof version === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/i.test(version)
+    && version === fila.updated_at
+    && (operacion == null || typeof operacion === "string" && operacion === fila.award_evidence_operation_id);
+}
+
 export function uuidDesde(texto: string): string {
   const h = sha256(texto).slice(0, 32).split("");
   h[12] = "5";

@@ -190,7 +190,16 @@ describe("R1 · candados del proxy", () => {
     expect(await pasa({ ...quitar, rfx_lane_vendor_id: "ajena" }, evento("open", [lv({ award_role: "primary" })]))).toMatchObject({ status: 404, escribio: false });
     expect(await pasa(quitar, evento("closed", [lv({ award_role: "primary" })]))).toMatchObject({ code: "EVENTO_ENTREGADO", escribio: false });
     expect(await pasa(quitar, evento("open", [lv({ award_role: "primary", rateware_closeout_at: "2026-11-21T00:00:00Z" })]))).toMatchObject({ code: "EVENTO_ENTREGADO", escribio: false });
-    expect(await pasa(quitar, evento("open", [lv({ award_role: "primary" })], "2026-11-20"))).toMatchObject({ status: 200, escribio: true });
+    const version = "2026-11-20T12:34:56.123456Z";
+    const adjudicada = evento("open", [lv({ award_role: "primary", updated_at: version, award_evidence_operation_id: OP })]);
+    const vista = { ...quitar, expected_updated_at: version, expected_award_role: "primary", expected_award_operation_id: OP };
+    for (const cuerpo of [quitar, { ...vista, expected_updated_at: "2026-11-20T12:34:56.123455Z" },
+      { ...vista, expected_award_role: "backup" }, { ...vista, expected_award_operation_id: EV }]) {
+      expect(await pasa(cuerpo, adjudicada)).toMatchObject({ status: 409, code: "RFX_AWARD_DECISION_CHANGED", escribio: false });
+    }
+    expect(await pasa(vista, adjudicada)).toMatchObject({ status: 200, escribio: true });
+    expect(await pasa({ ...vista, expected_award_operation_id: null }, evento("open", [lv({ award_role: "primary", updated_at: version })])))
+      .toMatchObject({ status: 200, escribio: true });
   });
 });
 
@@ -556,15 +565,18 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
 
   it("séptima ronda de Codex: quitar una adjudicación con dos participaciones distintas no pasa", async () => {
     const env: any[] = [];
+    let entregaPrevia = true;
     const enviar = async (_s: string, b: any) => {
       env.push(b);
-      if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("open", [lv({ id: "lv-abierta" }), lv({ id: "lv-entregada", vendor_id: "v2", rateware_closeout_at: "2026-11-20T00:00:00Z" })], "2020-01-01") };
+      if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("open", [lv({ id: "lv-abierta" }), lv({ id: "lv-entregada", vendor_id: "v2", rateware_closeout_at: entregaPrevia ? "2026-11-20T00:00:00Z" : null })], "2020-01-01") };
       return { status: 200, headers: {}, body: { ok: true } };
     };
     const quitar = (extra: Record<string, unknown>) => manejar("rateware-api", { action: "clear_rfx_award", event_id: EV, ...extra }, "Bearer x", { enviar, permitirEscrituras: true, real: true, hoy: () => HOY } as any);
     expect((await quitar({ rfx_lane_vendor_id: "lv-abierta", id: "lv-entregada" })).body.code).toBe("PARTICIPACION_CONTRADICTORIA");
     expect((await quitar({ id: "lv-entregada" })).body.code).toBe("EVENTO_ENTREGADO");
+    expect((await quitar({ id: "lv-abierta" })).body.code).toBe("EVENTO_ENTREGADO");
     expect(env.some((b) => b.action === "clear_rfx_award")).toBe(false);
+    entregaPrevia = false;
     expect((await quitar({ rfx_lane_vendor_id: "lv-abierta" })).status).toBe(200);
     expect(env.find((b) => b.action === "clear_rfx_award")).toMatchObject({ rfx_lane_vendor_id: "lv-abierta", id: "lv-abierta" });
   });

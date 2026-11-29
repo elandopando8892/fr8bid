@@ -2355,8 +2355,20 @@ function resumenAdjudicacion(p: Participacion): string {
   return v ? `v${v.numero} · ${dineroOferta(v.tarifaAllIn, v.moneda)}` : "Versión adjudicada por revisar";
 }
 
-function Respaldo({ d, ruta, p, ctx, accion }: { d: Detalle; ruta: Ruta; p: Participacion; ctx: Contexto; accion: Props["accion"] }) {
+function AnularAdjudicacion({ d, p, accion }: { d: Detalle; p: Participacion; accion: Props["accion"] }) {
   const s = useSesion();
+  if (!p.actualizadaEn) return <p className="error">Recarga el evento para comprobar la adjudicación antes de anularla.</p>;
+  const primario = p.rol === "primario";
+  return <Confirmar
+    etiqueta={primario ? "Anular adjudicación" : "Anular respaldo"}
+    clase="btn-texto"
+    firma={JSON.stringify([d.evento.id, p.id, p.rol, p.actualizadaEn, p.operacionEvidencia ?? null])}
+    advertencia={<>Se anula el {p.rol} de {p.carrier}. {resumenAdjudicacion(p)}. Solo antes de entregar. {ADVERTENCIA_REAL(s, d)}</>}
+    onConfirmar={() => accion(() => s.api.quitarAdjudicacion(p.id, d.evento.id, p), primario ? "Adjudicación anulada." : "Respaldo anulado.")}
+  />;
+}
+
+function Respaldo({ d, ruta, p, ctx, accion }: { d: Detalle; ruta: Ruta; p: Participacion; ctx: Contexto; accion: Props["accion"] }) {
   return (
     <div className="aviso-caja">
       <h3>Respaldo de la ruta {ruta.numero}</h3>
@@ -2365,19 +2377,13 @@ function Respaldo({ d, ruta, p, ctx, accion }: { d: Detalle; ruta: Ruta; p: Part
       </p>
       <p className="tenue">Motivo: {p.motivo}</p>
       {!p.entregadaEn && ctx.rol === "admin" && (
-        <Confirmar
-          etiqueta="Anular respaldo"
-          clase="btn-texto"
-          advertencia={<>Solo antes de entregar. {ADVERTENCIA_REAL(s, d)}</>}
-          onConfirmar={() => accion(() => s.api.quitarAdjudicacion(p.id, d.evento.id), "Respaldo anulado.")}
-        />
+        <AnularAdjudicacion d={d} p={p} accion={accion} />
       )}
     </div>
   );
 }
 
 function PrimarioActual({ d, ruta, p, ctx, accion }: { d: Detalle; ruta: Ruta; p: Participacion; ctx: Contexto; accion: Props["accion"] }) {
-  const s = useSesion();
   const reciente = p.operacionEvidencia ? null : versionMasReciente(p);
   return (
     <>
@@ -2396,12 +2402,7 @@ function PrimarioActual({ d, ruta, p, ctx, accion }: { d: Detalle; ruta: Ruta; p
         <p className="tenue">Para anular el primario, anula primero su respaldo.</p>
       )}
       {!p.entregadaEn && ctx.rol === "admin" && !respaldosActivos(ruta).length && (
-        <Confirmar
-          etiqueta="Anular adjudicación"
-          clase="btn-texto"
-          advertencia={<>Solo antes de entregar. En Rateware esta acción no es transaccional (C3). {ADVERTENCIA_REAL(s, d)}</>}
-          onConfirmar={() => accion(() => s.api.quitarAdjudicacion(p.id, d.evento.id), "Adjudicación anulada.")}
-        />
+        <AnularAdjudicacion d={d} p={p} accion={accion} />
       )}
     </>
   );

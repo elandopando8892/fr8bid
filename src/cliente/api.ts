@@ -20,7 +20,7 @@ import { leerPropuestaPublicada } from "../dominio/propuesta.js";
 import { env } from "../bidware/config/env.js";
 import { bloqueoVersionEntrega, hoyMexico, primario, respaldosActivos } from "../dominio/recorrido.js";
 import { ESPERA_ENTRE_TANDAS_MS, esCuota, leerResultado, operacionTanda, planearTandas, requiereAtencion, type ResultadoEnvio } from "../dominio/tandas.js";
-import type { Aviso, Detalle, EntregaLocal, ModeloComercial, Recibo, ResumenEvento } from "../dominio/tipos.js";
+import type { Aviso, Detalle, EntregaLocal, ModeloComercial, Participacion, Recibo, ResumenEvento } from "../dominio/tipos.js";
 import { manejar, type Respuesta, type Servicio } from "../servidor/proxy.js";
 import type { RatewareSimulado } from "../simulado/rateware.js";
 import { manejarFr8Desk, type CasoFr8Desk, type Impacto } from "../servidor/fr8desk.js";
@@ -716,8 +716,14 @@ export class MesaApi {
   }
 
   // event_id: el servidor comprueba que el evento siga sin entregar.
-  quitarAdjudicacion(participacionId: string, eventId: string) {
-    return this.rw({ action: "clear_rfx_award", event_id: eventId, rfx_lane_vendor_id: participacionId });
+  quitarAdjudicacion(participacionId: string, eventId: string, vista?: Pick<Participacion, "actualizadaEn" | "rol" | "operacionEvidencia">) {
+    return this.rw({ action: "clear_rfx_award", event_id: eventId, rfx_lane_vendor_id: participacionId,
+      ...(vista && {
+        expected_updated_at: vista.actualizadaEn,
+        expected_award_role: vista.rol === "primario" ? "primary" : vista.rol === "respaldo" ? "backup" : null,
+        expected_award_operation_id: vista.operacionEvidencia ?? null
+      })
+    });
   }
 
   // Paso 9, fase 1: cero escrituras externas. Calcula la operación y comprueba
