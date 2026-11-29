@@ -110,6 +110,27 @@ describe("lectura con IA: tarifa y moneda sostenidas por el texto", () => {
     }
   });
 
+  it.each(["1750 USD o MXN", "USD/MXN 1750", "1750 MXN, USD", "USD or MXN 1750", "1750 USD o USD o MXN", "1750 USD o pesos"])(
+    "requiere elegir entre denominaciones del mismo importe: %s", (importe) => {
+      const texto = `Nuestra tarifa es ${importe}`;
+      for (const moneda of ["USD", "MXN"]) {
+        for (const conAdjuntos of [false, true]) {
+          const entrada = { ofertas: [{ ruta_id: "r1", tarifa: 1750, moneda, cita: texto }] };
+          const oferta = aceptarLectura(texto, rutas, entrada, conAdjuntos).ofertas[0];
+          expect(oferta).toMatchObject({ tarifa: 1750, moneda: null });
+          expect(oferta.monedaVerificada).toBeUndefined();
+        }
+      }
+    }
+  );
+
+  it.each(["1750 USD o MXN 2000", "1750 USD / MXN $2000", "1750 USD y 2000 MXN"])(
+    "conserva la moneda específica cuando cada alternativa aporta su cifra: %s", (texto) => {
+      expect(leer(texto, { tarifa: 1750, moneda: "USD" })).toMatchObject({ moneda: "USD", monedaVerificada: true });
+      expect(leer(texto, { tarifa: 2000, moneda: "MXN" })).toMatchObject({ moneda: "MXN", monedaVerificada: true });
+    }
+  );
+
   it("una tarifa de la IA con más de dos decimales no se acepta (hallazgo de Codex)", () => {
     const o = leer("Tarifa 1,750.50 USD", { tarifa: 1750.504, moneda: "USD" });
     expect(o.tarifa).toBeNull();
@@ -211,6 +232,7 @@ describe("octava ronda: la moneda corresponde al importe completo", () => {
   it.each([
     ["Anterior 1750 USD. La tarifa nueva está en PDF", "1750 USD", null],
     ["Cotizamos 1750 USD el mes pasado. Cotización adjunta", "1750 USD", null],
+    ["Cotizamos 1750 USD en 2025. Te envío la propuesta vigente adjunta", "1750 USD", null],
     ["Previous rate: 1750 USD. Updated rate attached", "1750 USD", null],
     ["Nuestra tarifa actual es 1750 USD. Adjunto el certificado de seguro", "1750 USD", "USD"],
   ] as const)("solo acredita la oferta actual cuando también hay archivo: %s", (texto, cita, esperada) => {

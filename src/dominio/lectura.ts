@@ -185,6 +185,26 @@ const etiquetasEnTexto = new RegExp(etiquetaMoneda, "giu");
 const espacioMoneda = /[ \t\u00a0\u202f]*/.source;
 const monedaAntes = new RegExp(etiquetaMoneda + espacioMoneda + "(?:\\$" + espacioMoneda + ")?$", "iu");
 const monedaDespues = new RegExp("^" + espacioMoneda + "(?:\\$" + espacioMoneda + ")?" + etiquetaMoneda, "iu");
+const separadorDeMonedas = /(?:[,/|]|\b(?:o(?: bien)?|u|or|y\/o|and\/or|y|and)\b)/.source;
+const enlaceAntes = new RegExp(espacioMoneda + separadorDeMonedas + espacioMoneda + "$", "iu");
+const enlaceDespues = new RegExp("^" + espacioMoneda + separadorDeMonedas + espacioMoneda, "iu");
+
+// «USD o MXN 1750» y «1750 USD/MXN» comparten el importe. En cambio, en
+// «1750 USD o MXN 2000» la segunda moneda lleva su propia cifra.
+function alternativasDeMoneda(resto: string, antes: boolean): string[] {
+  const etiquetas: string[] = [];
+  while (resto) {
+    const enlace = resto.match(antes ? enlaceAntes : enlaceDespues)?.[0];
+    if (!enlace) break;
+    const siguiente = antes ? resto.slice(0, -enlace.length) : resto.slice(enlace.length);
+    const etiqueta = siguiente.match(antes ? monedaAntes : monedaDespues)?.[0];
+    if (!etiqueta) break;
+    resto = antes ? siguiente.slice(0, -etiqueta.length) : siguiente.slice(etiqueta.length);
+    if (antes ? /\d[ \t\u00a0\u202f$]*$/.test(resto) : /^[ \t\u00a0\u202f$]*[-−]?\d/.test(resto)) break;
+    etiquetas.push(etiqueta);
+  }
+  return etiquetas;
+}
 
 function evidenciaDeMoneda(tarifa: number, original: string) {
   const { apariciones, ambigua } = aparicionesDeTarifa(tarifa, original);
@@ -199,13 +219,18 @@ function evidenciaDeMoneda(tarifa: number, original: string) {
     const antesCompite = antes && /\d[ \t\u00a0\u202f$]*$/.test(original.slice(Math.max(0, inicio - antes.length - 40), inicio - antes.length));
     const despuesCompite = despues && /^[ \t\u00a0\u202f$]*[-−]?\d/.test(original.slice(fin + despues.length));
     const etiquetas = [antesCompite ? null : antes, despuesCompite ? null : despues].filter((e): e is string => Boolean(e));
+    const alternativas = [
+      ...(antes && !antesCompite ? alternativasDeMoneda(original.slice(0, inicio - antes.length), true) : []),
+      ...(despues && !despuesCompite ? alternativasDeMoneda(original.slice(fin + despues.length), false) : []),
+    ];
     const especificas = new Set<MonedaMencionada>();
     const genericas: string[] = [];
-    for (const etiqueta of etiquetas) {
+    for (const etiqueta of [...etiquetas, ...alternativas]) {
       const identificadas = monedasEnTexto(etiqueta);
       if (!identificadas.size) genericas.push(etiqueta);
       for (const moneda of identificadas) especificas.add(moneda);
     }
+    if (alternativas.length && genericas.length) denominacionIncierta = true;
     if (!especificas.size) sinEtiqueta++;
     // Un nombre genérico por sí solo no identifica el país. Si rodea al
     // mismo importe junto con un código, ambos deben designar la misma familia.
@@ -242,7 +267,7 @@ function citaDeOfertaActual(cuerpo: string, cita: string, tarifa: number, moneda
   if (!fragmento || !normalizar(cuerpo).includes(fragmento) || !monedasJuntoATarifa(tarifa, fragmento).has(moneda)) return false;
   const frases = cuerpo.split(/[;!?\r\n]+|\.(?=\s|$)/u).map(normalizar).filter(Boolean);
   const archivo = /\b(?:pdf|adjunt[oa]s?|anex[oa]s?|attachment|attached|spreadsheet|excel)\b/u;
-  const tarifaEnArchivo = frases.some((f) => archivo.test(f) && /\b(?:tarifas?|cotizaci[oó]n|ofertas?|precios?|rates?|quotes?|offers?|pric(?:e|es|ing))\b/u.test(f));
+  const tarifaEnArchivo = frases.some((f) => archivo.test(f) && /\b(?:tarifas?|cotizaci[oó]n|ofertas?|propuestas?|precios?|rates?|quotes?|offers?|proposals?|pric(?:e|es|ing))\b/u.test(f));
   if (tarifaEnArchivo) return false;
   const historica = /\b(?:anterior(?:es)?|hist[oó]ric[oa]s?|pasad[oa]s?|prev[ií][oa]s?|antes|pag[aá]bamos|previous|historical|old|last|formerly)\b/u;
   const afirmaOferta = /\b(?:cotizo|cotizamos|ofrezco|ofrecemos|ofertamos|(?:nuestra|nueva|actual|our|new|current)\s+(?:tarifa|cotizaci[oó]n|oferta|precio|rate|quote|offer|price))\b|^(?:tarifa|precio|oferta|rate|quote|price)\s*[:$\d]/u;
