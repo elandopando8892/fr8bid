@@ -241,8 +241,24 @@ function normalizarNoReservados(texto: string): string {
   }
   return ahora;
 }
+// La misma credencial escrita distinto (abc, %61bc, %2561bc) lleva la misma marca, así la
+// revisión masiva sigue viendo una liga repetida entre carriers.
+function tokenCanonico(token: string): string {
+  let t = token;
+  for (let i = 0; i < 3; i++) {
+    let siguiente: string;
+    try {
+      siguiente = decodeURIComponent(t);
+    } catch {
+      break;
+    }
+    if (siguiente === t) break;
+    t = siguiente;
+  }
+  return t;
+}
 function reemplazarLigas(texto: string): string {
-  return texto.replace(LIGA_BID_ROOM, (_, antes: string, token: string) => `${antes}${token.startsWith("oculto-") ? token : marca(token)}`);
+  return texto.replace(LIGA_BID_ROOM, (_, antes: string, token: string) => `${antes}${token.startsWith("oculto-") ? token : marca(tokenCanonico(token))}`);
 }
 export function ocultarLigasBidRoom(texto: string): string {
   const directo = reemplazarLigas(texto);
@@ -632,10 +648,17 @@ async function guardaEntrega(action: string, body: Record<string, unknown>, auto
   if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
   const estadoCrudo = String(lectura.body?.event?.status || "").trim().toLowerCase();
   if (action === "clear_rfx_award") {
-    const fila = ((lectura.body?.lanes || []) as any[]).flatMap((l) => l.invitations || []).find((v: any) => v?.id === body.rfx_lane_vendor_id);
+    // Rateware toma `id` antes que `rfx_lane_vendor_id`: se valida uno solo y se manda ese mismo en los dos.
+    const participacion = body.rfx_lane_vendor_id ?? body.id;
+    if (!participacion) return error(400, "FALTA_PARTICIPACION", "Indica la participación.");
+    if (body.id !== undefined && body.rfx_lane_vendor_id !== undefined && String(body.id) !== String(body.rfx_lane_vendor_id))
+      return error(400, "PARTICIPACION_CONTRADICTORIA", "Llegaron dos participaciones distintas. No se quitó nada.");
+    const fila = ((lectura.body?.lanes || []) as any[]).flatMap((l) => l.invitations || []).find((v: any) => String(v?.id) === String(participacion));
     if (!fila) return error(404, "NOT_FOUND", "La participación no pertenece a este evento.");
     if (["awarded", "closed", "archived"].includes(estadoCrudo) || fila.rateware_closeout_at)
       return error(409, "EVENTO_ENTREGADO", "El evento ya se entregó a Rateware: la adjudicación no se quita desde Fr8Bid.");
+    body.rfx_lane_vendor_id = participacion;
+    body.id = participacion;
     return null;
   }
   // Reintento de una entrega ya hecha: Rateware devuelve el recibo guardado por operation_id.
@@ -1081,9 +1104,10 @@ async function leerMensajes(eventId: unknown, ids: unknown[], autorizacion: stri
       vistos.add(m?.id);
       filas.push(m);
     }
-    if (nuevas.length < 200 || ids.every((id) => vistos.has(id))) break;
+    if (nuevas.length < 200 || ids.every((id) => vistos.has(id))) return { ...(ultima as Respuesta), body: { rows: filas } };
   }
-  return { ...(ultima as Respuesta), body: { rows: filas } };
+  // Pasó de 2 000 mensajes sin encontrarlos todos: se dice, no se toma como «no es de este evento».
+  return error(413, "DEMASIADOS_MENSAJES", "El evento tiene más de 2 000 mensajes y no se encontraron todos los seleccionados. No se envió nada; archiva borradores viejos y vuelve a intentarlo.");
 }
 
 async function leerDetalle(eventId: unknown, autorizacion: string | null, op: OpcionesProxy): Promise<Respuesta | "sin_respuesta"> {

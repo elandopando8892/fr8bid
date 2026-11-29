@@ -504,5 +504,44 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     expect(ocultarLigasBidRoom("&#60;b&#62; hola")).toBe("&#60;b&#62; hola");
     expect(sinSecretos('<a href="https://x/y?&#116;oken=SECRETO7">x</a>')).not.toContain("SECRETO7");
   });
+
+  it("séptima ronda de Codex: quitar una adjudicación con dos participaciones distintas no pasa", async () => {
+    const env: any[] = [];
+    const enviar = async (_s: string, b: any) => {
+      env.push(b);
+      if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("open", [lv({ id: "lv-abierta" }), lv({ id: "lv-entregada", vendor_id: "v2", rateware_closeout_at: "2026-11-20T00:00:00Z" })], "2020-01-01") };
+      return { status: 200, headers: {}, body: { ok: true } };
+    };
+    const quitar = (extra: Record<string, unknown>) => manejar("rateware-api", { action: "clear_rfx_award", event_id: EV, ...extra }, "Bearer x", { enviar, permitirEscrituras: true, real: true, hoy: () => HOY } as any);
+    expect((await quitar({ rfx_lane_vendor_id: "lv-abierta", id: "lv-entregada" })).body.code).toBe("PARTICIPACION_CONTRADICTORIA");
+    expect((await quitar({ id: "lv-entregada" })).body.code).toBe("EVENTO_ENTREGADO");
+    expect(env.some((b) => b.action === "clear_rfx_award")).toBe(false);
+    expect((await quitar({ rfx_lane_vendor_id: "lv-abierta" })).status).toBe(200);
+    expect(env.find((b) => b.action === "clear_rfx_award")).toMatchObject({ rfx_lane_vendor_id: "lv-abierta", id: "lv-abierta" });
+  });
+
+  it("séptima ronda de Codex: el mismo token escrito distinto lleva la misma marca", async () => {
+    const { ocultarLigasBidRoom } = await import("../src/servidor/proxy");
+    const marcaDe = (t: string) => /oculto-[a-z0-9]+/.exec(ocultarLigasBidRoom(t))?.[0];
+    const a = marcaDe("https://x/rfx-bid?token=abc123");
+    expect(a).toBeTruthy();
+    expect(marcaDe("https://x/rfx-bid?token=%61bc123")).toBe(a);
+    expect(marcaDe("https%3A%2F%2Fx%2Frfx-bid%3Ftoken%3D%2561bc123")).toBe(a);
+    expect(marcaDe("https://x/rfx-bid?token=otro")).not.toBe(a);
+  });
+
+  it("séptima ronda de Codex: más de 2 000 mensajes sin encontrar el elegido da un error explícito", async () => {
+    const tanda = { action: "send_outreach_messages", rfx_event_id: EV, ids: ["buscado"], expected_versions: [{ id: "buscado", updated_at: "v1" }], provider: "gmail", channel: "email", confirmed: true, confirmation_action: "send_outreach_messages", operation_id: OP };
+    const env: string[] = [];
+    const enviar = async (_s: string, b: any) => {
+      env.push(b.action);
+      if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("open", [lv()], "2099-01-01") };
+      if (b.action === "list_outreach_messages") return { status: 200, headers: {}, body: { rows: Array.from({ length: 200 }, (_, i) => ({ id: `m-${b.offset + i}`, rfx_event_id: EV, metadata: {} })) } };
+      return { status: 200, headers: {}, body: { sent: 1 } };
+    };
+    const r = await manejar("rateware-api", tanda, "Bearer x", { enviar, permitirEscrituras: true, real: true, hoy: () => HOY } as any);
+    expect(r.body.code).toBe("DEMASIADOS_MENSAJES");
+    expect(env).not.toContain("send_outreach_messages");
+  });
 });
 
