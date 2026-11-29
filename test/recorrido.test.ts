@@ -544,6 +544,18 @@ describe("condiciones de ruta (parche R1)", () => {
     await expect(admin.responderRubros(liga(ids.B), [cond("cond.cargo_insurance_usd", "exception", 250000, "300k desde noviembre")])).rejects.toMatchObject({ status: 409 });
   });
 
+  it("sexta ronda de Codex: «no aplica» en una obligatoria frena la adjudicación en el proxy y no adjudica nada", async () => {
+    let d = await admin.detalle(eventId);
+    await operador.guardarCondiciones(eventId, d.rutas[0].id, [{ condition_key: "ctpat_oea", importance: "required", target: "si" }]);
+    await admin.responderRubros(sim.tokenDe(ids.B), [{ segment_key: "lane", rubric_key: "cond.ctpat_oea", answer: "not_applicable" }]);
+    await admin.cerrarAOfertas(eventId);
+    d = await admin.detalle(eventId);
+    expect(part(d, ids.B).condiciones.ctpat_oea).toMatchObject({ estado: "no_aplica" });
+    await expect(adjudicar(admin, d, ids.B)).rejects.toMatchObject({ status: 409, code: "CANDADO" });
+    const despues = await admin.detalle(eventId);
+    expect(despues.rutas[0].participaciones.every((p) => !p.rol)).toBe(true);
+  });
+
   it("una excepción explicada en la revisión vigente no bloquea; contra Rateware real la Mesa ya lee las condiciones (R1 en prod)", async () => {
     let d = await admin.detalle(eventId);
     await operador.guardarCondiciones(eventId, d.rutas[0].id, [{ condition_key: "cargo_insurance_usd", importance: "required", target: 300000 }]);

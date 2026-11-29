@@ -64,6 +64,8 @@ export interface PricingResult {
   margin_pct: number | null;
   /** Readable problem with the markup value, instead of throwing. */
   problem: string | null;
+  /** Advisory only (does not block): e.g. a quote with no margin. */
+  warning: string | null;
 }
 
 export function computeLane(input: PricingInput): PricingResult {
@@ -99,6 +101,14 @@ export function computeLane(input: PricingInput): PricingResult {
     }
     if (allIn === null) allIn = round2(costTotal + (markup ?? 0));
   }
+  // Never sell at zero, negative or below cost by accident (Q-1008/Q-1011 had 0 % margin).
+  if (!problem && allIn !== null && allIn <= 0) problem = tr("ventaNoPositiva");
+  else if (!problem && markup !== null && markup < 0) problem = tr("ventaBajoCosto");
+  if (problem) {
+    markup = null;
+    allIn = null;
+  }
+  const warning = !problem && allIn !== null && markup === 0 && costTotal > 0 ? tr("sinMargen") : null;
   const marginPct = allIn !== null && allIn > 0 && markup !== null ? round4((markup / allIn) * 100) : null;
   return {
     base_cost: base,
@@ -109,7 +119,25 @@ export function computeLane(input: PricingInput): PricingResult {
     all_in_rate: allIn,
     margin_pct: marginPct,
     problem,
+    warning,
   };
+}
+
+/** A saved lane that can be sent: a positive sale and never below cost. */
+export function lanePriced(lane: { all_in_rate: unknown; markup_amount?: unknown; base_cost?: unknown; accessorials_total?: unknown }): boolean {
+  const venta = toNumber(lane.all_in_rate);
+  if (venta === null || venta <= 0) return false;
+  const markup = toNumber(lane.markup_amount);
+  if (markup !== null && markup < 0) return false;
+  // The saved markup can disagree with the saved cost (markup 0, venta 900, costo 1000): the cost decides.
+  const base = toNumber(lane.base_cost);
+  const acc = toNumber(lane.accessorials_total);
+  return base === null && acc === null ? true : venta >= round2((base ?? 0) + (acc ?? 0));
+}
+
+/** A quote can be prepared or sent only when every lane is priced (detail page and delivery queue). */
+export function quotePriced(lanes: Parameters<typeof lanePriced>[0][]): boolean {
+  return lanes.length > 0 && lanes.every(lanePriced);
 }
 
 /** US fuel surcharge for the US miles, in the quote's currency. */

@@ -66,23 +66,24 @@ test('dates, order, currency and ambiguous decimals rejected', async () => {
   const b = await filled(); cell(b, 'ETA recolección', '2099-06-03T10:00'); cell(b, 'ETA entrega', '2099-06-01T10:00'); await assert.rejects(parse(b), /posterior/);
 });
 test('native Excel dates supported; zero and No are explicit values', async () => {
-  const b = await filled(); cell(b, 'Vigente hasta', 46000); cell(b, 'Vacío al origen', 0); cell(b, 'Equipo disponible', 'No');
-  const [o] = await parse(b); assert.match(o.form.valid_through, /^2025-/); assert.equal(o.form.deadhead_distance, '0'); assert.equal(o.form.equipment_available, 'no');
+  const b = await filled(); cell(b, 'Vigente hasta', 47500); cell(b, 'Vacío al origen', 0); cell(b, 'Equipo disponible', 'No');
+  const [o] = await parse(b); assert.equal(o.form.valid_through, '2030-01-17'); assert.equal(o.form.deadhead_distance, '0'); assert.equal(o.form.equipment_available, 'no');
 });
 
 test('1900 and 1904 workbooks preserve the same expiry and ETA dates', async () => {
   for (const date1904 of [false, true]) {
     const b = await filled();
     b.Workbook = { WBProps: { date1904 } };
-    // 2026-10-27 is day 46322 in Excel's 1900 calendar; 1904 uses a 1462-day offset.
-    const serial = 46322 - (date1904 ? 1462 : 0);
+    // 2030-10-27 is day 47783 in Excel's 1900 calendar; 1904 uses a 1462-day offset.
+    // (A future date: an expired validity is now rejected before sending.)
+    const serial = 47783 - (date1904 ? 1462 : 0);
     cell(b, 'Vigente hasta', serial);
     cell(b, 'ETA recolección', serial + 0.5);
     cell(b, 'ETA entrega', serial + 1.5);
     const [o] = await parse(b);
-    assert.equal(o.form.valid_through, '2026-10-27');
-    assert.equal(o.form.eta_pickup, '2026-10-27T12:00');
-    assert.equal(o.form.eta_delivery, '2026-10-28T12:00');
+    assert.equal(o.form.valid_through, '2030-10-27');
+    assert.equal(o.form.eta_pickup, '2030-10-27T12:00');
+    assert.equal(o.form.eta_delivery, '2030-10-28T12:00');
   }
 });
 test('optional blank clears previous value and unchecked rows never submit', async () => {
@@ -95,4 +96,9 @@ test('alternative details cannot disappear silently when its flag is No', async 
 test('file and row size guards', async () => {
   await assert.rejects(m.parseBidTemplate(new ArrayBuffer(5 * 1024 * 1024 + 1), [lane]), /5 MiB/);
   const b = await filled(); b.Sheets.Ofertas['!ref'] = 'A1:AD1002'; b.Sheets.Ofertas.A1002 = { t: 's', v: 'excess' }; await assert.rejects(parse(b), /1,000 rutas/);
+});
+
+test('an expired validity is rejected before sending', async () => {
+  const b = await filled(); cell(b, 'Vigente hasta', '2020-01-15');
+  await assert.rejects(parse(b), /vigencia ya pasó/);
 });
