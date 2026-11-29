@@ -3,7 +3,7 @@ import { getLang } from "../../i18n/language";
 import { lockedBrokeragePolicy } from "../../../../packages/carrier-commercial/locked-policy.mjs";
 import { acceptedCommercialModels } from "../../../dominio/modelosAceptados";
 import { callRfxBidApi, ApiError } from "@/lib/api-client";
-import { leerMonto, leerNumero, monedaEscrita } from "../../../dominio/montos";
+import { leerCantidad, leerMonto, leerNumero, monedaEscrita } from "../../../dominio/montos";
 
 /**
  * Carrier private Bid Room, over the token-based `rfx-bid-api`. The invitation
@@ -447,7 +447,7 @@ export function offerForm(lane: BookLane): OfferForm {
 
 /** Any number the carrier types (capacity, %, units): México and US formats, never a guess. */
 export function parseAmount(value: string): number | null {
-  return leerNumero(value);
+  return leerCantidad(value);
 }
 
 /** A percentage: "12.345" is twelve point three four five, never twelve thousand. */

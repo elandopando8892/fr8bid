@@ -11,7 +11,8 @@ describe("el monto que escribe el carrier", () => {
       ["1,234.56", 1234.56], ["1.234,56", 1234.56], ["1,234,567", 1234567], ["1.234.567", 1234567],
       ["17,50", 17.5], ["17,5", 17.5], ["17.5", 17.5], ["", null], ["   ", null]
     ];
-    for (const [texto, valor] of casos) expect([texto, parseAmount(texto)]).toEqual([texto, valor]);
+    // El monto (la tarifa): «17,200» es 17 200 porque un importe no lleva tres decimales.
+    for (const [texto, valor] of casos) expect([texto, parseRate(texto)]).toEqual([texto, valor]);
   });
 
   it("lo ambiguo o mal escrito no se envía: se pide reescribirlo", () => {
@@ -113,5 +114,18 @@ describe("quinta ronda de Codex: un número ya guardado no se vuelve ambiguo", (
     expect(form.transit_days).toBe("1.1250");
     expect(offerProblems(form).join(" ")).not.toMatch(/tr[aá]nsito|transit/i);
     expect(offerPayload(form, lane)).toMatchObject({ transit_days: 1.125 });
+  });
+});
+
+describe("sexta ronda de Codex: una cantidad con coma y tres cifras se pide sin ambigüedad", () => {
+  it("«1,125» días de tránsito no se manda como 1125", () => {
+    for (const texto of ["1,125", "17,200", "1 ,125"]) expect([texto, parseAmount(texto)]).toEqual([texto, NaN]);
+    expect(parseAmount("1125")).toBe(1125);
+    expect(parseAmount("1.1250")).toBe(1.125);
+    expect(parseAmount("1,234,567")).toBe(1234567);
+    expect(parseAmount("2,5")).toBe(2.5);
+    expect(parseAmount("0,125")).toBe(0.125);
+    const forma = { bid_rate: "1750", currency: "USD", commercial_model: "", pct: "", weekly_capacity: "", transit_days: "1,125", deadhead_distance: "", alternative_units: "" } as any;
+    expect(offerProblems(forma).length).toBeGreaterThan(0);
   });
 });

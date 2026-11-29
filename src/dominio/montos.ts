@@ -71,3 +71,14 @@ export function leerNumero(value: string, decimales = Infinity): number | null {
   return Number.isFinite(n) ? n : NaN;
 }
 
+
+/**
+ * Una cantidad que no es dinero (días de tránsito, capacidad, distancia, unidades): ahí
+ * «1,125» puede ser 1 125 o 1.125 y no hay vista previa que lo aclare, así que una coma
+ * seguida de tres cifras se pide de otra forma («1125» o «1.1250»), igual que «1.125».
+ */
+export function leerCantidad(value: string): number | null {
+  const texto = String(value ?? "").replace(/[\s\u00a0]/g, "");
+  if (/^[1-9]\d{0,2},\d{3}$/.test(texto)) return NaN;
+  return leerNumero(value);
+}
