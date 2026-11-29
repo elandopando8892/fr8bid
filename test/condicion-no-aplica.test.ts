@@ -42,3 +42,17 @@ describe("Excel comparativo con monedas mezcladas", () => {
     for (const anonimo of [true, false]) expect(ult(anonimo).sort()).toEqual(["No cumple: GPS", "Por confirmar: GPS"]);
   });
 });
+
+import { candadosAdjudicacion } from "../src/dominio/recorrido";
+
+describe("quinta ronda de Codex: el candado no promete una corrección que el Bid Room no tiene", () => {
+  it("con «no aplica» en una obligatoria, el texto manda a otro carrier o a desierta, no a reabrir", () => {
+    const r = { ...ruta(true), participaciones: [] };
+    const p = { ...part("no_aplica"), versiones: [], rubros: {}, rol: null } as any;
+    const c = candadosAdjudicacion({ evento: { estado: "cerrado" }, rutas: [r], avisos: [], recibo: null } as any, r, p, { rol: "admin", entrega: { estado: "pendiente" } } as any)
+      .find((x) => x.texto.includes("GPS en tiempo real"));
+    expect(c?.ok).toBe(false);
+    expect(c?.texto).toMatch(/elige a otro carrier o déjala desierta/);
+    expect(c?.texto).not.toMatch(/reabre/i);
+  });
+});

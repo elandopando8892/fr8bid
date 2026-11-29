@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { offerProblems, parseAmount, parsePct, parseRate } from "@/features/bid-room/bidroom.service";
+import { numberText, offerForm, offerPayload, offerProblems, parseAmount, parsePct, parseRate } from "@/features/bid-room/bidroom.service";
 import { monedaDistinta, monedaEscrita } from "../src/dominio/montos";
 import { moneyExact } from "@/components/ui";
 
@@ -94,5 +94,24 @@ describe("hallazgos de Codex sobre R2", () => {
     expect(parseAmount("0,125")).toBe(0.125);
     expect(parseRate("0,50")).toBe(0.5);
     expect(parseAmount("17.200")).toBeNaN();
+  });
+});
+
+describe("quinta ronda de Codex: un número ya guardado no se vuelve ambiguo", () => {
+  it("1.125 días de tránsito guardados se precargan y se reenvían como 1.125", () => {
+    expect(numberText(1.125)).toBe("1.1250");
+    expect(numberText(2)).toBe("2");
+    expect(numberText(1500)).toBe("1500");
+    expect(numberText(12.5)).toBe("12.5");
+    expect(numberText(null)).toBe("");
+    expect(parseAmount(numberText(1.125))).toBe(1.125);
+    expect(parseAmount(numberText(12.345))).toBe(12.345);
+  });
+  it("la precarga de una oferta guardada con 1.125 días pasa sin cambios", () => {
+    const lane = { rfx_lane_id: "l1", bid_rate: 1750, currency: "USD", transit_days: 1.125, weekly_capacity: 2, valid_through: "2099-01-31" } as any;
+    const form = offerForm(lane);
+    expect(form.transit_days).toBe("1.1250");
+    expect(offerProblems(form).join(" ")).not.toMatch(/tr[aá]nsito|transit/i);
+    expect(offerPayload(form, lane)).toMatchObject({ transit_days: 1.125 });
   });
 });

@@ -323,6 +323,16 @@ export interface OfferForm {
 }
 
 const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+/**
+ * A number already stored (or typed as a number in Excel) back into the form. JavaScript writes
+ * 1.125 as "1.125", which a carrier could also mean as 1,125, so the ambiguous form gets a
+ * trailing zero ("1.1250"): same value, and the parser reads it as a decimal.
+ */
+export function numberText(v: unknown): string {
+  const text = str(v).trim();
+  if (typeof v !== "number" && !/^\d+\.\d+$/.test(text)) return text;
+  return /^[1-9]\d{0,2}\.\d{3}$/.test(text) ? `${text}0` : text;
+}
 
 /** An ISO instant as a datetime-local value, in the carrier's own clock. */
 function toLocalInput(value: unknown): string {
@@ -411,17 +421,17 @@ export function offerForm(lane: BookLane): OfferForm {
   const pct = !model || model !== stored ? null : model === "carrier_share" ? lane.carrier_share_pct : lane.marksman_margin_pct;
   const available = lane.equipment_available;
   return {
-    bid_rate: str(lane.bid_rate),
+    bid_rate: numberText(lane.bid_rate),
     currency: str(lane.currency) || "USD",
-    weekly_capacity: str(lane.weekly_capacity),
-    transit_days: str(lane.transit_days),
+    weekly_capacity: numberText(lane.weekly_capacity),
+    transit_days: numberText(lane.transit_days),
     valid_through: str(lane.valid_through).slice(0, 10),
     commercial_model: model,
-    pct: locked ? "" : str(pct),
+    pct: locked ? "" : numberText(pct),
     notes: str(lane.notes),
     equipment_available: available === true ? "yes" : available === false ? "no" : "",
     current_unit_location: str(lane.current_unit_location),
-    deadhead_distance: str(lane.deadhead_distance),
+    deadhead_distance: numberText(lane.deadhead_distance),
     deadhead_unit: lane.deadhead_unit === "km" ? "km" : "mi",
     unit_details: str(lane.unit_details),
     eta_pickup: toLocalInput(lane.eta_pickup),
@@ -429,7 +439,7 @@ export function offerForm(lane: BookLane): OfferForm {
     mirror_account_enabled: lane.mirror_account_enabled === true,
     best_alternative_offered: lane.best_alternative_offered === true,
     alternative_equipment: str(lane.alternative_equipment),
-    alternative_units: str(lane.alternative_units),
+    alternative_units: numberText(lane.alternative_units),
     alternative_notes: str(lane.alternative_notes),
     best_final: false,
   };

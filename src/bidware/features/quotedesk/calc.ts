@@ -128,8 +128,8 @@ export function lanePriced(lane: { all_in_rate: unknown; markup_amount?: unknown
   const venta = toNumber(lane.all_in_rate);
   if (venta === null || venta <= 0) return false;
   const markup = toNumber(lane.markup_amount);
-  if (markup !== null) return markup >= 0;
-  // Without a saved markup, compare against the saved cost.
+  if (markup !== null && markup < 0) return false;
+  // The saved markup can disagree with the saved cost (markup 0, venta 900, costo 1000): the cost decides.
   const base = toNumber(lane.base_cost);
   const acc = toNumber(lane.accessorials_total);
   return base === null && acc === null ? true : venta >= round2((base ?? 0) + (acc ?? 0));
