@@ -46,7 +46,7 @@ async function preparar(aceptados?: ModeloComercial[]) {
 }
 
 const oferta = (id: string, extra: Record<string, unknown> = {}) =>
-  admin.enviarOferta(sim.tokenDe(id), { bid_rate: 1600, currency: "USD", weekly_capacity: 4, transit_days: 2, valid_through: "2026-11-30", ...extra });
+  admin.enviarOferta(sim.tokenDe(id), { bid_rate: 1600, currency: "USD", bid_currency: "USD", weekly_capacity: 4, transit_days: 2, valid_through: "2026-11-30", ...extra });
 const part = (d: Detalle, id: string) => d.rutas.flatMap((r) => r.participaciones).find((p) => p.id === id) as Participacion;
 const vigente = async (id: string) => versionVigente(part(await admin.detalle(eventId), id))!;
 const adjudicar = (d: Detalle, id: string) =>
