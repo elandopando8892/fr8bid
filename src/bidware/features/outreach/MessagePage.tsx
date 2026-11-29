@@ -248,7 +248,7 @@ function MessageContent() {
           return row.id;
         },
         prepare: (campaignId, channel) => generateOutreachDrafts({
-          campaign_id: campaignId, channel, reviewed_vendor_ids: reviewedVendorIds,
+          campaign_id: campaignId, rfx_event_id: id, channel, reviewed_vendor_ids: reviewedVendorIds,
           operation_id: operationIds[channel],
         }),
       });
