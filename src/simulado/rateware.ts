@@ -1330,6 +1330,14 @@ export class RatewareSimulado {
   }
 
   private registrarOferta(lv: Fila, body: Fila, fuente: string, actor: string) {
+    const nominal = typeof body.currency === "string" ? body.currency.trim().toUpperCase() : "";
+    const currency = nominal || "USD";
+    if ((body.currency != null && typeof body.currency !== "string") || !/^[A-Z]{3}$/.test(currency)) {
+      throw new Falla(400, "Currency must be a 3-letter code like USD, MXN, or CAD.", "400");
+    }
+    if (body.bid_currency != null && (!nominal || typeof body.bid_currency !== "string" || body.bid_currency.trim().toUpperCase() !== nominal)) {
+      throw new Falla(400, "Declared bid_currency must match the supplied currency.", "400");
+    }
     const modelo = this.modeloDeOferta(lv, body, fuente);
     const ahora = this.ahora();
     this.rolesRevalidados.delete(lv.id);
@@ -1338,8 +1346,8 @@ export class RatewareSimulado {
     Object.assign(lv, {
       invitation_status: "quoted",
       bid_rate: Number(body.bid_rate),
-      currency: body.currency || lv.currency || "USD",
-      bid_currency: typeof body.currency === "string" && /^[a-z]{3}$/i.test(body.currency.trim()) ? body.currency.trim().toUpperCase() : null,
+      currency,
+      bid_currency: body.bid_currency == null ? null : nominal,
       weekly_capacity: body.weekly_capacity ?? null,
       transit_days: body.transit_days ?? null,
       valid_through: body.valid_through ?? null,

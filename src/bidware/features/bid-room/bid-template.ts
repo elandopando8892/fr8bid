@@ -36,12 +36,21 @@ const text = (v: unknown) => v == null ? "" : String(v).trim();
 const norm = (v: unknown) => text(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const booleanFields = new Set<keyof OfferForm>(["mirror_account_enabled", "best_alternative_offered", "best_final"]);
 const dateFields = new Set(["valid_through", "eta_pickup", "eta_delivery"]);
+// An old workbook could already contain the lane/default currency. Only a fresh,
+// initially empty cell can establish the currency of an offer without evidence.
+function templateForm(lane: BookLane): OfferForm {
+  return { ...offerForm(lane), currency: lane.bid_rate != null ? lane.bid_currency?.trim().toUpperCase() || "" : "" };
+}
+
 /**
  * What a template was downloaded against: the lane's offer and its event's
  * commercial policy. A file prepared under other accepted models is out of
  * date even when the offer itself has not changed.
  */
-export const offerBaseline = (lane: BookLane) => JSON.stringify({ ...offerForm(lane), policy: commercialPolicyKey(lane) });
+export function offerBaseline(lane: BookLane): string {
+  const form = templateForm(lane);
+  return JSON.stringify({ ...form, policy: commercialPolicyKey(lane), ...(!form.currency && { currencyCellStartsEmpty: true }) });
+}
 
 /** The model as a cell or a line of the review: its label, or "not chosen" (blank in the file). */
 const modelLabel = (model: ModelChoice, blank = q("model.none.label")) => (model ? modelCopy(model).label : blank);
@@ -67,7 +76,7 @@ export async function buildBidTemplate(lanes: BookLane[]): Promise<WorkBook> {
   const headers = [...META_KEYS.map(key => columnLabel(key, lang)), ...columns.map(([, label]) => label)];
   const yes = xls("val.yes"), no = xls("val.no");
   const rows = lanes.map(lane => {
-    const form = offerForm(lane);
+    const form = templateForm(lane);
     return [lane.rfx_event_id || "", lane.invitation_id || "", lane.rfx_lane_id,
       lane.lane_number ?? "", lane.origin || "", lane.destination || "", lane.equipment || "",
       offerBaseline(lane), no, ...columns.map(([key]) => {
@@ -186,7 +195,7 @@ export async function parseBidTemplate(data: ArrayBuffer, lanes: BookLane[]): Pr
       if (!canQuote(lane)) throw new Error(xls("err.closed"));
       const baseline = text(get("baseline"));
       if (baseline !== offerBaseline(lane)) throw new Error(xls("err.stale"));
-      const form = offerForm(lane);
+      const form = templateForm(lane);
       for (const key of OFFER_KEYS) {
         const name = label(key);
         if (!header.includes(name)) {

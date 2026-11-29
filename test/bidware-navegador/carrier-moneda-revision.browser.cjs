@@ -25,8 +25,8 @@ async function run() {
         } });
         if (body.action === "submit_bid") {
           assert.equal(body.token, lane.invitation_token);
-          writes.push({ rate: body.bid_rate, currency: body.currency });
-          Object.assign(lane, { bid_rate: body.bid_rate, bid_currency: body.currency, currency: body.currency,
+          writes.push({ rate: body.bid_rate, currency: body.currency, declaration: body.bid_currency });
+          Object.assign(lane, { bid_rate: body.bid_rate, bid_currency: body.bid_currency ?? null, currency: body.currency,
             commercial_model: body.commercial_model, business_status: "quoted" });
           return req.fulfill({ json: { saved: true } });
         }
@@ -62,7 +62,7 @@ async function run() {
     await amount.fill("1750.50");
     await currency.selectOption("MXN");
     await submit("Enviar oferta");
-    assert.deepEqual(writes, [{ rate: 1750.5, currency: "MXN" }]);
+    assert.deepEqual(writes, [{ rate: 1750.5, currency: "MXN", declaration: "MXN" }]);
     await openOffer();
     assert.equal(await currency.inputValue(), "MXN");
     assert.match(await offer.innerText(), /1,750\.50/);
@@ -83,7 +83,7 @@ async function run() {
     await currency.selectOption("CAD");
     await amount.fill("1800.75");
     await submit("Actualizar oferta");
-    assert.deepEqual(writes[1], { rate: 1800.75, currency: "CAD" });
+    assert.deepEqual(writes[1], { rate: 1800.75, currency: "CAD", declaration: "CAD" });
     await openOffer();
     assert.equal(await currency.inputValue(), "CAD");
     assert.match(await panel.locator(".croom-note").first().innerText(), /1,800\.75 CAD/);

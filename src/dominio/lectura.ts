@@ -23,6 +23,8 @@ export interface OfertaLeida {
   rutaId: string;
   tarifa: number | null;
   moneda: "USD" | "MXN" | null;
+  /** La lectura encontró la divisa junto a esta tarifa. En lecturas anteriores puede faltar. */
+  monedaVerificada?: true;
   vigencia: string | null; // AAAA-MM-DD
   capacidadSemanal: number | null;
   diasTransito: number | null;
@@ -135,22 +137,27 @@ function fechaValida(x: unknown): string | null {
 
 // Ambos cotejos usan las mismas apariciones completas del importe. Nunca se
 // asocian los centavos ni la moneda a otra cantidad con la misma parte entera.
-function aparicionesDeTarifa(tarifa: number, original: string): { inicio: number; fin: number }[] {
-  if (!Number.isFinite(tarifa) || tarifa <= 0 || Math.round(tarifa * 100) / 100 !== tarifa) return [];
+function aparicionesDeTarifa(tarifa: number, original: string) {
   const apariciones: { inicio: number; fin: number }[] = [];
+  let ambigua = false;
+  if (!Number.isFinite(tarifa) || tarifa <= 0 || Math.round(tarifa * 100) / 100 !== tarifa) return { apariciones, ambigua };
   const numeros = /(?<![\d.,])[-−]?\d+(?:[.,]\d+|[ \u00a0\u202f]\d{3}(?!\d))*/g;
   for (const m of original.matchAll(numeros)) {
     const importe = m[0].replace(/\u202f/g, " ");
-    // En correos se conserva el formato ya admitido de miles con punto:
-    // «1.250 dólares». En los campos de edición se sigue pidiendo desambiguar.
-    const monto = /^[1-9]\d{0,2}\.\d{3}$/.test(importe) ? Number(importe.replace(".", "")) : leerMonto(importe);
-    if (monto === tarifa) apariciones.push({ inicio: m.index, fin: m.index + m[0].length });
+    // La cifra aislada «1.250» o «1,250» no indica si el separador es de miles
+    // o decimal. Ni la IA ni el formato de otra cifra del correo lo confirman.
+    if (/^[1-9]\d{0,2}[.,]\d{3}$/.test(importe)) {
+      if (Number(importe.replace(/[.,]/, "")) === tarifa || Number(importe.replace(",", ".")) === tarifa) ambigua = true;
+    } else if (leerMonto(importe) === tarifa) {
+      apariciones.push({ inicio: m.index, fin: m.index + m[0].length });
+    }
   }
-  return apariciones;
+  return { apariciones, ambigua };
 }
 
 export function tarifaEnTexto(tarifa: number, original: string): boolean {
-  return aparicionesDeTarifa(tarifa, original).length > 0;
+  const { apariciones, ambigua } = aparicionesDeTarifa(tarifa, original);
+  return !ambigua && apariciones.length > 0;
 }
 
 // Solo texto contiguo en el mismo renglón, con signo $ opcional. Sin frases
@@ -158,19 +165,26 @@ export function tarifaEnTexto(tarifa: number, original: string): boolean {
 type MonedaMencionada = "USD" | "MXN" | "CAD" | "otra moneda";
 // Primero la denominación completa: «Canadian dollars» contiene «dollars».
 const cad = /cad(?:[ \t\u00a0\u202f]+(?:d[oó]lar(?:es)?|dollars?))?|(?:ca|c)[ \t\u00a0\u202f]*\$|canadian[ \t\u00a0\u202f]+dollars?|(?:d[oó]lar(?:es)?|dollars?)[ \t\u00a0\u202f]+(?:cad|canadienses?|de[ \t\u00a0\u202f]+canad[aá]|\(cad\))/.source;
-const usd = /usd|u\.s\.d\.?|us[ \t\u00a0\u202f]*\$|dlls?|d[oó]lar(?:es)?|dollars?/.source;
+const dolar = /(?:d[oó]lar(?:es)?|dollars?)/.source;
+const dolarEU = String.raw`(?:(?:u\.?s\.?|american)[^\S\r\n]+${dolar}|${dolar}[^\S\r\n]+(?:estadounidenses?|americanos?|de (?:los )?(?:estados unidos|ee\.? ?uu\.?|eua)|\(?usd\)?))`;
+const usd = /usd|u\.s\.d\.?|us[ \t\u00a0\u202f]*\$|dlls?/.source;
+// Una denominación calificada o un código extranjero prevalece sobre «dólares».
+const codigoOtroDolar = /aud|bbd|bmd|bnd|bsd|bzd|fjd|gyd|hkd|jmd|kyd|lrd|nad|nzd|sbd|sgd|srd|ttd|twd|xcd|zwl/.source;
+const regionDolar = /australian|barbadian|bermudan|bermudian|brunei|bahamian|belize(?:an)?|fijian|guyan(?:a)?ese|hong kong|jamaican|cayman islands?|liberian|namibian|new zealand|solomon islands?|singapore(?:an)?|surinamese|trinidad (?:and|&) tobago|(?:new )?taiwan(?:ese)?|east caribbean|zimbabwean/.source;
+const adjetivoDolar = /australianos?|barbadenses?|bermudeñ[oa]s?|bruneanos?|bahameñ[oa]s?|beliceñ[oa]s?|fiyianos?|guyan[eé]s(?:es)?|hongkon[eé]s(?:es)?|jamaicanos?|liberianos?|namibios?|neozeland[eé]s(?:es)?|salomonenses?|singapurenses?|surinam[eé]s(?:es)?|taiwan[eé]s(?:es)?|zimbabuenses?/.source;
+const otroDolar = String.raw`(?:(?:${codigoOtroDolar})|(?:a|au|nz|hk|sg|nt)\$|(?:${regionDolar})[^\S\r\n]+${dolar}|${dolar}[^\S\r\n]+(?:${adjetivoDolar}|(?:de|del) [\p{L}]+(?: [\p{L}]+){0,3}|\(?(?:${codigoOtroDolar})\)?))`;
 const mxn = /mxn|mxp|pesos?|m\.?[ \t\u00a0\u202f]*n\.?|moneda[ \t\u00a0\u202f]+nacional/.source;
 // Otras divisas llamadas «peso». Una denominación calificada prevalece sobre «pesos».
 const paisPeso = /argentinos?|colombianos?|chilenos?|cubanos?|dominicanos?|filipinos?|uruguayos?|de (?:argentina|colombia|chile|cuba|rep[uú]blica dominicana|filipinas|uruguay)/.source;
 const otroPeso = String.raw`(?:pesos?\s+(?:${paisPeso}|\(?(?:ars|clp|cop|cup|cuc|dop|php|uyu)\)?)|(?:argentine|argentinian|chilean|colombian|cuban|dominican|philippine|uruguayan)\s+pesos?|ars|clp|cop|cup|cuc|dop|php|uyu)`;
-const etiquetaMoneda = String.raw`\b(?:(?<CAD>${cad})|(?<otra>${otroPeso})|(?<USD>${usd})|(?<MXN>${mxn}))(?![\p{L}\p{N}])`;
+const etiquetaMoneda = String.raw`\b(?:(?<CAD>${cad})|(?<dolarEU>${dolarEU})|(?<otra>${otroDolar}|${otroPeso})|(?<USD>${usd}|${dolar})|(?<MXN>${mxn}))(?![\p{L}\p{N}])`;
 const etiquetasEnTexto = new RegExp(etiquetaMoneda, "giu");
 const espacioMoneda = /[ \t\u00a0\u202f]*/.source;
 const monedaAntes = new RegExp(etiquetaMoneda + espacioMoneda + "(?:\\$" + espacioMoneda + ")?$", "iu");
 const monedaDespues = new RegExp("^" + espacioMoneda + "(?:\\$" + espacioMoneda + ")?" + etiquetaMoneda, "iu");
 
 function evidenciaDeMoneda(tarifa: number, original: string) {
-  const apariciones = aparicionesDeTarifa(tarifa, original);
+  const { apariciones, ambigua } = aparicionesDeTarifa(tarifa, original);
   const monedas = new Set<MonedaMencionada>();
   let sinEtiqueta = 0;
   for (const { inicio, fin } of apariciones) {
@@ -184,12 +198,12 @@ function evidenciaDeMoneda(tarifa: number, original: string) {
     if (!etiquetas.length) sinEtiqueta++;
     for (const etiqueta of etiquetas) for (const moneda of monedasEnTexto(etiqueta)) monedas.add(moneda);
   }
-  return { cantidad: apariciones.length, sinEtiqueta, monedas };
+  return { cantidad: apariciones.length, sinEtiqueta, monedas, ambigua };
 }
 
 export function monedasJuntoATarifa(tarifa: number, original: string): Set<MonedaMencionada> {
   const evidencia = evidenciaDeMoneda(tarifa, original);
-  return evidencia.sinEtiqueta ? new Set() : evidencia.monedas;
+  return evidencia.ambigua || evidencia.sinEtiqueta ? new Set() : evidencia.monedas;
 }
 
 // Qué monedas menciona el texto. «$» solo no dice cuál (en México es peso y dólar).
@@ -296,7 +310,10 @@ export function aceptarLectura(original: string, rutas: RutaLectura[], cruda: an
     }
     const evidencia = tarifa !== null ? evidenciaDeMoneda(tarifa, original) : null;
     const importeEnTexto = Boolean(evidencia?.cantidad);
-    if (tarifa !== null && !importeEnTexto) {
+    if (evidencia?.ambigua) {
+      propias.push("El importe tiene un separador que puede indicar miles o decimales. Confirma el importe con el carrier y captúralo a mano.");
+      tarifa = null;
+    } else if (tarifa !== null && !importeEnTexto) {
       if (conAdjuntos) propias.push("La tarifa sale del archivo adjunto: compárala con el archivo antes de guardar.");
       else {
         propias.push(`La IA propuso ${tarifa}, pero ese número no aparece en el texto: captúralo a mano.`);
@@ -310,6 +327,7 @@ export function aceptarLectura(original: string, rutas: RutaLectura[], cruda: an
       rutaId: ruta.id,
       tarifa,
       moneda,
+      ...(moneda && evidencia?.monedas.has(moneda) ? { monedaVerificada: true as const } : {}),
       vigencia: fechaValida(o?.vigencia),
       capacidadSemanal: positivo(o?.capacidad_semanal),
       diasTransito: positivo(o?.dias_transito),

@@ -1481,7 +1481,7 @@ function leerPct(texto: string): number | null | "mal" {
 function CapturaEquipo({ d, ruta, accion }: { d: Detalle; ruta: Ruta; accion: Props["accion"] }) {
   const s = useSesion();
   const candidatas = candidatasCaptura(d, ruta);
-  const vacio = { id: "", tarifa: "", moneda: "USD", vigencia: "", capacidad: "", transito: "", canal: "email" as const, notas: "", modelo: "" as const, pct: "" };
+  const vacio = { id: "", tarifa: "", moneda: "", vigencia: "", capacidad: "", transito: "", canal: "email" as const, notas: "", modelo: "" as const, pct: "" };
   const [f, setF] = useState<{ id: string; tarifa: string; moneda: string; vigencia: string; capacidad: string; transito: string; canal: "email" | "phone" | "whatsapp" | "other"; notas: string; modelo: ModeloComercial | ""; pct: string }>(vacio);
   // Solo los modelos que acepta el evento; con uno solo no hay nada que elegir.
   const modelos: readonly ModeloComercial[] = d.modelosAceptados ?? MODELOS;
@@ -1493,7 +1493,7 @@ function CapturaEquipo({ d, ruta, accion }: { d: Detalle; ruta: Ruta; accion: Pr
   const tarifa = (leerMonto(f.tarifa) ?? NaN);
   const num = (x: string) => (x.trim() === "" ? null : Number(x));
   const otraMoneda = monedaDistinta(f.tarifa, f.moneda);
-  const valido = f.id && tarifa > 0 && !otraMoneda && [f.capacidad, f.transito].every((x) => x.trim() === "" || Number.isFinite(Number(x))) && pct !== "mal";
+  const valido = f.id && f.moneda && tarifa > 0 && !otraMoneda && [f.capacidad, f.transito].every((x) => x.trim() === "" || Number.isFinite(Number(x))) && pct !== "mal";
   const elegida = candidatas.find((x) => x.id === f.id);
   // El modelo propio de la oferta que ese carrier ya tiene; el que solo viene del evento no cuenta.
   const vigente = elegida ? versionVigente(elegida) : null;
@@ -1506,13 +1506,13 @@ function CapturaEquipo({ d, ruta, accion }: { d: Detalle; ruta: Ruta; accion: Pr
       <h3>Captura del equipo</h3>
       <div className="rejilla">
         <label className="campo"><span>Carrier</span>
-          <select value={f.id} onChange={(e) => setF({ ...f, id: e.target.value })}>
+          <select value={f.id} onChange={(e) => setF({ ...f, id: e.target.value, moneda: "" })}>
             <option value="">Elige…</option>
             {candidatas.map((x) => <option key={x.id} value={x.id}>{x.carrier}</option>)}
           </select>
         </label>
         <label className="campo"><span>Tarifa all-in</span><input inputMode="decimal" value={f.tarifa} onChange={(e) => setF({ ...f, tarifa: e.target.value })} /></label>
-        <label className="campo"><span>Moneda</span><select value={f.moneda} onChange={(e) => setF({ ...f, moneda: e.target.value })}><option>USD</option><option>MXN</option></select></label>
+        <label className="campo"><span>Moneda</span><select value={f.moneda} onChange={(e) => setF({ ...f, moneda: e.target.value })}><option value="">Elige…</option><option>USD</option><option>MXN</option></select></label>
         {otraMoneda && <p className="error" role="alert">{otraMoneda}</p>}
         <label className="campo"><span>Vigente hasta</span><input type="date" value={f.vigencia} onChange={(e) => setF({ ...f, vigencia: e.target.value })} /></label>
         <label className="campo"><span>Capacidad semanal</span><input inputMode="numeric" value={f.capacidad} onChange={(e) => setF({ ...f, capacidad: e.target.value })} /></label>

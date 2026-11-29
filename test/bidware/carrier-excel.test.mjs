@@ -17,8 +17,29 @@ const m = require('../../' + outfile);
 const lane = { rfx_lane_id: 'lane-1', rfx_event_id: 'event-1', invitation_id: 'inv-1', invitation_token: 'secret-fixture-token', origin: 'Monterrey', destination: 'Dallas', lane_number: 1, event: { status: 'open' }, currency: 'USD' };
 const bytes = book => XLSX.write(book, { type: 'array', bookType: 'xlsx' });
 function cell(book, label, value, row = 1) { book.Sheets.Ofertas[XLSX.utils.encode_cell({ r: row, c: m.TEMPLATE_HEADERS.indexOf(label) })] = { t: typeof value === 'number' ? 'n' : 's', v: value }; }
-async function filled(l = lane) { const b = await m.buildBidTemplate([l]); cell(b, 'Enviar ruta', 'Sí'); cell(b, 'Tarifa carrier', 1200); return b; }
+async function filled(l = lane) { const b = await m.buildBidTemplate([l]); cell(b, 'Enviar ruta', 'Sí'); cell(b, 'Tarifa carrier', 1200); cell(b, 'Moneda', 'USD'); return b; }
 const parse = (book, lanes = [lane]) => m.parseBidTemplate(bytes(book), lanes);
+
+test('legacy prefills cannot declare currency; a new blank cell requires the carrier to enter it', async () => {
+  for (const input of [lane, { ...lane, bid_rate: 1200, bid_currency: null }]) {
+    const b = await filled(input);
+    cell(b, 'Moneda', '');
+    await assert.rejects(parse(b, [input]), /Moneda/);
+    cell(b, 'Moneda', 'CAD');
+    assert.equal((await parse(b, [input]))[0].form.currency, 'CAD');
+    const old = JSON.parse(m.offerBaseline(input));
+    delete old.currencyCellStartsEmpty;
+    old.currency = 'USD';
+    b.Sheets.Ofertas.H2 = { t: 's', v: JSON.stringify(old) };
+    cell(b, 'Moneda', 'USD');
+    await assert.rejects(parse(b, [input]), /cambiaron desde la descarga/);
+  }
+  const proven = { ...lane, bid_rate: 1200, currency: 'CAD', bid_currency: 'CAD' };
+  const b = await m.buildBidTemplate([proven]);
+  cell(b, 'Enviar ruta', 'Sí');
+  assert.equal((await parse(b, [proven]))[0].form.currency, 'CAD');
+  assert.equal(JSON.parse(m.offerBaseline(proven)).currencyCellStartsEmpty, undefined);
+});
 
 test('export carries all offer columns, instructions and models, but no credentials or private validation', async () => {
   const b = await m.buildBidTemplate([{ ...lane, availability_validation_notes: 'INTERNAL_SECRET' }]);
@@ -47,7 +68,7 @@ test('blank percentage preview shows correct defaults; bad ranges block', async 
 test('unknown model never falls back silently', async () => { const b = await filled(); cell(b, 'Modelo comercial', 'random'); await assert.rejects(parse(b), /Modelo comercial desconocido/); });
 test('foreign invitation and duplicate lanes blocked', async () => {
   const b = await filled(); cell(b, 'Invitación ID', 'another'); await assert.rejects(parse(b), /no pertenece/);
-  const duplicate = await m.buildBidTemplate([lane, lane]); for (const row of [1, 2]) { cell(duplicate, 'Enviar ruta', 'Sí', row); cell(duplicate, 'Tarifa carrier', 1200, row); }
+  const duplicate = await m.buildBidTemplate([lane, lane]); for (const row of [1, 2]) { cell(duplicate, 'Enviar ruta', 'Sí', row); cell(duplicate, 'Tarifa carrier', 1200, row); cell(duplicate, 'Moneda', 'USD', row); }
   await assert.rejects(parse(duplicate), /duplicada/);
 });
 test('stale and closed offers blocked during import and before sending', async () => {

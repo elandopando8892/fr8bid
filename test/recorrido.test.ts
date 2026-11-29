@@ -88,11 +88,18 @@ describe("§9 recorrido de la rebanada", () => {
 
   it("conserva por revisión solo la moneda recibida con ese precio", async () => {
     const token = sim.tokenDe(ids.B);
-    await sim.llamar("rfx-bid-api", { action: "submit_bid", token, bid_rate: 1711.25, commercial_model: "fee_plus" }, null);
+    await sim.llamar("rfx-bid-api", { action: "submit_bid", token, bid_rate: 1711.25, currency: "USD", commercial_model: "fee_plus" }, null);
     let p = part(await admin.detalle(eventId), ids.B);
     expect(versionVigente(p)).toMatchObject({ tarifaAllIn: 1711.25, moneda: null });
     expect(sim.laneVendors.find(lv => lv.id === ids.B)?.currency).toBe("USD");
-    await sim.llamar("rateware-api", { action: "update_rfx_bid", id: ids.B, patch: { bid_rate: 1750.75, currency: "CAD", commercial_model: "fee_plus" } }, "Bearer sim:operador");
+    const versiones = p.versiones.length;
+    for (const campos of [{ currency: "CAD", bid_currency: "USD" }, { bid_currency: "USD" }]) {
+      expect(await sim.llamar("rfx-bid-api", { action: "submit_bid", token, bid_rate: 999, ...campos }, null)).toMatchObject({ status: 400 });
+      p = part(await admin.detalle(eventId), ids.B);
+      expect(p.versiones).toHaveLength(versiones);
+      expect(versionVigente(p)).toMatchObject({ tarifaAllIn: 1711.25, moneda: null });
+    }
+    await sim.llamar("rateware-api", { action: "update_rfx_bid", id: ids.B, patch: { bid_rate: 1750.75, currency: "cad", bid_currency: " CAD ", commercial_model: "fee_plus" } }, "Bearer sim:operador");
     p = part(await admin.detalle(eventId), ids.B);
     expect(p.versiones.slice(-2).map(v => [v.tarifaAllIn, v.moneda])).toEqual([[1711.25, null], [1750.75, "CAD"]]);
   });
@@ -263,7 +270,7 @@ describe("§9 recorrido de la rebanada", () => {
     await expect(adjudicar(admin, d, ids.B)).rejects.toMatchObject({ status: 409, code: "CANDADO" });
 
     // Vencida: el equipo captura una oferta con vigencia pasada.
-    await sim.llamar("rateware-api", { action: "update_rfx_bid", id: ids.A, patch: { bid_rate: 1740, currency: "USD", commercial_model: "fee_plus", valid_through: "2026-10-01" } }, "Bearer sim:operador");
+    await sim.llamar("rateware-api", { action: "update_rfx_bid", id: ids.A, patch: { bid_rate: 1740, currency: "USD", bid_currency: "USD", commercial_model: "fee_plus", valid_through: "2026-10-01" } }, "Bearer sim:operador");
     await admin.cerrarAOfertas(eventId);
     d = await admin.detalle(eventId);
     expect(candadosAdjudicacion(d, d.rutas[0], part(d, ids.A), ctx()).find((c) => /Vencida/.test(c.texto))?.ok).toBe(false);
@@ -291,7 +298,7 @@ describe("§9 recorrido de la rebanada", () => {
     await adjudicar(admin, d, ids.A, true);
     // La liga ya no acepta ofertas (409); la v3 llega por captura del equipo.
     await expect(admin.enviarOferta(sim.tokenDe(ids.A), { bid_rate: 1700 })).rejects.toMatchObject({ status: 409 });
-    await sim.llamar("rateware-api", { action: "update_rfx_bid", id: ids.A, patch: { bid_rate: 1720, currency: "USD", commercial_model: "fee_plus", weekly_capacity: 5, transit_days: 2 } }, "Bearer sim:operador");
+    await sim.llamar("rateware-api", { action: "update_rfx_bid", id: ids.A, patch: { bid_rate: 1720, currency: "USD", bid_currency: "USD", commercial_model: "fee_plus", weekly_capacity: 5, transit_days: 2 } }, "Bearer sim:operador");
     d = await admin.detalle(eventId);
     const a = part(d, ids.A);
     expect(a.adjudicada?.numero).toBe(2);

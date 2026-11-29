@@ -74,15 +74,16 @@ function aFilas(d: Detalle, l: Lectura, carrierId: string, previa: LecturaGuarda
     if (!ruta) return [];
     const p = ruta.participaciones.find((x) => x.carrierId === carrierId) ?? null;
     const sirve = p && capturable(ruta, p) ? p : null;
+    const moneda = o.monedaVerificada === true ? o.moneda || "" : "";
     const ya = guardadas.includes(ruta.id);
     const intento = previa?.intentos?.[ruta.id];
-    const posible = ya ? null : coincidencia(p, [...importe(o.tarifa === null ? "" : String(o.tarifa), o.moneda || ""), ...(intento ? [intento] : [])], desde);
+    const posible = ya ? null : coincidencia(p, [...importe(o.tarifa === null ? "" : String(o.tarifa), moneda), ...(intento ? [intento] : [])], desde);
     return [{
       ruta,
       p: sirve,
       incluir: Boolean(sirve) && o.tarifa !== null && !ya && !posible,
       tarifa: o.tarifa === null ? "" : String(o.tarifa),
-      moneda: o.moneda || "",
+      moneda,
       vigencia: o.vigencia || "",
       capacidad: o.capacidadSemanal === null ? "" : String(o.capacidadSemanal),
       transito: o.diasTransito === null ? "" : String(o.diasTransito),

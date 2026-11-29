@@ -118,7 +118,7 @@ test('Excel: la celda del modelo sale vacía, vacía se importa sin elegir y la 
   assert.ok(ayuda.includes('Costo + margen') && ayuda.includes('XBF compra-venta'));
   assert.ok(!ayuda.includes('Carrier comparte facturación'), 'un modelo que el evento no acepta no se explica');
   assert.ok(ayuda.includes('Modelo comercial: opcional'));
-  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200);
+  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Moneda', 'USD');
   const [offer] = await m.parseBidTemplate(bytes(book), [lane]);
   assert.equal(offer.form.commercial_model, '');
   assert.equal(m.displayOfferValue('commercial_model', offer.form), 'Sin elegir');
@@ -132,7 +132,7 @@ test('Excel: la celda del modelo sale vacía, vacía se importa sin elegir y la 
 test('Excel: un modelo aceptado se importa y uno que el evento no acepta se rechaza diciendo cuáles sí', async () => {
   const lane = ruta(acepta('brokerage', 'cost_plus'));
   const book = await m.buildBidTemplate([lane]);
-  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Modelo comercial', 'XBF compra-venta'); cell(book, 'Porcentaje', 10);
+  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Moneda', 'USD'); cell(book, 'Modelo comercial', 'XBF compra-venta'); cell(book, 'Porcentaje', 10);
   const [offer] = await m.parseBidTemplate(bytes(book), [lane]);
   assert.deepEqual([offer.form.commercial_model, offer.form.pct], ['xbf_buy_sell', '10']);
   cell(book, 'Modelo comercial', 'Carrier comparte facturación'); cell(book, 'Porcentaje', '');
@@ -145,7 +145,7 @@ test('Excel: con un solo modelo aceptado la celda trae ese modelo y vacía lo co
   const lane = ruta(acepta('sell_share'));
   const book = await m.buildBidTemplate([lane]);
   assert.equal(valor(book, 'Modelo comercial'), 'Carrier comparte facturación');
-  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Modelo comercial', '');
+  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Moneda', 'USD'); cell(book, 'Modelo comercial', '');
   const [offer] = await m.parseBidTemplate(bytes(book), [lane]);
   assert.equal(offer.form.commercial_model, 'carrier_share');
 });
@@ -212,15 +212,15 @@ test('la vista previa del panel lee el formulario sin juzgarlo: nunca lanza, aun
   const fijo = ruta({ status: 'open', rfx_master_package: { carrier_commercial_policy: { locked: true, model: 'brokerage' } } });
   assert.throws(() => m.offerPayload(ajeno, fijo));
   assert.doesNotThrow(() => m.offerDraft(ajeno, fijo));
-  // Lo que sí se puede enviar sale igual por los dos caminos.
+  // Solo la oferta validada declara la moneda.
   const propio = { ...m.offerForm(lane), bid_rate: '1200', commercial_model: 'xbf_buy_sell', pct: '10' };
-  assert.deepEqual(m.offerDraft(propio, lane), m.offerPayload(propio, lane));
+  assert.deepEqual(m.offerPayload(propio, lane), { ...m.offerDraft(propio, lane), bid_currency: propio.currency });
 });
 
 test('Excel: un plan revisado bajo otros modelos del evento no se envía, aunque el formulario de la ruta no haya cambiado', async () => {
   const lane = ruta(acepta('brokerage', 'cost_plus'));
   const book = await m.buildBidTemplate([lane]);
-  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Modelo comercial', 'Costo + margen');
+  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Moneda', 'USD'); cell(book, 'Modelo comercial', 'Costo + margen');
   const [offer] = await m.parseBidTemplate(bytes(book), [lane]);
   assert.equal(m.currentOfferForSend(offer, [lane]), lane);
   // Misma ruta, mismo formulario inicial («sin elegir»), otra lista: «Costo + margen» ya sería fee plus.
@@ -241,7 +241,7 @@ test('Excel: una plantilla descargada bajo otros modelos del evento no se import
   const lane = ruta(acepta('brokerage', 'cost_plus'));
   const llena = async () => {
     const book = await m.buildBidTemplate([lane]);
-    cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Modelo comercial', 'Costo + margen');
+    cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Moneda', 'USD'); cell(book, 'Modelo comercial', 'Costo + margen');
     return book;
   };
   const book = await llena();

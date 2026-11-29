@@ -85,7 +85,7 @@ it.each([
   const revision = offerForm(lane);
   expect(offerProblems(revision)).toContain("Elige la moneda de la oferta.");
   expect(() => offerPayload(revision, lane)).toThrow(/elige la moneda/i);
-  expect(offerPayload({ ...revision, currency: "CAD" }, lane)).toMatchObject({ bid_rate: 1750.5, currency: "CAD" });
+  expect(offerPayload({ ...revision, currency: "CAD" }, lane)).toMatchObject({ bid_rate: 1750.5, currency: "CAD", bid_currency: "CAD" });
 
   vi.mocked(callRfxBidApi).mockResolvedValueOnce({ live_board: {
     currency: comparison ?? "USD", comparison_currency: comparison, rows: [

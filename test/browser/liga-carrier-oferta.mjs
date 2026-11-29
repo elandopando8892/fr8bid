@@ -187,7 +187,7 @@ try{
   await check('10 Success preserves the submitted payload and message',async()=>{
     await fresh();await submit().click();await settle();const cs=await calls();
     verify(cs.length===1&&cs[0].token==='synthetic-A','Correct synthetic invitation');
-    assert.deepEqual(cs[0].body,{bid_rate:1200,currency:'USD',commercial_model:'fee_plus',weekly_capacity:3,transit_days:2,valid_through:'2030-12-30',notes:'Captura sintética conservada',language:'es'});assertions++;
+    assert.deepEqual(cs[0].body,{bid_rate:1200,currency:'USD',bid_currency:'USD',commercial_model:'fee_plus',weekly_capacity:3,transit_days:2,valid_through:'2030-12-30',notes:'Captura sintética conservada',language:'es'});assertions++;
     verify((await region().getByRole('status').innerText()).includes('Oferta recibida'),'Success announced');
     verify((await region().innerText()).includes('Tu oferta vigente'),'Updated offer shown');verify(await submit().isEnabled(),'Ready for an intentional correction');
   });

@@ -447,11 +447,11 @@ function ApplyBidDialog({
 }: {
   thread: ChatThread;
   onClose: () => void;
-  onApply: (bid: { bid_rate: number; currency: string; weekly_capacity: number | null; transit_days: number | null; notes: string | null }) => Promise<void>;
+  onApply: (bid: { bid_rate: number; currency: string; bid_currency: string; weekly_capacity: number | null; transit_days: number | null; notes: string | null }) => Promise<void>;
 }) {
   useLang();
   const [rate, setRate] = useState("");
-  const [currency, setCurrency] = useState("USD");
+  const [currency, setCurrency] = useState("");
   const [capacity, setCapacity] = useState("");
   const [transit, setTransit] = useState("");
   const [notes, setNotes] = useState("");
@@ -459,14 +459,14 @@ function ApplyBidDialog({
   const [error, setError] = useState<string | null>(null);
   const num = (value: string) => (value.trim() === "" ? null : Number(value.replace(/,/g, "")));
   const bid = num(rate);
-  const ok = bid !== null && Number.isFinite(bid) && bid > 0 && [num(capacity), num(transit)].every((n) => n === null || Number.isFinite(n));
+  const ok = currency !== "" && bid !== null && Number.isFinite(bid) && bid > 0 && [num(capacity), num(transit)].every((n) => n === null || Number.isFinite(n));
 
   async function apply() {
     if (!ok) return;
     setBusy(true);
     setError(null);
     try {
-      await onApply({ bid_rate: bid!, currency, weekly_capacity: num(capacity), transit_days: num(transit), notes: notes.trim() || null });
+      await onApply({ bid_rate: bid!, currency, bid_currency: currency, weekly_capacity: num(capacity), transit_days: num(transit), notes: notes.trim() || null });
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -498,7 +498,8 @@ function ApplyBidDialog({
           </label>
           <label className="field" style={{ width: 110 }}>
             <span>{tr("text057")}</span>
-            <select value={currency} onChange={(e) => setCurrency(e.target.value)}>
+            <select required value={currency} onChange={(e) => setCurrency(e.target.value)}>
+              <option value="">—</option>
               <option value="USD">USD</option>
               <option value="MXN">MXN</option>
               <option value="CAD">CAD</option>

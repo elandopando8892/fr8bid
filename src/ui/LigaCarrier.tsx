@@ -125,6 +125,7 @@ export function LigaCarrier({ token }: { token: string }) {
                 api.enviarOferta(token, {
                   bid_rate: n(form.bid_rate),
                   currency: form.currency,
+                  bid_currency: form.currency,
                   // Elegir modelo es opcional: sin elección, Rateware usa el único del evento o lo deja «sin elegir».
                   commercial_model: elegido,
                   weekly_capacity: n(form.weekly_capacity),

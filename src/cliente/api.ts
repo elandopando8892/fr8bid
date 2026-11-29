@@ -638,6 +638,7 @@ export class MesaApi {
       patch: {
         bid_rate: c.tarifa,
         currency: c.moneda,
+        bid_currency: c.moneda,
         valid_through: c.vigencia,
         weekly_capacity: c.capacidadSemanal,
         transit_days: c.diasTransito,

@@ -268,6 +268,7 @@ export function modelCopy(key: ModelKey) {
 
 /** Everything `submit_bid` writes. */
 export interface BidInput {
+  bid_currency?: string;
   bid_rate: number;
   currency: string;
   weekly_capacity: number | null;
@@ -582,7 +583,7 @@ export function offerPayload(form: OfferForm, lane: BookLane): BidInput {
   if (chosen && !accepted.includes(chosen)) {
     throw new Error(q("error.modelNotAccepted", accepted.map((key) => modelCopy(key).label).join(", ")));
   }
-  return offerDraft(form, lane);
+  return { ...offerDraft(form, lane), bid_currency: form.currency };
 }
 
 /**
