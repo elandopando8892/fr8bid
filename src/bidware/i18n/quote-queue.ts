@@ -28,7 +28,7 @@ export const copy = {
   close: { es: "Cerrar", en: "Close" },
   confirm: { es: "¿Enviar {0} a {1}{2} desde {3}?", en: "Send {0} to {1}{2} from {3}?" },
   confirmCc: { es: " con copia a {0}", en: " with cc to {0}" },
-  unpriced: { es: "Una ruta de esta cotización no tiene venta válida (cero, negativa o abajo del costo). Corrígela en la cotización y vuelve a prepararla; no se envió nada.", en: "A lane in this quote has no valid sale (zero, negative or below cost). Fix it in the quote and prepare it again; nothing was sent." },
+  unpriced: { es: "Una ruta de esta cotización no tiene una tarifa de venta lista para enviar. Revisa el costo y la tarifa en la cotización y vuelve a prepararla; no se envió nada.", en: "A lane in this quote has no sell rate ready to send. Check the cost and sell rate in the quote and prepare it again; nothing was sent." },
   success: { es: "Envío registrado. El recibo está en la Cola.", en: "Send recorded. The receipt is in the queue." },
   unknown: { es: "No reintentes un envío en curso o sin confirmar. Revisa Enviados en Gmail antes de conciliarlo.", en: "Do not retry a sending or unconfirmed message. Check Gmail Sent before reconciling it." },
   retry: { es: "Gmail rechazó el intento anterior. Puedes revisar y aprobar un reintento.", en: "The previous attempt failed. You can review and approve a retry." },

@@ -127,12 +127,12 @@ export function computeLane(input: PricingInput): PricingResult {
 export function lanePriced(lane: { all_in_rate: unknown; markup_amount?: unknown; base_cost?: unknown; accessorials_total?: unknown }): boolean {
   const venta = toNumber(lane.all_in_rate);
   if (venta === null || venta <= 0) return false;
-  const markup = toNumber(lane.markup_amount);
-  if (markup !== null && markup < 0) return false;
-  // The saved markup can disagree with the saved cost (markup 0, venta 900, costo 1000): the cost decides.
+  // Compare the saved sale with captured cost; stored markup may be stale.
   const base = toNumber(lane.base_cost);
-  const acc = toNumber(lane.accessorials_total);
-  return base === null && acc === null ? true : venta >= round2((base ?? 0) + (acc ?? 0));
+  const acc = toNumber(lane.accessorials_total) ?? 0;
+  if (base !== null || acc > 0) return venta >= round2((base ?? 0) + acc);
+  // Default-zero accessorials do not capture cost. A negative margin then needs review.
+  return (toNumber(lane.markup_amount) ?? 0) >= 0;
 }
 
 /** A quote can be prepared or sent only when every lane is priced (detail page and delivery queue). */

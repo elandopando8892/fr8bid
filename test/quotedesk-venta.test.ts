@@ -49,3 +49,14 @@ describe("séptima ronda de Codex: la cola de envío usa el mismo candado de pre
     expect(quotePriced([{ all_in_rate: 1120, markup_amount: 120, base_cost: 1000, accessorials_total: 0 }, { all_in_rate: 900, markup_amount: 0, base_cost: 1000, accessorials_total: 0 }])).toBe(false);
   });
 });
+
+describe("QuoteDesk: costo capturado contra markup desactualizado", () => {
+  it("permite venta que cubre el costo aunque el markup guardado sea negativo", () => {
+    const lane = { all_in_rate: 110, base_cost: 100, accessorials_total: 0, markup_amount: -1 };
+    expect(quotePriced([lane])).toBe(true);
+    expect(lanePriced({ ...lane, all_in_rate: 99.99 })).toBe(false);
+    expect(lanePriced({ ...lane, base_cost: 0 })).toBe(true);
+    expect(lanePriced({ ...lane, base_cost: null, accessorials_total: 100 })).toBe(true);
+    expect(quotePriced([{ ...lane, base_cost: null }])).toBe(false);
+  });
+});

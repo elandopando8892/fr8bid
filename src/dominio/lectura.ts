@@ -1,3 +1,5 @@
+import { leerMonto } from "./montos.js";
+
 // Lectura con IA de la respuesta de un carrier que llegó por correo o WhatsApp
 // (pedido de Jose del 12-nov-2026). La IA solo PROPONE: lo que sale de aquí es
 // un borrador que el equipo revisa y confirma en la página del evento. Regla de
@@ -131,40 +133,45 @@ function fechaValida(x: unknown): string | null {
   return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== x ? null : x;
 }
 
-// «2,350», «2.350», «2 350» y «$2350.00» son el mismo número escrito distinto:
-// se quitan los separadores de miles (seguidos de tres dígitos) antes de buscar.
-export function tarifaEnTexto(tarifa: number, original: string): boolean {
-  const entero = String(Math.trunc(tarifa));
-  const pegado = original.replace(/(\d)[,.\u00a0 ](?=\d{3}(\D|$))/g, "$1");
-  const centavos = Math.round((tarifa - Math.trunc(tarifa)) * 100);
-  // Con centavos, también tienen que estar en el texto («1750.50» o «1750,50»): la IA no los inventa.
-  if (centavos) {
-    const dec = String(centavos).padStart(2, "0");
-    const variantes = dec.endsWith("0") ? [dec, dec[0]] : [dec];
-    return variantes.some((d) => new RegExp(`(^|\\D)${entero}[.,]${d}(\\D|$)`).test(pegado));
+// Ambos cotejos usan las mismas apariciones completas del importe. Nunca se
+// asocian los centavos ni la moneda a otra cantidad con la misma parte entera.
+function aparicionesDeTarifa(tarifa: number, original: string): { inicio: number; fin: number }[] {
+  if (!Number.isFinite(tarifa) || tarifa <= 0 || Math.round(tarifa * 100) / 100 !== tarifa) return [];
+  const apariciones: { inicio: number; fin: number }[] = [];
+  const numeros = /(?<![\d.,])[-−]?\d+(?:[.,]\d+|[ \u00a0\u202f]\d{3}(?!\d))*/g;
+  for (const m of original.matchAll(numeros)) {
+    const importe = m[0].replace(/\u202f/g, " ");
+    // En correos se conserva el formato ya admitido de miles con punto:
+    // «1.250 dólares». En los campos de edición se sigue pidiendo desambiguar.
+    const monto = /^[1-9]\d{0,2}\.\d{3}$/.test(importe) ? Number(importe.replace(".", "")) : leerMonto(importe);
+    if (monto === tarifa) apariciones.push({ inicio: m.index, fin: m.index + m[0].length });
   }
-  // No basta con que los dígitos estén dentro de otro número más largo, ni con
-  // «1750.50» en el texto: la IA no puede perder los centavos.
-  // «1,750.00» sí respalda 1750: los centavos en cero no cuentan.
-  return new RegExp(`(^|\\D)${entero}(?:[.,]00?)?(?![.,]\\d)(\\D|$)`).test(pegado);
+  return apariciones;
 }
 
-// Las monedas escritas junto a esa tarifa (unos 30 caracteres antes o después).
-// «El año pasado 3,000 USD; nueva tarifa 1,750» no dice que la nueva sea en dólares.
+export function tarifaEnTexto(tarifa: number, original: string): boolean {
+  return aparicionesDeTarifa(tarifa, original).length > 0;
+}
+
+// Solo texto contiguo en el mismo renglón, con signo $ opcional. Sin frases
+// intermedias, sin tomar como evidencia el encabezado ni la tarifa anterior.
+const etiquetaMoneda = /\b(?:usd|u\.s\.d\.?|us[ \t\u00a0\u202f]*\$|dlls?|d[oó]lar(?:es)?|dollars?|mxn|mxp|pesos?|m\.?[ \t\u00a0\u202f]*n\.?|moneda[ \t\u00a0\u202f]+nacional)(?![\p{L}\p{N}])/iu.source;
+const espacioMoneda = /[ \t\u00a0\u202f]*/.source;
+const monedaAntes = new RegExp(etiquetaMoneda + espacioMoneda + "(?:\\$" + espacioMoneda + ")?$", "iu");
+const monedaDespues = new RegExp("^" + espacioMoneda + "(?:\\$" + espacioMoneda + ")?" + etiquetaMoneda, "iu");
+
 export function monedasJuntoATarifa(tarifa: number, original: string): Set<"USD" | "MXN"> {
-  const entero = String(Math.trunc(tarifa));
-  const pegado = original.replace(/(\d)[,.\u00a0 ](?=\d{3}(\D|$))/g, "$1");
   const out = new Set<"USD" | "MXN">();
-  const re = new RegExp(`(^|\\D)(${entero}(?:[.,]\\d{1,2})?)(?![.,]?\\d)`, "g");
-  for (const m of pegado.matchAll(re)) {
-    const inicio = (m.index ?? 0) + m[1].length;
-    // Pegada al importe: «USD 1750», «MXN $1,750», «1750 USD», «1,750.00 dólares», «1750 dlls + IVA».
-    // Una moneda más lejos, o detrás de otro número, es de otro importe.
-    const antes = pegado.slice(Math.max(0, inicio - 6), inicio);
-    let despues = pegado.slice(inicio + m[2].length, inicio + m[2].length + 14);
-    const siguiente = despues.search(/\d/);
-    if (siguiente >= 0) despues = despues.slice(0, siguiente);
-    for (const c of monedasEnTexto(/\d/.test(antes) ? despues : `${antes} ${despues}`)) out.add(c);
+  for (const { inicio, fin } of aparicionesDeTarifa(tarifa, original)) {
+    const antes = original.slice(Math.max(0, inicio - 40), inicio).match(monedaAntes)?.[0];
+    const despues = original.slice(fin, fin + 40).match(monedaDespues)?.[0];
+    // Si una sola etiqueta queda entre dos cifras (p. ej. «1750 USD 1750.50»),
+    // no queda acreditado a cuál corresponde. No la prestes a ambos montos.
+    const antesCompite = antes && /\d[ \t\u00a0\u202f$]*$/.test(original.slice(Math.max(0, inicio - antes.length - 40), inicio - antes.length));
+    const despuesCompite = despues && /^[ \t\u00a0\u202f$]*[-−]?\d/.test(original.slice(fin + despues.length));
+    for (const etiqueta of [antesCompite ? null : antes, despuesCompite ? null : despues]) {
+      if (etiqueta) for (const moneda of monedasEnTexto(etiqueta)) out.add(moneda);
+    }
   }
   return out;
 }
@@ -214,6 +221,8 @@ export function aceptarLectura(original: string, rutas: RutaLectura[], cruda: an
     }
     let moneda: "USD" | "MXN" | null = o?.moneda === "USD" || o?.moneda === "MXN" ? o.moneda : null;
     const enTexto = monedasEnTexto(original);
+    const junto = moneda && tarifa !== null ? monedasJuntoATarifa(tarifa, original) : new Set<"USD" | "MXN">();
+    for (const indicada of junto) enTexto.add(indicada);
     if (moneda && enTexto.size && !enTexto.has(moneda)) {
       propias.push(`La IA propuso ${moneda}, pero el texto habla de ${[...enTexto].join(" y ")}: elige la moneda a mano.`);
       moneda = null;
@@ -225,9 +234,11 @@ export function aceptarLectura(original: string, rutas: RutaLectura[], cruda: an
       propias.push("El texto menciona pesos y dólares: confirma la moneda de esta ruta.");
     }
     // La moneda tiene que ir con esta tarifa, no con otro importe del correo (sexta ronda de Codex).
-    if (moneda && tarifa !== null && enTexto.size && !conAdjuntos) {
-      const junto = monedasJuntoATarifa(tarifa, original);
-      if (!junto.has(moneda)) {
+    if (moneda && tarifa !== null && enTexto.size) {
+      if (junto.size > 1) {
+        propias.push(`El importe ${tarifa} aparece con más de una moneda: elige la moneda a mano.`);
+        moneda = null;
+      } else if ((!conAdjuntos || junto.size > 0) && !junto.has(moneda)) {
         propias.push(`El texto dice ${moneda} en otra parte, pero no junto a ${tarifa}: elige la moneda a mano.`);
         moneda = null;
       }
