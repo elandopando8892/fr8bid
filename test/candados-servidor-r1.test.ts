@@ -405,7 +405,7 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     expect((await enviar()).code).toBe(200);
   });
 
-  it("cuarta ronda de Codex: repetir una tanda ya enviada recupera su recibo aunque el plazo venció", async () => {
+  it("repetir una tanda ya enviada no reenvía nada, aunque el plazo venció (Rateware no recupera por operation_id)", async () => {
     const tanda = { action: "send_outreach_messages", rfx_event_id: EV, ids: ["m1"], expected_versions: [{ id: "m1", updated_at: "v1" }], provider: "gmail", channel: "email", confirmed: true, confirmation_action: "send_outreach_messages", operation_id: OP };
     const correr = async (status: string) => {
       const env: string[] = [];
@@ -421,7 +421,7 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     expect(await correr("drafted")).toMatchObject({ code: "EVENTO_CERRADO" });
     const repetida = await correr("sent");
     expect(repetida.code).toBe(200);
-    expect(repetida.env).toContain("send_outreach_messages");
+    expect(repetida.env).not.toContain("send_outreach_messages");
   });
 
   it("quinta ronda de Codex: un envío fallido no cuenta como recibo y pasa por los candados", async () => {
@@ -542,6 +542,23 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     const r = await manejar("rateware-api", tanda, "Bearer x", { enviar, permitirEscrituras: true, real: true, hoy: () => HOY } as any);
     expect(r.body.code).toBe("DEMASIADOS_MENSAJES");
     expect(env).not.toContain("send_outreach_messages");
+  });
+
+  it("octava ronda: en una tanda mezclada, lo ya enviado se quita y solo sale lo pendiente", async () => {
+    const tanda = { action: "send_outreach_messages", rfx_event_id: EV, ids: ["m1", "m2"], expected_versions: [{ id: "m1", updated_at: "v1" }, { id: "m2", updated_at: "v2" }], provider: "gmail", channel: "email", confirmed: true, confirmation_action: "send_outreach_messages", operation_id: OP };
+    const env: any[] = [];
+    const enviar = async (_s: string, b: any) => {
+      env.push(JSON.parse(JSON.stringify(b)));
+      if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("open", [lv()], "2099-01-01") };
+      if (b.action === "list_outreach_messages") return { status: 200, headers: {}, body: { rows: [
+        { id: "m1", rfx_event_id: EV, updated_at: "v1", vendor_id: "v1", rfx_lane_vendor_id: "lv-1", status: "sent", metadata: {} },
+        { id: "m2", rfx_event_id: EV, updated_at: "v2", vendor_id: "v1", rfx_lane_vendor_id: "lv-1", status: "drafted", metadata: {} }] } };
+      if (b.action === "list_rfx_invitation_wave_reviews") return { status: 200, headers: {}, body: { rows: [{ vendor_id: "v1", reviewed: true, reviewed_at: "2026-11-27T12:00:00Z" }] } };
+      return { status: 200, headers: {}, body: { sent: 1 } };
+    };
+    const r = await manejar("rateware-api", tanda, "Bearer x", { enviar, permitirEscrituras: true, real: true, hoy: () => HOY } as any);
+    expect(r.status).toBe(200);
+    expect(env.find((b) => b.action === "send_outreach_messages")).toMatchObject({ ids: ["m2"], expected_versions: [{ id: "m2", updated_at: "v2" }] });
   });
 });
 

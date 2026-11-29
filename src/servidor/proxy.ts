@@ -1046,12 +1046,22 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
       return error(409, "OUTREACH_VERSION_CONFLICT", "El texto cambió desde que lo viste. Revísalo otra vez.");
   }
   if (!invitaciones.length) return null;
-  // Reintento de una tanda que ya salió (se perdió la respuesta): nada vuelve a enviarse y
-  // Rateware devuelve el resultado guardado de ese operation_id (contrato del simulado y de
-  // test/recorrido.test.ts «tandas con operation_id fijo»), aunque el plazo ya venció. Solo
-  // cuenta un envío exitoso: `send_completed_at` también se llena cuando el intento falla, y
-  // un «failed» pasa por todos los candados.
-  if (invitaciones.every((m) => ["sent", "delivered"].includes(String(m.status || "").toLowerCase()) && !m.send_error && !m.error)) return null;
+  // Reintento de una tanda que ya salió (se perdió la respuesta). Rateware (origin/main 6a58750)
+  // NO recupera el resultado por operation_id y podría reenviar, así que lo ya enviado con éxito
+  // se quita aquí: si no queda nada, se responde que ya salió sin llamar a Rateware. Solo cuenta
+  // un envío exitoso: `send_completed_at` también se llena cuando falla, y un «failed» pasa por
+  // todos los candados.
+  const yaSalio = (m: any) => ["sent", "delivered"].includes(String(m.status || "").toLowerCase()) && !m.send_error && !m.error;
+  const enviadas = invitaciones.filter(yaSalio);
+  if (enviadas.length) {
+    const fuera = new Set(enviadas.map((m) => m.id));
+    if (enviadas.length === ids.length)
+      return { status: 200, headers: {}, body: { sent: enviadas.length, duplicate: true, already_sent: [...fuera], message: "Estos mensajes ya se habían enviado; no se volvió a mandar nada." } };
+    body.ids = ids.filter((x) => !fuera.has(x));
+    if (Array.isArray(body.expected_versions)) body.expected_versions = (body.expected_versions as any[]).filter((v) => !fuera.has(v?.id));
+    invitaciones.splice(0, invitaciones.length, ...invitaciones.filter((m) => !fuera.has(m.id)));
+    if (!invitaciones.length) return null;
+  }
   const estado = detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico() }).evento.estado;
   if (estado !== "abierto")
     return error(409, "EVENTO_CERRADO", "El evento no está recibiendo ofertas (en borrador o cerrado): no se envían invitaciones ni intentos.");
