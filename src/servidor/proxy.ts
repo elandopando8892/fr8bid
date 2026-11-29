@@ -183,7 +183,7 @@ const TOKEN_EN_TEXTO = /([?&](?:amp;)?token=)[^&\s"'<>]+/gi;
 export function sinSecretos(x: any): any {
   if (typeof x === "string") {
     const directo = x.replace(TOKEN_EN_TEXTO, "$1[oculto]");
-    if (!x.includes("%")) return directo;
+    if (!/[%&]/.test(x)) return directo;
     const normal = normalizarNoReservados(directo);
     const limpio = normal.replace(TOKEN_EN_TEXTO, "$1[oculto]");
     return limpio === normal ? directo : limpio;
@@ -221,12 +221,23 @@ function marca(token: string): string {
 // Un carácter no reservado codificado (%74 = «t», %2574 si va doble) es la misma URL
 // (RFC 3986 §6.2.2.2): se decodifica antes de buscar la liga, así `?%74oken=` no se escapa.
 const NO_RESERVADO_CODIFICADO = /%(?:25)?([46][1-9A-F]|[57][0-9A]|3[0-9]|2D|2E|5F|7E)/gi;
+// En un html_body el navegador también lee entidades: «&#116;oken», «&#x74;oken», «&amp;#116;oken», «&equals;».
+const ENTIDAD_NUMERICA = /&(?:amp;)?#(?:0*(\d{1,7})|[xX]0*([0-9a-fA-F]{1,6}));?/g;
+const ENTIDAD_CON_NOMBRE = /&(?:amp;)?(equals|quest|sol|period|lowbar|colon|num|amp);/gi;
+const ENTIDADES: Record<string, string> = { equals: "=", quest: "?", sol: "/", period: ".", lowbar: "_", colon: ":", num: "#", amp: "&" };
 function normalizarNoReservados(texto: string): string {
   let antes = "";
   let ahora = texto;
   for (let i = 0; i < 3 && ahora !== antes; i++) {
     antes = ahora;
-    ahora = ahora.replace(NO_RESERVADO_CODIFICADO, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+    ahora = ahora
+      .replace(NO_RESERVADO_CODIFICADO, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(ENTIDAD_NUMERICA, (todo, dec: string | undefined, hex: string | undefined) => {
+        const c = dec !== undefined ? parseInt(dec, 10) : parseInt(hex as string, 16);
+        // Solo ASCII visible, y nunca < > " ' (no se arma marcado nuevo dentro de un html_body).
+        return c >= 0x21 && c <= 0x7e && !"<>\"'".includes(String.fromCharCode(c)) ? String.fromCharCode(c) : todo;
+      })
+      .replace(ENTIDAD_CON_NOMBRE, (todo, nombre: string) => ENTIDADES[nombre.toLowerCase()] ?? todo);
   }
   return ahora;
 }
@@ -235,7 +246,7 @@ function reemplazarLigas(texto: string): string {
 }
 export function ocultarLigasBidRoom(texto: string): string {
   const directo = reemplazarLigas(texto);
-  if (!texto.includes("%")) return directo;
+  if (!/[%&]/.test(texto)) return directo;
   // Con codificación: se normaliza y, si ahí aparece una liga que el texto original no mostraba, sale la versión normalizada.
   const normal = normalizarNoReservados(directo);
   const limpio = reemplazarLigas(normal);
@@ -1013,9 +1024,10 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
   }
   if (!invitaciones.length) return null;
   // Reintento de una tanda que ya salió (se perdió la respuesta): nada vuelve a enviarse y
-  // Rateware devuelve el recibo guardado, aunque el plazo ya venció. Solo cuenta un envío
-  // exitoso: `send_completed_at` también se llena cuando el intento falla, y un mensaje
-  // «failed» sí se puede volver a mandar, así que ese pasa por todos los candados.
+  // Rateware devuelve el resultado guardado de ese operation_id (contrato del simulado y de
+  // test/recorrido.test.ts «tandas con operation_id fijo»), aunque el plazo ya venció. Solo
+  // cuenta un envío exitoso: `send_completed_at` también se llena cuando el intento falla, y
+  // un «failed» pasa por todos los candados.
   if (invitaciones.every((m) => ["sent", "delivered"].includes(String(m.status || "").toLowerCase()) && !m.send_error && !m.error)) return null;
   const estado = detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico() }).evento.estado;
   if (estado !== "abierto")

@@ -481,4 +481,28 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     expect(ocultarLigasBidRoom("Hola%20mundo, sin liga")).toBe("Hola%20mundo, sin liga");
     expect(sinSecretos("https://x/y?%74oken=SECRETO6")).not.toContain("SECRETO6");
   });
+
+  it("sexta ronda de Codex: la liga tampoco se escapa con entidades HTML en html_body", async () => {
+    const { ocultarLigasBidRoom, sinTokensDeInvitacion, sinSecretos } = await import("../src/servidor/proxy");
+    const casos = [
+      '<a href="https://x/rfx-bid.html?&amp;#116;oken=SECRETO1">Cotizar</a>',
+      '<a href="https://x/rfx-bid.html?&#116;oken=SECRETO2">Cotizar</a>',
+      '<a href="https://x/rfx-bid.html?&#x74;&#x6F;ken=SECRETO3">Cotizar</a>',
+      '<a href="https://x/rfx-bid.html?lang=es&#38;token=SECRETO4">Cotizar</a>',
+      '<a href="https://x/rfx-bid.html?token&equals;SECRETO5">Cotizar</a>',
+      '<a href="https://x/rfx&#45;bid.html&quest;token=SECRETO6">Cotizar</a>'
+    ];
+    for (const t of casos) {
+      const fuera = ocultarLigasBidRoom(t);
+      expect([t, /SECRETO/.test(fuera)]).toEqual([t, false]);
+      expect(fuera).toMatch(/oculto-[a-z0-9]+/);
+    }
+    const r = sinTokensDeInvitacion({ html_body: casos[0], text_body: "sin liga &amp; nada" });
+    expect(JSON.stringify(r)).not.toContain("SECRETO");
+    expect(r.text_body).toBe("sin liga &amp; nada");
+    // Una entidad que arma marcado (&#60; = «<») no se decodifica.
+    expect(ocultarLigasBidRoom("&#60;b&#62; hola")).toBe("&#60;b&#62; hola");
+    expect(sinSecretos('<a href="https://x/y?&#116;oken=SECRETO7">x</a>')).not.toContain("SECRETO7");
+  });
 });
+
