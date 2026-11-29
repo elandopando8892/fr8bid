@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ErrorApi } from "../cliente/api";
 import { USUARIOS_SIMULADOS, useSesion } from "./sesion";
-import { setLang, useLang } from "@/i18n/language";
+import { setLang, useLang, storedBidDigits } from "@/i18n/language";
 import { tr } from "@/i18n/common";
 import { TEAM_ROLE_LABEL } from "@/lib/roles";
 import * as I from "./Iconos";
@@ -380,6 +380,11 @@ export const dinero = (n: number | null | undefined, moneda: string | null = "US
   if (n === null || n === undefined) return "—";
   const decimales = Number.isInteger(Math.round(n * 100) / 100) ? 0 : 2;
   return `${n.toLocaleString("es-MX", { minimumFractionDigits: decimales, maximumFractionDigits: 2 })} ${moneda ?? "(moneda sin declarar)"}`;
+};
+
+export const dineroOferta = (n: number | null | undefined, moneda: string | null | undefined) => {
+  if (n == null || !Number.isFinite(n)) return "—";
+  return `${n.toLocaleString("es-MX", storedBidDigits(n))} ${moneda ?? "(moneda sin declarar)"}`;
 };
 
 export const fecha = (iso: string | null | undefined) => {

@@ -101,6 +101,23 @@ it.each([
     comparison ? ["MX$1,730.25", "MX$2,000.50", "1,760.75"] : ["CA$1,730.25", "1,750.50", "1,760.75"]);
 });
 
+it.each([
+  { bid_currency: "MXN", celda: "MX$17.125", recibo: "$17.125 MXN" },
+  { bid_currency: null, celda: "17.125", recibo: "17.125" },
+])("la oferta histórica y el recibo conservan 17.125 con moneda $bid_currency", async ({ bid_currency, celda, recibo }) => {
+  vi.mocked(callRfxBidApi).mockResolvedValueOnce({ carrier_book: { invited: [{
+    lane: { id: "lane1", currency: "USD" }, rfx_event_id: "event1", invitation_token: "fixture",
+    bid_rate: 17.125, currency: "USD", bid_currency, business_status: "quoted",
+  }] } });
+  const lanes = eventLanes((await getInvitation("fixture-book")).carrier_book, "event1");
+  await renderQuotes(lanes, lanes[0]);
+  expect(container.querySelector(".c-offer")?.textContent).toBe(celda);
+  const nota = container.querySelector(".croom-panel .croom-note")?.textContent;
+  expect(nota).toContain(recibo);
+  if (!bid_currency) expect(nota).not.toMatch(/USD|MXN|CAD|\$/);
+  expect(offerProblems(offerForm(lanes[0]))).not.toEqual([]);
+});
+
 it("una ruta sin oferta deja en blanco el importe y pide elegir la moneda", async () => {
   vi.mocked(callRfxBidApi).mockResolvedValueOnce({ carrier_book: { invited: [{
     lane: { id: "lane1", currency: "USD" }, rfx_event_id: "event1", invitation_token: "fixture",

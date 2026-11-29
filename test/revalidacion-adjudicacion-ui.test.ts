@@ -42,8 +42,8 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); vi.unstubAllGlobals(); });
 
-async function abrir(conRespaldo: boolean, { versionVista = version, enLote = false, decisionSinFecha, incierta = false, archivada, posterior, recibo = "ausente", monedaAcreditada = "MXN" }: {
-  versionVista?: string | null; enLote?: boolean; decisionSinFecha?: string; incierta?: boolean; archivada?: number; monedaAcreditada?: string | null;
+async function abrir(conRespaldo: boolean, { versionVista = version, enLote = false, decisionSinFecha, incierta = false, archivada, posterior, recibo = "ausente", tarifa = 1500, monedaAcreditada = "MXN" }: {
+  versionVista?: string | null; enLote?: boolean; decisionSinFecha?: string; incierta?: boolean; archivada?: number; tarifa?: number; monedaAcreditada?: string | null;
   posterior?: "entregado" | "vencida" | "bloqueado"; recibo?: "presente" | "ausente" | "antiguo" | "incompleto" | "sinVersion" | "sinVigencia";
 } = {}) {
   const roles = conRespaldo ? ["primary", "backup"] : ["primary"];
@@ -52,7 +52,7 @@ async function abrir(conRespaldo: boolean, { versionVista = version, enLote = fa
     award_role: rol, award_reason: "Decisión anterior", awarded_at: "2026-01-02T10:00:00Z",
     updated_at: versionVista, responded_at: decisionSinFecha ? null : "2026-01-01T09:00:00Z", invitation_status: i === archivada ? "archived" : "quoted",
     award_evidence_operation_id: decisionSinFecha,
-    bid_rate: 1500 + 100 * i, currency: "MXN", bid_currency: monedaAcreditada, commercial_model: "brokerage", valid_through: posterior === "vencida" ? "2025-01-01" : "2099-01-01",
+    bid_rate: tarifa + 100 * i, currency: "MXN", bid_currency: monedaAcreditada, commercial_model: "brokerage", valid_through: posterior === "vencida" ? "2025-01-01" : "2099-01-01",
     rateware_closeout_at: posterior === "entregado" ? "2026-01-03T12:00:00Z" : null
   }));
   const ruta = { id: "ruta", lane_number: 1, origin_city: "A", destination_city: "B", currency: "MXN", invitations };
@@ -148,6 +148,16 @@ it.each([0, 1])("una participación archivada permanece en el detalle y sale de 
   await act(async () => entrega.click());
   if (i === 0) expect(elemento.textContent).toContain("sin primario");
   else expect(elemento.textContent).not.toContain("respaldo Carrier 1");
+});
+
+it("muestra el mismo importe histórico antes de decisión y en su confirmación", async () => {
+  await abrir(false, { tarifa: 17.125 });
+  const panel = formularios()[0];
+  expect(panel.textContent).toContain("17.125 MXN all-in");
+  await act(async () => boton(panel, "Mejor capacidad semanal").click());
+  await act(async () => boton(panel, "Revalidar como primario").click());
+  expect(panel.textContent).toContain("por 17.125 MXN como primario");
+  expect(respuestas).toHaveLength(0);
 });
 
 async function enviarPrimario() {

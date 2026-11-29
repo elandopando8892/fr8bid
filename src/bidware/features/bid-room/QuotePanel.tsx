@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { confirmAsync, promptAsync } from "@/components/confirm";
-import { ErrorBanner, dateShort, moneyExact } from "@/components/ui";
+import { ErrorBanner, dateShort, moneyExact, storedBidAmount } from "@/components/ui";
 import { useLang } from "@/i18n/language";
 import { q } from "@/i18n/bid-room-quote";
 import {
@@ -42,8 +42,8 @@ const route = (lane: BookLane) => `${String(lane.origin ?? "—")} → ${String(
 /** "$17,200 MXN": the code already names the currency, so the symbol stays plain. */
 const offerAmount = (lane: BookLane) => {
   const currency = lane.currency?.trim().toUpperCase();
-  if (!currency || !/^[A-Z]{3}$/.test(currency)) return moneyExact(lane.bid_rate, null);
-  return `${moneyExact(lane.bid_rate, currency).replace(/^[A-Z]*\$/, "$")} ${currency}`;
+  if (!currency || !/^[A-Z]{3}$/.test(currency)) return storedBidAmount(lane.bid_rate, null);
+  return `${storedBidAmount(lane.bid_rate, currency).replace(/^[A-Z]*\$/, "$")} ${currency}`;
 };
 
 /** Why a lane can't be priced here, in the order the server checks it. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ResumenEvento } from "../src/dominio/tipos";
 import { folioCorto, grupoDe, nombreEvento, porUrgencia, resumenRutas, shipperAparte } from "../src/ui/eventosVista";
-import { dinero } from "../src/ui/comun";
+import { dinero, dineroOferta } from "../src/ui/comun";
 
 const ev = (x: Partial<ResumenEvento>): ResumenEvento => ({ id: "e", folio: "RFx-1", nombre: "Evento", shipper: "Owens Illinois", estado: "abierto", plazo: "2026-11-10", prueba: false, rutas: [], ofertas: 0, participaciones: 0, ...x });
 
@@ -51,6 +51,10 @@ describe("un mismo nombre y folio legible (recorrido 22-nov)", () => {
 
 describe("dinero", () => {
   it("dos decimales cuando hay centavos, ninguno si es entero", () => {
+    expect(dineroOferta(17.125, null)).toBe("17.125 (moneda sin declarar)");
+    expect(dineroOferta(17.125, "CAD")).toBe("17.125 CAD");
+    expect(dineroOferta(17.5, "CAD")).toBe("17.50 CAD");
+    expect(dinero(17.125, "CAD")).toBe("17.13 CAD");
     expect(dinero(4501.7)).toBe("4,501.70 USD");
     expect(dinero(4000)).toBe("4,000 USD");
     expect(dinero(null)).toBe("—");

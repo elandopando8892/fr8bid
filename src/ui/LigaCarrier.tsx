@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorApi } from "../cliente/api";
 import { leerMonto, monedaDistinta } from "../dominio/montos";
 import { describirModelo, eleccionModeloCarrier, modeloEfectivo, modelosAceptados, nombreModelo } from "../dominio/modelo";
-import { aCarga, Confirmar, dinero, EstadoVista, fecha, Prueba, type Carga } from "./comun";
+import { aCarga, Confirmar, dineroOferta, EstadoVista, fecha, Prueba, type Carga } from "./comun";
 import { textoObjetivo } from "./condiciones";
 import { useSesion } from "./sesion";
 
@@ -111,7 +111,7 @@ export function LigaCarrier({ token }: { token: string }) {
         <div className="tarjeta">
           <h2>Tu oferta vigente</h2>
           <p>
-            {dinero(inv.bid_rate, inv.bid_currency ?? null)} all-in · {describirModelo({ modeloComercial: inv.commercial_model ? String(inv.commercial_model) : modeloEfectivo(null, aceptados), carrierSharePct: inv.carrier_share_pct ?? null, margenPct: inv.marksman_margin_pct ?? null })} · {inv.valid_through ? `vigente hasta ${fecha(inv.valid_through)}` : "sin vigencia"}
+            {dineroOferta(inv.bid_rate, inv.bid_currency ?? null)} all-in · {describirModelo({ modeloComercial: inv.commercial_model ? String(inv.commercial_model) : modeloEfectivo(null, aceptados), carrierSharePct: inv.carrier_share_pct ?? null, margenPct: inv.marksman_margin_pct ?? null })} · {inv.valid_through ? `vigente hasta ${fecha(inv.valid_through)}` : "sin vigencia"}
           </p>
           {inv.award_role && <p><b>Adjudicada como {inv.award_role === "primary" ? "primario" : "respaldo"}.</b></p>}
         </div>

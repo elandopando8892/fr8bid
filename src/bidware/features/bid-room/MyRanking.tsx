@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Empty, Pill, moneyExact } from "@/components/ui";
+import { Empty, Pill, moneyExact, storedBidAmount } from "@/components/ui";
 import { locale, useLang } from "@/i18n/language";
 import { q } from "@/i18n/bid-room-quote";
 import { o } from "@/i18n/bid-room-overview";
@@ -227,7 +227,7 @@ export function MyRanking({
                       {lane.lane_number != null && <span className="croom-num">{String(lane.lane_number)}</span>}
                       <span className="croom-route">{route(lane)}</span>
                     </td>
-                    <td className="mono">{lane.bid_rate != null ? moneyExact(lane.bid_rate, lane.currency || null) : "—"}</td>
+                    <td className="mono">{lane.bid_rate != null ? storedBidAmount(lane.bid_rate, lane.currency || null) : "—"}</td>
                     <td className="mono croom-soft" title={state?.error ?? undefined}>
                       {state?.error ? o("dist.unavailable") : distanceCell(d)}
                     </td>
@@ -277,7 +277,7 @@ export function MyRanking({
                   <tr key={r.rank} className={r.is_current ? "picked" : undefined}>
                     <td className="mono">#{r.rank}</td>
                     <td className="ellipsis">{r.is_current ? o("rank.you") : r.bidder}</td>
-                    <td className="mono">{r.amount != null ? moneyExact(r.amount, r.bid_currency || null) : "—"}</td>
+                    <td className="mono">{r.amount != null ? storedBidAmount(r.amount, r.bid_currency || null) : "—"}</td>
                     <td className="mono">{r.marketplace_score ?? "—"}</td>
                   </tr>
                 ))}

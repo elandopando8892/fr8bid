@@ -9,8 +9,8 @@ import type { AdjuntoLectura, AnexoTexto, CanalLectura, CorreoTraido, Lectura, T
 import { bytesBase64, MAX_ADJUNTOS_LECTURA, MAX_BYTES_ADJUNTOS, MAX_TEXTO_LECTURA, TIPOS_ADJUNTO } from "../dominio/lectura";
 import { cargarLecturas, combinarLecturas, correosPendientes, FALLO_GENERICO, guardarLecturas, lecturasPorRevisar, textoFallo, type LecturaGuardada } from "../dominio/lecturaAutomatica";
 import type { Desenlace } from "../dominio/bandeja";
-import type { CorreoRespuesta, Detalle, Participacion, Ruta } from "../dominio/tipos";
-import { Confirmar, dinero, plural } from "./comun";
+import type { CorreoRespuesta, Detalle, OfertaVersion, Participacion, Ruta } from "../dominio/tipos";
+import { Confirmar, dinero, dineroOferta, plural } from "./comun";
 import * as I from "./Iconos";
 import { useSesion } from "./sesion";
 import { leerMonto, monedaDistinta } from "../dominio/montos";
@@ -32,7 +32,9 @@ interface Fila {
   guardada: boolean; // este navegador vio que entró como versión: un reintento no la repite
   // Rateware ya tiene una oferta igual capturada por el equipo después del correo: puede ser esta (respuesta
   // perdida, otra persona u otro equipo) o una independiente. Lo decide quien revisa; no se marca sola.
-  posibleDuplicado: string | null;
+  capturasVistas: OfertaVersion[];
+  intentoPrevio?: Importe;
+  duplicadoAceptado: string | null;
 }
 
 const TIPO: Record<Lectura["tipo"], string> = { oferta: "Mandó oferta", rechazo: "Rechazó", pregunta: "Hizo una pregunta", otro: "Sin oferta" };
@@ -52,14 +54,17 @@ const capturable = (ruta: Ruta, p: Participacion) => !["preseleccionada", "decli
 const rutasLectura = (d: Detalle) => d.rutas.map((r) => ({ id: r.id, numero: r.numero, origen: r.origen, destino: r.destino, equipo: r.equipo, objetivo: r.objetivo }));
 const fecha = (en: string) => new Date(en).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Monterrey" });
 
-// Propuesta de la IA convertida en filas editables, solo en rutas donde ese carrier admite captura.
-// Oferta del equipo en Rateware, posterior al correo, con alguno de los importes que este borrador pudo
-// guardar (el de la IA, el editado o el de un intento cuya respuesta se perdió). Solo es un indicio.
+// Oferta del equipo en Rateware, posterior al correo, con el importe editado o el de un intento previo.
 type Importe = { tarifa: number; moneda: string };
-function coincidencia(p: Participacion | null, importes: Importe[], desde: string): string | null {
-  if (!p || !desde) return null;
-  const v = p.versiones.find((x) => x.fuente === "captura_equipo" && x.creadaEn >= desde && importes.some((i) => i.tarifa === x.tarifaAllIn && i.moneda === x.moneda));
-  return v ? `Rateware ya tiene una oferta de ${dinero(v.tarifaAllIn, v.moneda)} capturada por el equipo el ${fecha(v.creadaEn)}, después de este correo. Puede ser esta misma: revisa antes de guardar otra.` : null;
+const claveVersion = (v: OfertaVersion) => JSON.stringify([v.numero, v.creadaEn, v.huella]);
+
+// El detalle real puede traer solo la oferta vigente. Conservamos las capturas que este borrador ya vio.
+function conCapturasVistas(f: Fila, d: Detalle, desde: string): Fila {
+  if (!f.p || f.guardada || !desde) return f;
+  const p = d.rutas.find((r) => r.id === f.ruta.id)?.participaciones.find((p) => p.id === f.p!.id);
+  const nuevas = p?.versiones.filter((v) => v.fuente === "captura_equipo" && v.creadaEn >= desde
+    && !f.capturasVistas.some((anterior) => claveVersion(anterior) === claveVersion(v)));
+  return nuevas?.length ? { ...f, capturasVistas: [...f.capturasVistas, ...nuevas] } : f;
 }
 const importe = (tarifa: string, moneda: string): Importe[] => {
   const n = (leerMonto(tarifa) ?? NaN);
@@ -67,7 +72,7 @@ const importe = (tarifa: string, moneda: string): Importe[] => {
 };
 
 // previa: lo que este navegador recuerda de ese correo (rutas que entraron e intentos con su importe).
-function aFilas(d: Detalle, l: Lectura, carrierId: string, previa: LecturaGuardada | undefined, desde = ""): Fila[] {
+function aFilas(d: Detalle, l: Lectura, carrierId: string, previa: LecturaGuardada | undefined): Fila[] {
   const guardadas = previa?.rutasGuardadas ?? [];
   return l.ofertas.flatMap((o) => {
     const ruta = d.rutas.find((r) => r.id === o.rutaId);
@@ -76,12 +81,10 @@ function aFilas(d: Detalle, l: Lectura, carrierId: string, previa: LecturaGuarda
     const sirve = p && capturable(ruta, p) ? p : null;
     const moneda = o.monedaVerificada === true ? o.moneda || "" : "";
     const ya = guardadas.includes(ruta.id);
-    const intento = previa?.intentos?.[ruta.id];
-    const posible = ya ? null : coincidencia(p, [...importe(o.tarifa === null ? "" : String(o.tarifa), moneda), ...(intento ? [intento] : [])], desde);
     return [{
       ruta,
       p: sirve,
-      incluir: Boolean(sirve) && o.tarifa !== null && !ya && !posible,
+      incluir: Boolean(sirve) && o.tarifa !== null && !ya,
       tarifa: o.tarifa === null ? "" : String(o.tarifa),
       moneda,
       vigencia: o.vigencia || "",
@@ -91,7 +94,9 @@ function aFilas(d: Detalle, l: Lectura, carrierId: string, previa: LecturaGuarda
       cita: o.cita,
       dudas: o.dudas,
       guardada: ya,
-      posibleDuplicado: posible
+      capturasVistas: [],
+      intentoPrevio: previa?.intentos?.[ruta.id],
+      duplicadoAceptado: null
     }];
   });
 }
@@ -217,20 +222,12 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d.evento.id, d.evento.estado, d.respuestas, s.rol, intento]);
 
-  // Después de cada intento la página relee el evento: lo que Rateware ya tiene (aunque la respuesta se haya
-  // perdido) se marca como guardado y no se vuelve a ofrecer.
   useEffect(() => {
-    if (!desde) return;
-    setFilas((xs) => {
-      const nuevas = xs.map((x) => {
-        if (x.guardada || x.posibleDuplicado || !x.p) return x;
-        const fresca = d.rutas.find((r) => r.id === x.ruta.id)?.participaciones.find((p) => p.id === x.p!.id) ?? null;
-        const posible = coincidencia(fresca, importe(x.tarifa, x.moneda), desde);
-        return posible ? { ...x, posibleDuplicado: posible, incluir: false } : x;
-      });
-      return nuevas.some((x, i) => x !== xs[i]) ? nuevas : xs;
+    setFilas((filas) => {
+      const vistas = filas.map((f) => conCapturasVistas(f, d, desde));
+      return vistas.some((f, i) => f !== filas[i]) ? vistas : filas;
     });
-  }, [d, desde]);
+  }, [d, desde, lectura]);
 
   // Llegó desde la bandeja: abre ese borrador (o el correo, si la IA no pudo leerlo) una sola vez.
   useEffect(() => {
@@ -312,7 +309,7 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
     setError(null);
     setLectura(g.lectura);
     setDesde(g.en);
-    setFilas(aFilas(d, g.lectura!, g.carrierId, cargarLecturas(d.evento.id)[g.correoId], g.en));
+    setFilas(aFilas(d, g.lectura!, g.carrierId, cargarLecturas(d.evento.id)[g.correoId]));
     setRevisando(g);
     setAbierto(true);
   };
@@ -425,7 +422,7 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
       const l = await s.api.leerRespuesta({ texto, canal, carrier, adjuntos, anexos, rutas: rutasLectura(d) });
       setLectura(l);
       const correoId = traido?.id ?? revisando?.correoId;
-      setFilas(aFilas(d, l, carrierId, correoId ? cargarLecturas(d.evento.id)[correoId] : undefined, desde));
+      setFilas(aFilas(d, l, carrierId, correoId ? cargarLecturas(d.evento.id)[correoId] : undefined));
     } catch (e) {
       setError(e instanceof ErrorApi ? e.message : "La IA no pudo leer esta respuesta. Captúrala a mano.");
     } finally {
@@ -449,10 +446,19 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
     guardarLecturas(d.evento.id, todas);
     setLeidas(todas);
   };
-  const cambiar = (i: number, c: Partial<Fila>) => setFilas(filas.map((f, j) => (j === i ? { ...f, ...c } : f)));
+  const cambiar = (i: number, c: Partial<Fila>) => setFilas((actuales) => actuales.map((f, j) => j === i ? { ...f, ...c } : f));
   const numero = (x: string) => (x.trim() === "" ? null : Number(x));
   const valida = (f: Fila) => (leerMonto(f.tarifa) ?? NaN) > 0 && Boolean(f.moneda) && !monedaDistinta(f.tarifa, f.moneda) && [f.capacidad, f.transito].every((x) => x.trim() === "" || Number.isFinite(Number(x)));
-  const elegidas = filas.filter((f) => f.incluir && f.p && !f.guardada);
+  // La misma selección alimenta la casilla y la confirmación, incluso si el detalle se actualiza mientras está abierto.
+  const revisadas = filas.map((fila) => {
+    const f = conCapturasVistas(fila, d, desde);
+    const importes = importe(f.tarifa, f.moneda);
+    if (f.intentoPrevio) importes.push(f.intentoPrevio);
+    const duplicado = f.capturasVistas.filter((v) => importes.some((i) => i.tarifa === v.tarifaAllIn && i.moneda === v.moneda)).at(-1);
+    const clave = duplicado ? claveVersion(duplicado) : null;
+    return { ...f, duplicado, clave, incluir: f.incluir && (!clave || clave === f.duplicadoAceptado) };
+  });
+  const elegidas = revisadas.filter((f) => f.incluir && f.p && !f.guardada);
   const yaGuardadas = filas.filter((f) => f.guardada).length;
   // Rechazo o pregunta: sale de los intentos en las rutas donde aún no oferta.
   const sinOferta = d.rutas.flatMap((r) => r.participaciones.filter((p) => p.carrierId === carrierId && !p.versiones.length && ["invitada", "vista"].includes(p.estado)));
@@ -526,23 +532,23 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
           {lectura.recortado && <p className="tenue">No se leyó el correo citado (nuestra invitación con el objetivo).</p>}
           {lectura.dudas.length > 0 && <ul className="tenue">{lectura.dudas.map((x, i) => <li key={i}>{x}</li>)}</ul>}
 
-          {filas.map((f, i) => (
+          {revisadas.map((f, i) => (
             <div key={f.ruta.id} className="aviso-caja atencion">
               <label className="fila-icono">
-                <input type="checkbox" checked={f.incluir} disabled={!f.p || f.guardada} onChange={(e) => cambiar(i, { incluir: e.target.checked })} />
+                <input type="checkbox" checked={f.incluir} disabled={!f.p || f.guardada} onChange={(e) => cambiar(i, { incluir: e.target.checked, duplicadoAceptado: e.target.checked ? f.clave : null })} />
                 <strong>Ruta {f.ruta.numero} · {f.ruta.origen} → {f.ruta.destino}</strong>
               </label>
               {!f.p && <p className="tenue">{carrier} no tiene una invitación capturable en esta ruta.</p>}
               {f.guardada && <p className="tenue">Ya guardada como nueva versión.</p>}
-              {!f.guardada && f.posibleDuplicado && <p className="nota" role="note">{f.posibleDuplicado}</p>}
+              {!f.guardada && f.duplicado && <p className="nota" role="note">Rateware ya tiene una oferta de {dineroOferta(f.duplicado.tarifaAllIn, f.duplicado.moneda)} capturada por el equipo el {fecha(f.duplicado.creadaEn)}, después de este correo. Puede ser esta misma: revisa antes de guardar otra.</p>}
               {f.cita && <p className="tenue">«{f.cita}»</p>}
               {f.dudas.length > 0 && <ul>{f.dudas.map((x, j) => <li key={j}>{x}</li>)}</ul>}
               {f.p && !f.guardada && (
                 <>
                   <div className="rejilla">
-                    <label className="campo"><span>Tarifa all-in</span><input inputMode="decimal" value={f.tarifa} onChange={(e) => cambiar(i, { tarifa: e.target.value })} /></label>
+                    <label className="campo"><span>Tarifa all-in</span><input inputMode="decimal" value={f.tarifa} onChange={(e) => cambiar(i, { tarifa: e.target.value, duplicadoAceptado: null })} /></label>
                     <label className="campo"><span>Moneda</span>
-                      <select value={f.moneda} onChange={(e) => cambiar(i, { moneda: e.target.value })}><option value="">Elige…</option><option>USD</option><option>MXN</option></select>
+                      <select value={f.moneda} onChange={(e) => cambiar(i, { moneda: e.target.value, duplicadoAceptado: null })}><option value="">Elige…</option><option>USD</option><option>MXN</option></select>
                     </label>
                     {monedaDistinta(f.tarifa, f.moneda) && <p className="error" role="alert">{monedaDistinta(f.tarifa, f.moneda)}</p>}
                     <label className="campo"><span>Vigente hasta</span><input type="date" value={f.vigencia} onChange={(e) => cambiar(i, { vigencia: e.target.value })} /></label>
@@ -559,6 +565,7 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
             {filas.length > 0 && (
               <Confirmar
                 etiqueta={`Guardar ${plural(elegidas.length, "oferta")} como nueva versión`}
+                firma={JSON.stringify(elegidas.map((f) => [f.ruta.id, f.tarifa, f.moneda, f.vigencia, f.capacidad, f.transito, f.notas, f.clave]))}
                 deshabilitado={!elegidas.length || !elegidas.every(valida)}
                 advertencia={<>{carrier}: {elegidas.map((f) => `ruta ${f.ruta.numero}, ${dinero((leerMonto(f.tarifa) ?? NaN), f.moneda)}`).join("; ")}. Cada una queda como una versión más; las anteriores no cambian. {advertenciaReal}</>}
                 onConfirmar={async () => {
@@ -585,7 +592,7 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
                       recordar(f.ruta.id, { guardada: true });
                     }
                     hecho = true;
-                    quedan = filas.some((x) => x.p && !x.guardada && !elegidas.includes(x) && x.tarifa.trim() !== "");
+                    quedan = revisadas.some((x) => x.p && !x.guardada && !elegidas.includes(x) && x.tarifa.trim() !== "");
                     return elegidas.length;
                   }, (n) => `${plural(n, "oferta capturada", "ofertas capturadas")}.`);
                   // Si quedan rutas con tarifa sin guardar, el borrador sigue abierto: se guardan o se cierra

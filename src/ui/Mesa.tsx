@@ -42,7 +42,7 @@ import { NOMBRE_FAMILIA, type HistorialSegmento } from "../dominio/segmento";
 import { planearTandas, TAMANO_TANDA } from "../dominio/tandas";
 import type { Aviso, Detalle, EntregaLocal, ModeloComercial, OfertaVersion, Participacion, Recibo, Ruta } from "../dominio/tipos";
 import { EditorCondiciones, ListaCondiciones, MatrizCondiciones } from "./condiciones";
-import { aCarga, avisar, Confirmar, Desactualizado, dinero, EstadoVista, fecha, Liga, plural, Prueba, type Carga } from "./comun";
+import { aCarga, avisar, Confirmar, Desactualizado, dinero, dineroOferta, EstadoVista, fecha, Liga, plural, Prueba, type Carga } from "./comun";
 import { useSesion } from "./sesion";
 import { ReportarFr8Desk } from "./fr8desk";
 import { pluralize } from "../bidware/i18n/language";
@@ -1867,7 +1867,7 @@ function ResumenOfertas({ d, ctx, accion, onVerRuta }: { d: Detalle; ctx: Contex
                   <td data-etiqueta="Ruta"><a href={`#ruta-${x.ruta.numero}`} onClick={(e) => { e.preventDefault(); onVerRuta(x.ruta.numero); }}>{x.ruta.numero} · {x.ruta.origen} → {x.ruta.destino}</a></td>
                   <td data-etiqueta="Ofertas">{x.ofertas || <span className="tenue">0</span>}{x.otraMoneda > 0 && <span className="tenue" title="La moneda de la oferta es distinta a la de la ruta o falta declararla"> · {x.otraMoneda} sin comparar</span>}</td>
                   <td data-etiqueta="Más baja">
-                    {x.masBaja ? <><b>{x.masBaja.p.carrier}</b> · <span className="mono">{dinero(x.masBaja.allIn, x.masBaja.moneda)}</span>{x.masBaja.sinVigencia && <span className="alerta"> · sin vigencia</span>}{x.masBaja.vencida && <span className="alerta"> · vencida</span>}</> : "—"}
+                    {x.masBaja ? <><b>{x.masBaja.p.carrier}</b> · <span className="mono">{dineroOferta(x.masBaja.allIn, x.masBaja.moneda)}</span>{x.masBaja.sinVigencia && <span className="alerta"> · sin vigencia</span>}{x.masBaja.vencida && <span className="alerta"> · vencida</span>}</> : "—"}
                   </td>
                   <td data-etiqueta="Contra objetivo" className={x.porArriba ? "alerta" : ""}>
                     {x.contraObjetivo === null ? "—" : `${x.porArriba ? "+" : x.contraObjetivo < 0 ? "−" : "±"}${Math.abs(x.contraObjetivo)} %`}
@@ -1878,7 +1878,7 @@ function ResumenOfertas({ d, ctx, accion, onVerRuta }: { d: Detalle; ctx: Contex
                       : !enLote
                         ? <span className="tenue">—</span>
                         : prop?.p
-                        ? (fueraDelLote.has(x.ruta.id) ? <span className="tenue">La decides en su ruta</span> : <><b>{prop.p.carrier}</b>{prop.p.id === x.masBaja?.p.id ? <span className="tenue"> · la más baja</span> : (() => { const v = versionVigente(prop.p); return v ? <> · <span className="mono">{dinero(v.tarifaAllIn, v.moneda)}</span></> : null; })()}</>)
+                        ? (fueraDelLote.has(x.ruta.id) ? <span className="tenue">La decides en su ruta</span> : <><b>{prop.p.carrier}</b>{prop.p.id === x.masBaja?.p.id ? <span className="tenue"> · la más baja</span> : (() => { const v = versionVigente(prop.p); return v ? <> · <span className="mono">{dineroOferta(v.tarifaAllIn, v.moneda)}</span></> : null; })()}</>)
                         : prop
                           ? <span className="tenue">En su ruta: {prop.motivo}</span>
                           : <span className="tenue">—</span>}
@@ -1938,7 +1938,7 @@ function ResumenOfertas({ d, ctx, accion, onVerRuta }: { d: Detalle; ctx: Contex
             etiqueta={`Adjudicar ${plural(lote.length, "ruta")} como primario`}
             deshabilitado={!lote.length || !m.motivo || faltaVersion || adjudicacion.pendiente}
             firma={JSON.stringify([m.motivo, lote.map((x) => [x.ruta.id, x.p!.id, versionVigente(x.p!)?.huella ?? null, x.p!.actualizadaEn])])}
-            advertencia={<>Se adjudican {lote.map((x) => { const v = versionVigente(x.p!)!; return `ruta ${x.ruta.numero} a ${x.p!.carrier} por ${dinero(v.tarifaAllIn, v.moneda)} (versión ${v.numero})`; }).join(", ")}. No se envía nada al carrier; el aviso se desbloquea con el recibo de Rateware. {ADVERTENCIA_REAL(s, d)}</>}
+            advertencia={<>Se adjudican {lote.map((x) => { const v = versionVigente(x.p!)!; return `ruta ${x.ruta.numero} a ${x.p!.carrier} por ${dineroOferta(v.tarifaAllIn, v.moneda)} (versión ${v.numero})`; }).join(", ")}. No se envía nada al carrier; el aviso se desbloquea con el recibo de Rateware. {ADVERTENCIA_REAL(s, d)}</>}
             onConfirmar={() =>
               accion(async () => {
                 let hechas = 0;
@@ -2041,12 +2041,12 @@ function FilaOferta({ p, ruta, mejor = false, totalRubros, conCapacidad = true, 
         {p.rol && <span className="pill ok-pill">{p.rol}</span>}
         <div className="acciones-fila">
           <button className="btn-texto" onClick={(e) => { e.stopPropagation(); onHistorial(); }} title={`Versión ${v.numero} de la oferta`}>
-            {anterior ? `Versión ${v.numero} · antes ${dinero(anterior.tarifaAllIn, anterior.moneda)}` : `Versión ${v.numero} · historial`}
+            {anterior ? `Versión ${v.numero} · antes ${dineroOferta(anterior.tarifaAllIn, anterior.moneda)}` : `Versión ${v.numero} · historial`}
           </button>
         </div>
       </td>
       <td data-etiqueta="All-in">
-        <span className="cifra">{dinero(v.tarifaAllIn, v.moneda)}</span>
+        <span className="cifra">{dineroOferta(v.tarifaAllIn, v.moneda)}</span>
         {contraObjetivo !== null && <span className={`delta ${enObjetivo ? "bajo" : "sobre"}`} title="Contra el objetivo de la ruta">{!enObjetivo ? "+" : contraObjetivo < 0 ? "−" : "±"}{Math.abs(contraObjetivo)} %</span>}
         {v.modeloComercial
           ? <div className="tenue" title={describirModelo(v)}>{modeloEnFila(v)}{modeloFuera && <span className="alerta" title="El evento ya no acepta este modelo comercial"> · el evento ya no lo acepta</span>}</div>
@@ -2223,7 +2223,7 @@ function Historial({ p, d, ctx, accion }: { p: Participacion; d: Detalle; ctx: C
           const cambios = anterior ? cambiosComerciales(anterior, v) : [];
           return (
             <li key={v.numero}>
-              v{v.numero} · {dinero(v.tarifaAllIn, v.moneda)} · {describirModelo(v)} · {v.fuente === "portal_carrier" ? "portal del carrier" : "captura del equipo"} · {fecha(v.creadaEn)}
+              v{v.numero} · {dineroOferta(v.tarifaAllIn, v.moneda)} · {describirModelo(v)} · {v.fuente === "portal_carrier" ? "portal del carrier" : "captura del equipo"} · {fecha(v.creadaEn)}
               {v.esFinal && " · oferta final"}
               {v.nota && <> · nota: «{v.nota}»</>} <span className="mono tenue">#{v.huella.slice(0, 8)}</span>
               {cambios.length > 0 && <div className="tenue">Cambió: {cambios.join("; ")}</div>}
@@ -2274,7 +2274,7 @@ function DefinirModelo({ d, p, accion }: { d: Detalle; p: Participacion; accion:
         {modelo && <label className="campo"><span>{ETIQUETA_PCT(modelo)}</span><input inputMode="decimal" placeholder="opcional" value={texto} onChange={(e) => setTexto(e.target.value)} /></label>}
       </div>
       {pct === "mal" && <p className="error">El porcentaje va de 0 a 100.</p>}
-      {venta && <p className="tenue">Venta al shipper: {dinero(venta.venta, v.moneda)}{venta.porDefecto ? ` (con el ${venta.pct} % por defecto)` : ""}. El all-in de {dinero(v.tarifaAllIn, v.moneda)} no cambia.</p>}
+      {venta && <p className="tenue">Venta al shipper: {dinero(venta.venta, v.moneda)}{venta.porDefecto ? ` (con el ${venta.pct} % por defecto)` : ""}. El all-in de {dineroOferta(v.tarifaAllIn, v.moneda)} no cambia.</p>}
       {!p.actualizadaEn && <p className="error">No se pudo leer la versión de esta oferta: vuelve a cargar el evento.</p>}
       <div className="fila-botones">
         <Confirmar
@@ -2307,7 +2307,7 @@ function FormAdjudicar({ d, ruta, sel, rol, ctx, accion }: { d: Detalle; ruta: R
     <div className={rol === "respaldo" ? "aviso-caja" : ""}>
       <h3>{revalidar ? "Revalidar" : "Adjudicar"} {rol}</h3>
       <p>
-        <b>{sel.carrier}</b> · {dinero(v?.tarifaAllIn, v?.moneda)} all-in · v{v?.numero}
+        <b>{sel.carrier}</b> · {dineroOferta(v?.tarifaAllIn, v?.moneda)} all-in · v{v?.numero}
       </p>
       {v && <p className="tenue ayuda">{describirModelo(v)}. Se adjudica el all-in; el porcentaje no lo modifica.</p>}
       {v && !v.modeloComercial && puedeDefinirModelo(d, sel, ctx) && <DefinirModelo key={`${sel.id}-${sel.actualizadaEn}`} d={d} p={sel} accion={accion} />}
@@ -2325,7 +2325,7 @@ function FormAdjudicar({ d, ruta, sel, rol, ctx, accion }: { d: Detalle; ruta: R
         etiqueta={`${revalidar ? "Revalidar" : "Adjudicar"} como ${rol}`}
         deshabilitado={!v || !sel.actualizadaEn || !puedeAdjudicar(candados, confirmaVigencia) || !motivo || adjudicacion.pendiente}
         firma={JSON.stringify([d.evento.id, sel.id, rol, sel.actualizadaEn, v?.huella, motivo, confirmaVigencia])}
-        advertencia={<>{revalidar ? "Se revalida" : "Se adjudica"} la oferta v{v?.numero} de {sel.carrier} por {dinero(v?.tarifaAllIn, v?.moneda)} como {rol}. El aviso al carrier se desbloquea cuando Rateware entregue el recibo. {ADVERTENCIA_REAL(s, d)}</>}
+        advertencia={<>{revalidar ? "Se revalida" : "Se adjudica"} la oferta v{v?.numero} de {sel.carrier} por {dineroOferta(v?.tarifaAllIn, v?.moneda)} como {rol}. El aviso al carrier se desbloquea cuando Rateware entregue el recibo. {ADVERTENCIA_REAL(s, d)}</>}
         onConfirmar={() =>
           accion(
             () =>
@@ -2349,10 +2349,10 @@ function FormAdjudicar({ d, ruta, sel, rol, ctx, accion }: { d: Detalle; ruta: R
 function resumenAdjudicacion(p: Participacion): string {
   if (p.operacionEvidencia) {
     const v = versionVigente(p);
-    if (v) return `Oferta vigente ${dinero(v.tarifaAllIn, v.moneda)}. Rateware comprueba la versión adjudicada al entregar.`;
+    if (v) return `Oferta vigente ${dineroOferta(v.tarifaAllIn, v.moneda)}. Rateware comprueba la versión adjudicada al entregar.`;
   }
   const v = p.versiones.find((x) => x.numero === p.adjudicada?.numero);
-  return v ? `v${v.numero} · ${dinero(v.tarifaAllIn, v.moneda)}` : "Versión adjudicada por revisar";
+  return v ? `v${v.numero} · ${dineroOferta(v.tarifaAllIn, v.moneda)}` : "Versión adjudicada por revisar";
 }
 
 function Respaldo({ d, ruta, p, ctx, accion }: { d: Detalle; ruta: Ruta; p: Participacion; ctx: Contexto; accion: Props["accion"] }) {
@@ -2389,7 +2389,7 @@ function PrimarioActual({ d, ruta, p, ctx, accion }: { d: Detalle; ruta: Ruta; p
       {bloqueoVersionEntrega(p) === "sin_version" && <div className="estado estado-error" role="alert">Revisa la adjudicación y las fechas de sus ofertas. No se puede identificar la versión adjudicada con certeza.</div>}
       {reciente && (
         <div className="estado estado-viejo">
-          Hay una versión más reciente (v{reciente.numero}, {dinero(reciente.tarifaAllIn, reciente.moneda)}). Revisa la oferta vigente y revalídala para conservar a este primario.
+          Hay una versión más reciente (v{reciente.numero}, {dineroOferta(reciente.tarifaAllIn, reciente.moneda)}). Revisa la oferta vigente y revalídala para conservar a este primario.
         </div>
       )}
       {!p.entregadaEn && ctx.rol === "admin" && respaldosActivos(ruta).length > 0 && (
@@ -2553,7 +2553,7 @@ function OfrecerRespaldo({ d, ctx, accion, abierta, setAbierta }: { d: Detalle; 
                 <option value="">Elige un carrier…</option>
                 {opciones.map((p) => {
                   const v = versionVigente(p)!;
-                  return <option key={p.id} value={p.id}>{p.carrier} · {dinero(v.tarifaAllIn, v.moneda)}{p === sugerida ? " (menor tarifa disponible)" : ""}</option>;
+                  return <option key={p.id} value={p.id}>{p.carrier} · {dineroOferta(v.tarifaAllIn, v.moneda)}{p === sugerida ? " (menor tarifa disponible)" : ""}</option>;
                 })}
               </select>
             </label>
@@ -2748,7 +2748,7 @@ function Cadena({ d, recibo, entrega, incrustada = false }: { d: Detalle; recibo
         return (
           <ol key={p.id}>
             <li>necesidad → evento {d.evento.folio} → ruta</li>
-            <li>oferta v{v?.numero} {p.carrier} · {dinero(v?.tarifaAllIn, v?.moneda)} · <span className="mono">#{v?.huella.slice(0, 8)}</span></li>
+            <li>oferta v{v?.numero} {p.carrier} · {dineroOferta(v?.tarifaAllIn, v?.moneda)} · <span className="mono">#{v?.huella.slice(0, 8)}</span></li>
             <li>adjudicación · {p.motivo} · {p.adjudicada?.por}</li>
             <li>entrega · operación <span className="mono">{(recibo?.operationId ?? entrega.operationId ?? "").slice(0, 8) || "registrada en Rateware"}</span> · recibo {fecha(recibo?.momento ?? p.entregadaEn)}</li>
             <li>aviso · {a ? `${a.estado} · versión ${fecha(a.version)}` : "pendiente"}</li>

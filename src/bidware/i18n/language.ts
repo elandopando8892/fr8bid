@@ -110,6 +110,13 @@ export function translator<T extends Copy>(copy: T) {
   };
 }
 
+/** Persisted offers can predate the limit of two decimal places for new bids. */
+export function storedBidDigits(value: number): Intl.NumberFormatOptions {
+  return /^-?\d+\.\d$/.test(String(value))
+    ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+    : { maximumSignificantDigits: 21 };
+}
+
 /** Locale-aware numbers with the currency symbols already used by the ES UI. */
 export function formatCurrency(value: number, currency: string, options: Intl.NumberFormatOptions = {}) {
   const formatter = new Intl.NumberFormat(locale(), { style: "currency", currency, ...options });
