@@ -1,4 +1,6 @@
 import { tr } from "@/i18n/rfx-admin";
+import { q } from "@/i18n/bid-room-quote";
+import { leerCantidad, leerMonto, monedaEscrita } from "../../../dominio/montos";
 import { followupText } from "@/i18n/response-followup";
 import { useLang, locale, getLang } from "@/i18n/language";
 import { useMemo, useState } from "react";
@@ -6,7 +8,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
 import { confirmAsync, promptAsync } from "@/components/confirm";
 import { useAsync } from "@/components/useAsync";
-import { Dialog, Empty, ErrorBanner, InfoBanner, Pill, Spinner, TopBar, dateShort } from "@/components/ui";
+import { Dialog, Empty, ErrorBanner, InfoBanner, Pill, Spinner, TopBar, dateShort, moneyExact } from "@/components/ui";
 import { NEED_REASON } from "@/lib/roles";
 import {
   applyBidFromChat,
@@ -440,33 +442,37 @@ function NewConversationDialog({
   );
 }
 
-function ApplyBidDialog({
+export function ApplyBidDialog({
   thread,
   onClose,
   onApply,
 }: {
   thread: ChatThread;
   onClose: () => void;
-  onApply: (bid: { bid_rate: number; currency: string; weekly_capacity: number | null; transit_days: number | null; notes: string | null }) => Promise<void>;
+  onApply: (bid: { bid_rate: number; currency: string; bid_currency: string; weekly_capacity: number | null; transit_days: number | null; notes: string | null }) => Promise<void>;
 }) {
   useLang();
   const [rate, setRate] = useState("");
-  const [currency, setCurrency] = useState("USD");
+  const [currency, setCurrency] = useState("");
   const [capacity, setCapacity] = useState("");
   const [transit, setTransit] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const num = (value: string) => (value.trim() === "" ? null : Number(value.replace(/,/g, "")));
-  const bid = num(rate);
-  const ok = bid !== null && Number.isFinite(bid) && bid > 0 && [num(capacity), num(transit)].every((n) => n === null || Number.isFinite(n));
+  const bid = leerMonto(rate);
+  const weeklyCapacity = leerCantidad(capacity);
+  const transitDays = leerCantidad(transit);
+  const written = monedaEscrita(rate);
+  const mismatch = written && currency && written !== currency;
+  const ok = currency !== "" && !mismatch && bid !== null && Number.isFinite(bid) && bid > 0
+    && [weeklyCapacity, transitDays].every(n => n === null || Number.isFinite(n));
 
   async function apply() {
     if (!ok) return;
     setBusy(true);
     setError(null);
     try {
-      await onApply({ bid_rate: bid!, currency, weekly_capacity: num(capacity), transit_days: num(transit), notes: notes.trim() || null });
+      await onApply({ bid_rate: bid!, currency, bid_currency: currency, weekly_capacity: weeklyCapacity, transit_days: transitDays, notes: notes.trim() || null });
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -494,11 +500,16 @@ function ApplyBidDialog({
         <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
           <label className="field" style={{ flex: 1 }}>
             <span>{tr("text269")}</span>
-            <input value={rate} inputMode="decimal" onChange={(e) => setRate(e.target.value)} />
+            <input value={rate} inputMode="decimal" onChange={(e) => setRate(e.target.value)} aria-describedby="chat-bid-preview" />
+            <small id="chat-bid-preview" aria-live="polite">
+              {bid === null ? "" : !Number.isFinite(bid) ? q("form.rateUnclear") : !currency ? q("form.chooseCurrency")
+                : mismatch ? q("problem.currencyMismatch", written, currency) : tr("bidAmountPreview", `${moneyExact(bid, currency)} ${currency}`)}
+            </small>
           </label>
           <label className="field" style={{ width: 110 }}>
             <span>{tr("text057")}</span>
-            <select value={currency} onChange={(e) => setCurrency(e.target.value)}>
+            <select required value={currency} onChange={(e) => setCurrency(e.target.value)}>
+              <option value="">—</option>
               <option value="USD">USD</option>
               <option value="MXN">MXN</option>
               <option value="CAD">CAD</option>

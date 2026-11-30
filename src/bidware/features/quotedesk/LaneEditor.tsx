@@ -709,6 +709,7 @@ export function LaneEditor({
         <button className="qd-wide" disabled={locked} onClick={() => setModal(true)}>
           {tr("text088")}</button>
         {preview.problem && <p className="qd-error">{preview.problem}</p>}
+        {preview.warning && <p className="qd-muted qd-small" role="status">{preview.warning}</p>}
         <label className="field" style={{ marginTop: 12 }}>
           <span>{tr("text089")}</span>
           <textarea rows={2} value={draft.notes} disabled={locked} onChange={(e) => set({ notes: e.target.value })} />

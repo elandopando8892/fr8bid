@@ -84,7 +84,11 @@ export function conOferta(ruta: Ruta): Participacion[] {
 }
 
 export function primario(ruta: Ruta): Participacion | null {
-  return ruta.participaciones.find((p) => p.rol === "primario") ?? null;
+  return activas(ruta).find((p) => p.rol === "primario") ?? null;
+}
+
+export function respaldosActivos(ruta: Ruta): Participacion[] {
+  return activas(ruta).filter((p) => p.rol === "respaldo");
 }
 
 export function rutaDecidida(ruta: Ruta): boolean {
@@ -109,22 +113,39 @@ export function versionMasReciente(p: Participacion): OfertaVersion | null {
   return vigente.numero > p.adjudicada.numero ? vigente : null;
 }
 
+export function bloqueoVersionEntrega(p: Participacion): "sin_version" | "cambio" | "sin_moneda" | null {
+  const vigente = versionVigente(p);
+  if (!vigente) return "sin_version";
+  // Con evidencia registrada, la RPC coteja la decisión bajo bloqueo en el mismo commit.
+  if (!p.operacionEvidencia) {
+    if (!p.adjudicada) return "sin_version";
+    if (p.adjudicada.numero !== vigente.numero || p.adjudicada.huella !== vigente.huella) return "cambio";
+  }
+  return vigente.moneda ? null : "sin_moneda";
+}
+
 // Condiciones de ruta (R1): una obligatoria con «no cumple», sin respuesta o
 // contestada en una revisión anterior bloquea adjudicar; una deseable en esa
 // situación, o cualquier excepción, solo se marca.
 export function revisarCondiciones(ruta: Ruta, p: Participacion) {
   const bloquean: string[] = [];
   const marcadas: string[] = [];
+  const noAplica: string[] = [];
   let cumplidas = 0;
   for (const c of ruta.condiciones) {
     const r = p.condiciones[c.clave];
     const vieja = !r || r.revision === null || r.revision < c.revision;
     const falla = vieja || r.estado === "sin_respuesta" || r.estado === "no_puedo";
     if (falla) (c.obligatoria ? bloquean : marcadas).push(c.etiqueta);
+    // «No aplica» en una obligatoria no la cumple: el equipo tiene que confirmarlo con el carrier.
+    else if (r.estado === "no_aplica") {
+      (c.obligatoria ? bloquean : marcadas).push(c.etiqueta);
+      if (c.obligatoria) noAplica.push(c.etiqueta);
+    }
     else if (r.estado === "excepcion") marcadas.push(c.etiqueta);
     else cumplidas += 1;
   }
-  return { bloquean, marcadas, cumplidas, total: ruta.condiciones.length };
+  return { bloquean, marcadas, noAplica, cumplidas, total: ruta.condiciones.length };
 }
 
 // I3, I4 y D4, a la vista antes de pulsar «Adjudicar».
@@ -141,6 +162,7 @@ export function candadosAdjudicacion(
   const cerrado = detalle.evento.estado === "cerrado";
   const entregado = entregaConfirmada(detalle, ctx.entrega);
   const candados: Candado[] = [
+    ...(p.estado === "excluida" ? [{ regla: "I3", ok: false, texto: "La participación está archivada" }] : []),
     { regla: "I3", ok: cerrado, texto: cerrado ? "Evento cerrado a ofertas" : "El evento debe estar cerrado a ofertas" },
     { regla: "I3", ok: Boolean(v), texto: v ? `Versión vigente v${v.numero}` : "Sin oferta vigente" },
     // El modelo es opcional para el carrier (23-nov-2026): sin modelo propio y
@@ -164,11 +186,13 @@ export function candadosAdjudicacion(
     ...(ruta.condiciones.length
       ? [
           (() => {
-            const { bloquean } = revisarCondiciones(ruta, p);
+            const { bloquean, noAplica } = revisarCondiciones(ruta, p);
             return {
               regla: "I3",
               ok: bloquean.length === 0,
-              texto: bloquean.length ? `Condición obligatoria sin cumplir o por confirmar: ${bloquean.join(", ")}` : "Condiciones obligatorias cumplidas"
+              texto: bloquean.length
+                ? `Condición obligatoria sin cumplir o por confirmar: ${bloquean.join(", ")}${noAplica.length ? `. El carrier marcó «no aplica» en ${noAplica.join(", ")}. Su Bid Room todavía no le deja corregir condiciones de ruta, así que en esta ruta elige a otro carrier o déjala desierta.` : ""}`
+                : "Condiciones obligatorias cumplidas"
             };
           })()
         ]
@@ -216,7 +240,7 @@ export function propuestaPrimarios(detalle: Detalle, ctx: Contexto): PropuestaPr
       if (!libres.length) return { ruta, p: null, motivo: "sin ofertas" };
       // Importes en monedas distintas no se ordenan entre sí: esa ruta se
       // adjudica a mano.
-      if (libres.some((p) => versionVigente(p)!.moneda !== ruta.moneda)) return { ruta, p: null, motivo: "hay ofertas en otra moneda que la ruta: revisión a mano" };
+      if (!ruta.moneda || libres.some((p) => versionVigente(p)!.moneda !== ruta.moneda)) return { ruta, p: null, motivo: "otra moneda o moneda sin declarar: revisión a mano" };
       const filas = libres.sort((a, b) => versionVigente(a)!.tarifaAllIn - versionVigente(b)!.tarifaAllIn);
       const mejor = filas[0];
       if (puedeAdjudicar(candadosAdjudicacion(detalle, ruta, mejor, ctx, "primario"), false)) return { ruta, p: mejor };

@@ -138,7 +138,7 @@ export function describirModelo(v: Comercial): string {
 export function cambiosComerciales(antes: OfertaVersion, despues: OfertaVersion): string[] {
   const cambios: string[] = [];
   if (antes.tarifaAllIn !== despues.tarifaAllIn || antes.moneda !== despues.moneda)
-    cambios.push(`all-in ${antes.tarifaAllIn.toLocaleString("es-MX")} ${antes.moneda} → ${despues.tarifaAllIn.toLocaleString("es-MX")} ${despues.moneda}`);
+    cambios.push(`all-in ${antes.tarifaAllIn.toLocaleString("es-MX")} ${antes.moneda ?? "(moneda sin declarar)"} → ${despues.tarifaAllIn.toLocaleString("es-MX")} ${despues.moneda ?? "(moneda sin declarar)"}`);
   if (antes.modeloComercial !== despues.modeloComercial)
     cambios.push(`modelo ${nombreModelo(antes.modeloComercial)} → ${nombreModelo(despues.modeloComercial)}`);
   const a = porcentajeModelo(antes);

@@ -3113,6 +3113,15 @@ a.btn:hover {
 .croom-panel-sub:empty {
   display: none;
 }
+.croom-rate-preview {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted, #5b6470);
+}
+.croom-rate-preview.is-bad {
+  color: var(--danger, #b42318);
+}
 .croom-fields {
   display: flex;
   gap: 10px;

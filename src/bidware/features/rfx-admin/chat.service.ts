@@ -107,6 +107,7 @@ export const applyBidFromChat = (input: {
   vendorId: string;
   bid_rate: number;
   currency: string;
+  bid_currency?: string;
   weekly_capacity: number | null;
   transit_days: number | null;
   notes: string | null;
@@ -118,6 +119,7 @@ export const applyBidFromChat = (input: {
     vendor_id: input.vendorId,
     bid_rate: input.bid_rate,
     currency: input.currency,
+    ...(input.bid_currency !== undefined && { bid_currency: input.bid_currency }),
     weekly_capacity: input.weekly_capacity,
     transit_days: input.transit_days,
     notes: input.notes,

@@ -22,7 +22,7 @@ function fixture(legacy = false, rows: Record<string, unknown>[] = [notice], has
       let data: unknown;
       switch (b.action) {
         case "list_rfx_events": data = { [legacy ? "events" : "rows"]: [event, { ...event, id: protectedId }] }; break;
-        case "list_rfx_detail": data = { event, lanes: [{ id: "r1", lane_number: 1, invitations: [participant] }] }; break;
+        case "list_rfx_detail": data = { event, lanes: [{ id: "r1", lane_number: 1, invitations: [legacy ? participant : { ...participant, bid_currency: "USD" }] }] }; break;
         case "list_outreach_messages":
           expect(b.channel).toBe("email");
           data = { [legacy ? "messages" : "rows"]: rows, total: rows.length, has_more: hasMore }; break;
@@ -63,7 +63,8 @@ describe("lecturas compatibles con Rateware", () => {
     expect(d.avisos[0]).toMatchObject({ tipo: "adjudicacion", destinatario: notice.recipient_email, cuerpo: notice.text_body, reciboProveedor: notice.provider_message_id, version: notice.updated_at });
     expect(avisoDe(d, "p2", "adjudicacion")?.id).toBe("m1");
     expect(avisoDe(d, "ajena", "adjudicacion")).toBeNull();
-    expect(api.prepararEntrega(d).estado).toBe("preparada");
+    expect(d.rutas[0].participaciones[0].versiones[0]).toMatchObject({ tarifaAllIn: 1750, moneda: legacy ? null : "USD" });
+    expect(api.prepararEntrega(d).estado).toBe(legacy ? "sin_preparar" : "preparada");
     // Gmail (lo más lento) arranca primero para que la página no lo espere de último.
     expect(calls).toEqual(["list_rfx_events", "list_rfx_carrier_replies", "list_rfx_detail", "list_outreach_messages", "list_rfx_segment_confirmations", "list_rfx_lane_conditions", "list_rfx_invitation_wave_reviews"]);
     const reloaded = await api.detalle(event.id);

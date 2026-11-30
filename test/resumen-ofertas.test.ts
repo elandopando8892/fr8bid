@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { dentroDeObjetivo, masBajaComparable, modelosMixtos, ofertasOrdenadas, rangoRutas, resumenPorRuta } from "../src/dominio/resumenOfertas";
+import { detalle as mapearDetalle } from "../src/cliente/mapear";
+import { hojaComparativo } from "../src/dominio/exportar";
+import { propuestaPrimarios } from "../src/dominio/recorrido";
+import { proyeccionLoads } from "../src/dominio/loads";
+import { propuestaDelEvento } from "../src/dominio/propuesta";
+import { dentroDeObjetivo, masBajaComparable, modelosMixtos, ofertasOrdenadas, rangoRutas, respaldosDisponibles, resumenPorRuta } from "../src/dominio/resumenOfertas";
 import type { Detalle, OfertaVersion, Participacion, Ruta } from "../src/dominio/tipos";
 
 const version = (allIn: number, modelo = "cost_plus", vigencia: string | null = "2026-12-11"): OfertaVersion => ({
@@ -22,6 +27,94 @@ const detalle = (rutas: Ruta[]): Detalle => ({
 });
 
 describe("resumen de ofertas arriba de las rutas", () => {
+  it("permite elegir cualquier respaldo elegible y solo sugiere el menor entre tarifas comparables", () => {
+    const titular = { ...oferta("titular", version(99)), rol: "primario" as const };
+    const a = oferta("alfa", version(1200.50)), z = oferta("zeta", version(1100.75));
+    const otraDelTitular = oferta("titular", version(80));
+    const sinOferta = { ...oferta("vacia", version(0)), versiones: [] };
+    const r = ruta(1, null, [z, titular, a, otraDelTitular, sinOferta]);
+    expect(respaldosDisponibles(r)).toEqual({ opciones: [z, a], sugerida: z });
+    z.versiones[0].moneda = "MXN";
+    expect(respaldosDisponibles(r)).toEqual({ opciones: [a, z], sugerida: null });
+    z.rol = "respaldo";
+    expect(respaldosDisponibles(r)).toBeNull();
+  });
+
+  it("un respaldo archivado permite elegir otro hasta que haya un respaldo activo", () => {
+    const titular = { ...oferta("titular", version(100)), rol: "primario" as const };
+    const archivado = { ...oferta("anterior", version(90)), rol: "respaldo" as const, estado: "excluida" as const };
+    const candidata = oferta("candidata", version(110));
+    const r = ruta(1, null, [archivado, titular, candidata]);
+    expect(respaldosDisponibles(r)).toEqual({ opciones: [candidata], sugerida: candidata });
+    r.participaciones.push({ ...oferta("actual", version(120)), rol: "respaldo" });
+    expect(respaldosDisponibles(r)).toBeNull();
+  });
+
+  it("requiere un titular activo y usa su moneda aunque aparezca primero otro archivado", () => {
+    const archivado = { ...oferta("anterior", { ...version(90), moneda: "MXN" }), rol: "primario" as const, estado: "excluida" as const };
+    const candidata = oferta("candidata", version(110));
+    const r = ruta(1, null, [archivado, candidata]);
+    expect(respaldosDisponibles(r)).toBeNull();
+    r.participaciones.push({ ...oferta("actual", version(100)), rol: "primario" });
+    expect(respaldosDisponibles(r)).toEqual({ opciones: [candidata], sugerida: candidata });
+  });
+
+  it.each([
+    [undefined, undefined],
+    [null, "USD"],
+    [" usd ", ""],
+    ["USD", "   "],
+  ])("preserva la moneda sin declarar desde Rateware (ruta %s, ofertas %s)", (monedaRuta, monedaOferta) => {
+    const invitacion = (nombre: string, precio: number) => ({
+      id: nombre, vendor_id: nombre, vendors: { vendor_name: nombre }, invitation_status: "quoted",
+      bid_rate: precio, currency: "USD", bid_currency: monedaOferta, commercial_model: "brokerage", valid_through: "2027-01-01",
+      responded_at: "2026-11-20T00:00:00Z",
+    });
+    const titular = {
+      ...invitacion("Titular", 100), award_role: "primary", awarded_at: "2026-11-21T00:00:00Z", rateware_closeout_at: "2026-11-22T00:00:00Z",
+    };
+    const d = mapearDetalle({
+      event: { id: "sintetico", status: "closed" },
+      lanes: [{ id: "ruta", origin: "A", destination: "B", currency: monedaRuta, target_rate: 95,
+        invitations: [titular, invitacion("Zeta", 80), invitacion("Alfa", 120)] }],
+    });
+    const [r] = d.rutas;
+    const [t] = r.participaciones;
+    const codigoOferta = monedaOferta?.trim() || null;
+    expect(r.moneda).toBe(monedaRuta?.trim().toUpperCase() || null);
+    expect(t.versiones[0].moneda).toBe(codigoOferta);
+    expect(respaldosDisponibles(r)?.sugerida).toBeNull();
+    expect(respaldosDisponibles(r)?.opciones.map(p => p.carrier)).toEqual(["Alfa", "Zeta"]);
+    expect(masBajaComparable(r)).toBeNull();
+    expect(dentroDeObjetivo(80, r.objetivo, codigoOferta, r.moneda)).toBe(false);
+    expect(resumenPorRuta(d)[0]).toMatchObject({ ofertas: 3, masBaja: null, contraObjetivo: null, porArriba: false });
+
+    const filas = hojaComparativo(d, false).filas.slice(1);
+    if (!codigoOferta) {
+      expect(filas.map(f => [f[6], f[7], f[8], f[9]])).toEqual([[null, "Alfa", 120, null], [null, "Titular", 100, null], [null, "Zeta", 80, null]]);
+      expect(hojaComparativo(d, true).filas.slice(1).map(f => f[7])).toEqual([null, null, null]);
+      expect(propuestaDelEvento(d).faltan).toContainEqual({ numero: 1, motivo: "la oferta adjudicada no tiene moneda declarada" });
+      expect(proyeccionLoads(d, t.id)).toBeNull();
+    } else {
+      // Con moneda conocida entre ofertas, sí se pueden ordenar entre sí en el Excel.
+      expect(filas.map(f => [f[6], f[7], f[9]])).toEqual([[1, "Zeta", "USD"], [2, "Titular", "USD"], [3, "Alfa", "USD"]]);
+    }
+    t.rol = null;
+    expect(propuestaPrimarios(d, { rol: "admin", hoy: "2026-11-23", entrega: { estado: "sin_preparar", operationId: null, error: null } })[0].p).toBeNull();
+  });
+
+  it("usa la moneda acreditada en cada revisión sin trasladarla entre versiones", () => {
+    const d = mapearDetalle({
+      event: { id: "evento", status: "open" },
+      lanes: [{ id: "ruta", currency: "USD", invitations: [{ id: "p", bid_rate: 130, currency: "USD", bid_currency: "CAD", bid_revisions: [
+        { revision: 1, bid_rate: 101, currency: "USD" },
+        { revision: 2, bid_rate: 112, currency: "USD", bid_currency: "MXN" },
+        { revision: 3, bid_rate: 130, currency: "USD", bid_currency: null }
+      ] }] }]
+    });
+    expect(d.rutas[0].participaciones[0].versiones.map(v => [v.tarifaAllIn, v.moneda])).toEqual([[101, null], [112, "MXN"], [130, null]]);
+  });
+
   it("una fila por ruta con la más baja, contra objetivo y vigencia", () => {
     const d = detalle([
       ruta(1, 4000, [oferta("mj", version(4365.36)), oferta("omega", version(4505, "cost_plus", null))]),

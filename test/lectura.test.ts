@@ -10,13 +10,13 @@ const rutas: RutaLectura[] = [
   { id: "r1", numero: 1, origen: "Monterrey, NL", destino: "Laredo, TX", equipo: "Dry Van 53" },
   { id: "r2", numero: 2, origen: "Monterrey, NL", destino: "Dallas, TX", equipo: "Dry Van 53" }
 ];
-const correo = "Buen día, cotizamos MTY-Laredo en $1,250 USD y MTY-Dallas en 2,100.50 dlls, vigencia al 30 de noviembre. Cruce incluido.";
-const oferta = (extra: Record<string, unknown>) => ({ ruta_id: "r1", tarifa: 1250, moneda: "USD", vigencia: "2026-11-30", capacidad_semanal: null, dias_transito: null, notas: "Cruce incluido", cita: "MTY-Laredo en $1,250 USD", dudas: [], ...extra });
+const correo = "Buen día, cotizamos MTY-Laredo en $1,250.00 USD y MTY-Dallas en 2,100.50 USD, vigencia al 30 de noviembre. Cruce incluido.";
+const oferta = (extra: Record<string, unknown>) => ({ ruta_id: "r1", tarifa: 1250, moneda: "USD", vigencia: "2026-11-30", capacidad_semanal: null, dias_transito: null, notas: "Cruce incluido", cita: "MTY-Laredo en $1,250.00 USD", dudas: [], ...extra });
 
 describe("la tarifa tiene que estar en el texto", () => {
   it("reconoce el mismo número con separadores distintos", () => {
-    expect(tarifaEnTexto(1250, "en $1,250 USD")).toBe(true);
-    expect(tarifaEnTexto(1250, "1.250 dólares")).toBe(true);
+    expect(tarifaEnTexto(1250, "en $1,250 USD")).toBe(false);
+    expect(tarifaEnTexto(1250, "1.250 dólares")).toBe(false);
     expect(tarifaEnTexto(1250, "1 250 usd")).toBe(true);
     expect(tarifaEnTexto(2100.5, "2,100.50 dlls")).toBe(true);
     expect(tarifaEnTexto(1250, "1250")).toBe(true);
@@ -53,7 +53,7 @@ describe("aceptarLectura", () => {
   it("no supone moneda ni fecha", () => {
     const l = aceptarLectura(correo, rutas, { tipo: "oferta", resumen: "", ofertas: [oferta({ moneda: "EUR", vigencia: "30 de noviembre", capacidad_semanal: -3, dias_transito: "dos" })], dudas: [] });
     expect(l.ofertas[0]).toMatchObject({ tarifa: 1250, moneda: null, vigencia: null, capacidadSemanal: null, diasTransito: null });
-    expect(l.ofertas[0].dudas).toEqual(["El texto no dice la moneda.", "La vigencia no se pudo leer como fecha."]);
+    expect(l.ofertas[0].dudas).toEqual(["Elige la moneda de la oferta antes de guardar.", "La vigencia no se pudo leer como fecha."]);
     expect(aceptarLectura(correo, rutas, { tipo: "oferta", ofertas: [oferta({ vigencia: "2026-02-31" })] }).ofertas[0].vigencia).toBeNull();
   });
 
@@ -138,7 +138,7 @@ describe("archivos del carrier", () => {
       return { tipo: "oferta", resumen: "Cotizó en el PDF", ofertas: [oferta({ tarifa: 4350, cita: "cotizacion.pdf: MTY-ALBANY 4,350" })], dudas: [] };
     });
     expect(enviados).toEqual([pdf]);
-    expect(r.body).toMatchObject({ lectura: { tipo: "oferta", ofertas: [{ tarifa: 4350, dudas: ["La tarifa sale del archivo adjunto: compárala con el archivo antes de guardar."] }] } });
+    expect(r.body).toMatchObject({ lectura: { tipo: "oferta", ofertas: [{ tarifa: 4350, moneda: null, dudas: ["La tarifa sale del archivo adjunto: compárala con el archivo antes de guardar.", "Comprueba la moneda junto al importe en el archivo adjunto y elígela antes de guardar."] }] } });
   });
 
   it("basta el archivo, sin texto", async () => {
@@ -182,7 +182,7 @@ describe("cliente", () => {
       return { status: 200, body: {}, headers: {} };
     });
     await api.capturarOferta({ eventId: "e", participacionId: "p", tarifa: 1250, moneda: "USD", vigencia: null, capacidadSemanal: null, diasTransito: null, canal: "email", notas: "Cruce incluido", leidaConIA: true });
-    expect(llamadas[0].patch).toMatchObject({ bid_rate: 1250, capture_source: "manual_operator", manual_source_channel: "email", source_note: "Captured from Email (read by AI, confirmed by operator): Cruce incluido" });
+    expect(llamadas[0].patch).toMatchObject({ bid_rate: 1250, currency: "USD", bid_currency: "USD", capture_source: "manual_operator", manual_source_channel: "email", source_note: "Captured from Email (read by AI, confirmed by operator): Cruce incluido" });
   });
 });
 
@@ -235,11 +235,11 @@ describe("tabla citada que el carrier modificó", () => {
 
   it("llega a la IA sin el objetivo, propone la tarifa y avisa que sale del correo citado", async () => {
     let visto: any = null;
-    const r = await leerRespuesta({ texto: `${propio}\n\n${original("4,558", "2,370")}\n> El 11 nov 2026 sales@heymarksman.com escribió:\n${original("4,000", "2,100")}`, canal: "email", carrier: "JPI", rutas: rutasObj }, true, async (c) => {
+    const r = await leerRespuesta({ texto: `${propio}\n\n${original("4558", "2370")}\n> El 11 nov 2026 sales@heymarksman.com escribió:\n${original("4,000", "2,100")}`, canal: "email", carrier: "JPI", rutas: rutasObj }, true, async (c) => {
       visto = c;
-      return { tipo: "oferta", resumen: "", ofertas: [oferta({ tarifa: 4558, cita: "Ruta 1: 4,558 USD" }), oferta({ ruta_id: "r2", tarifa: 2370, cita: "Ruta 2: 2,370 USD" })], dudas: [] };
+      return { tipo: "oferta", resumen: "", ofertas: [oferta({ tarifa: 4558, cita: "Ruta 1: 4558 USD" }), oferta({ ruta_id: "r2", tarifa: 2370, cita: "Ruta 2: 2370 USD" })], dudas: [] };
     });
-    expect(visto.texto).toContain("Ruta 1: 4,558 USD");
+    expect(visto.texto).toContain("Ruta 1: 4558 USD");
     expect(visto.texto).not.toMatch(/4,000|2,100/);
     expect(JSON.stringify(visto.rutas)).not.toContain("objetivo");
     expect(r.body).toMatchObject({ lectura: { ofertas: [{ tarifa: 4558 }, { tarifa: 2370 }] } });

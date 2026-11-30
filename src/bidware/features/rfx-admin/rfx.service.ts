@@ -107,6 +107,8 @@ export async function updateRfxLane(id: string, patch: Record<string, unknown>) 
 }
 
 export interface ManualBid {
+  /** Present only when the operator confirms the currency of this offer. */
+  bid_currency?: string;
   bid_rate: number;
   currency: string;
   weekly_capacity: number | null;

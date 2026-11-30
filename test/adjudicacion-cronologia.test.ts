@@ -3,12 +3,12 @@ import { MesaApi } from "../src/cliente/api";
 import { detalle } from "../src/cliente/mapear";
 
 const t = (s: string) => `2026-10-21T15:00:${s}.000Z`;
-const revision = (n: number, creadaEn: string) => ({ revision: n, bid_rate: 1800 - n * 50, created_at: creadaEn });
+const revision = (n: number, creadaEn: string) => ({ revision: n, bid_rate: 1800 - n * 50, bid_currency: "USD", created_at: creadaEn });
 function fila() {
   return {
     id: "participacion-sintetica", vendor_id: "carrier-sintetico", invitation_status: "quoted",
     award_role: "primary", awarded_at: t("30"), awarded_by: "admin@example.test",
-    bid_rate: 1700, created_at: t("00"), responded_at: t("20"),
+    bid_rate: 1700, bid_currency: "USD", created_at: t("00"), responded_at: t("20"),
     bid_revisions: [revision(1, t("10")), revision(2, t("20"))]
   };
 }

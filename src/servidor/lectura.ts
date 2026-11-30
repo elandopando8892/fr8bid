@@ -49,6 +49,18 @@ export function secretoValido(dado: unknown, esperado: string | undefined): bool
   return diff === 0;
 }
 
+// La IA cuesta por lectura: solo el equipo que captura ofertas (Operador y Administrador).
+// Solo app_metadata.roles es de confianza. Normalizar como en Bidware, sin
+// convertir otras formas de metadata ni elementos que no sean texto.
+export function puedeLeerConIA(usuario: any): boolean {
+  const roles = usuario?.app_metadata?.roles;
+  return Array.isArray(roles) && roles.some((r) => {
+    if (typeof r !== "string") return false;
+    const rol = r.trim().toLowerCase();
+    return rol === "admin" || rol === "operator";
+  });
+}
+
 const corto = (x: unknown, max: number) => String(x ?? "").trim().slice(0, max);
 
 export async function leerRespuesta(body: any, sesionValida: boolean, leer: Leer | null): Promise<Respuesta> {

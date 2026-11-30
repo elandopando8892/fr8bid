@@ -79,6 +79,10 @@ export function propuestaDelEvento(d: Detalle): Propuesta {
       faltan.push({ numero: ruta.numero, motivo: "la oferta adjudicada no tiene modelo comercial" });
       continue;
     }
+    if (!v.moneda) {
+      faltan.push({ numero: ruta.numero, motivo: "la oferta adjudicada no tiene moneda declarada" });
+      continue;
+    }
     lineas.push({
       rutaId: ruta.id,
       numero: ruta.numero,
@@ -92,7 +96,7 @@ export function propuestaDelEvento(d: Detalle): Propuesta {
       servicio: String(ruta.cruda?.service ?? "").trim(),
       volumenSemanal: ruta.volumenSemanal,
       venta: venta.venta,
-      moneda: (v.moneda || ruta.moneda || "USD").toUpperCase(),
+      moneda: v.moneda,
       primarioId: String(p.id)
     });
   }

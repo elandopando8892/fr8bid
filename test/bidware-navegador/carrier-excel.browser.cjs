@@ -7,7 +7,7 @@ assert.match(origin, /^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
 const output = path.resolve(process.env.TEST_OUTPUT || '.test-output/carrier-excel-20261006/browser');
 const uid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 async function run(browser, scenario, mobile = false) {
-  const context = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 1000 }, timezoneId: 'America/Mexico_City' });
+  const context = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 1000 }, locale: 'es-MX', timezoneId: 'America/Mexico_City' });
   const calls = [], unexpected = [], errors = [];
   let previewReady = false, releaseRead, readHeld = false;
   const event = { id: uid(1), name: 'Fixture RFx Excel', rfx_id: 'RFx-FIXTURE', status: 'open', bid_visibility_mode: 'private' };
@@ -24,6 +24,7 @@ async function run(browser, scenario, mobile = false) {
       return route.fulfill({ json: { invitation: { rfx_event_id: event.id, rfx_events: event, rfx_lanes: lanes[0] }, carrier_book: { carrier: { vendor_name: 'Fixture carrier' }, invited: lanes, open_not_invited: [] }, segment_confirmations: [] } });
     }
     if (body.action === 'submit_bid') {
+      assert.equal(body.bid_currency, body.currency);
       const n = calls.filter(c => c.action === 'submit_bid').length;
       const lane = lanes.find(l => l.invitation_token === body.token); assert.ok(lane);
       if (scenario === 'partial' && n === 2) {
@@ -54,7 +55,7 @@ async function run(browser, scenario, mobile = false) {
     const headers = XLSX.utils.sheet_to_json(sheet, { header: 1 })[0];
     function set(row, label, value) { sheet[XLSX.utils.encode_cell({ r: row, c: headers.indexOf(label) })] = { t: typeof value === 'number' ? 'n' : 's', v: value }; }
     for (const n of [1, 2, 3]) {
-      for (const [label, value] of Object.entries({ 'Enviar ruta': 'Sí', 'Tarifa carrier': 1200 + n, 'Modelo comercial': ['Costo + margen', 'Carrier comparte facturación', 'XBF compra-venta'][n - 1], 'Porcentaje': '', 'Capacidad semanal': 2, 'Tránsito (días)': 3, 'Vigente hasta': '2099-12-31', 'Equipo disponible': 'Sí', 'Ubicación de unidad': 'Monterrey', 'Vacío al origen': 0, 'Unidad de vacío': 'km', 'Detalle de unidad': 'Unidad controlada', 'ETA recolección': '2099-06-01T10:00', 'ETA entrega': '2099-06-03T10:00', 'Cuenta espejo GPS': 'Sí', 'Ofrezco alternativa': 'Sí', 'Equipo alternativo': 'Reefer', 'Unidades alternativas': 1, 'Condiciones alternativas': 'Sujeto a confirmación', 'Notas': 'Fixture Excel' })) set(n, label, value);
+      for (const [label, value] of Object.entries({ 'Enviar ruta': 'Sí', 'Tarifa carrier': 1200 + n, 'Moneda': 'USD', 'Modelo comercial': ['Costo + margen', 'Carrier comparte facturación', 'XBF compra-venta'][n - 1], 'Porcentaje': '', 'Capacidad semanal': 2, 'Tránsito (días)': 3, 'Vigente hasta': '2099-12-31', 'Equipo disponible': 'Sí', 'Ubicación de unidad': 'Monterrey', 'Vacío al origen': 0, 'Unidad de vacío': 'km', 'Detalle de unidad': 'Unidad controlada', 'ETA recolección': '2099-06-01T10:00', 'ETA entrega': '2099-06-03T10:00', 'Cuenta espejo GPS': 'Sí', 'Ofrezco alternativa': 'Sí', 'Equipo alternativo': 'Reefer', 'Unidades alternativas': 1, 'Condiciones alternativas': 'Sujeto a confirmación', 'Notas': 'Fixture Excel' })) set(n, label, value);
     }
     if (scenario === 'foreign') set(2, 'Invitación ID', 'another-invitation');
     XLSX.writeFile(book, filename);

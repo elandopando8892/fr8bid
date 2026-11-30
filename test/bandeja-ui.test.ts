@@ -24,7 +24,7 @@ const detalleBase = (versiones: Record<string, unknown[]> = {}): any => ({
 // Versión que el equipo capturó desde el correo (llegó 10:00): la que Rateware devuelve al releer el evento.
 const capturada = (tarifaAllIn: number, creadaEn = "2026-11-25T11:00:00Z") => ({ numero: 1, tarifaAllIn, moneda: "USD", fuente: "captura_equipo", creadaEn });
 let detalle: any = detalleBase();
-const oferta = (rutaId: string, tarifa: number) => ({ rutaId, tarifa, moneda: "USD", vigencia: "", capacidadSemanal: null, diasTransito: null, notas: "", cita: "", dudas: [] });
+const oferta = (rutaId: string, tarifa: number) => ({ rutaId, tarifa, moneda: "USD", monedaVerificada: true, vigencia: "", capacidadSemanal: null, diasTransito: null, notas: "", cita: "", dudas: [] });
 const servidor = (x: Record<string, unknown> = {}) => ({
   gmail_message_id: "msgoferta1", vendor_id: "c1", received_at: "2026-11-25T10:00:00Z", status: "proposed",
   reading: { lectura: { tipo: "oferta", resumen: "Cotiza dos rutas", ofertas: [oferta("r1", 1100), oferta("r2", 1200)], dudas: [] }, recortado: false },
@@ -83,6 +83,22 @@ afterEach(async () => {
 });
 
 describe("borrador abierto desde la bandeja", () => {
+  it("una lectura anterior con USD supuesto espera la elección antes de guardar", async () => {
+    const { monedaVerificada, ...antigua } = oferta("r1", 1100);
+    const fila = servidor();
+    fila.reading.lectura.ofertas = [antigua] as typeof fila.reading.lectura.ofertas;
+    sesion.api.lecturasServidor = vi.fn(async () => [fila]);
+    await render("msgoferta1");
+    expect(boton(/Guardar 1 oferta/)?.disabled).toBe(true);
+    const select = [...container.querySelectorAll("label")].find(l => l.textContent?.startsWith("Moneda"))!.querySelector("select")!;
+    expect(select.querySelector("option[selected]")?.getAttribute("value") || "").toBe("");
+    Object.defineProperty(select, "value", { configurable: true, value: "MXN" });
+    await act(async () => { select.dispatchEvent(new window.Event("change", { bubbles: true })); });
+    await clic(/Guardar 1 oferta/);
+    await clic("Sí, confirmar");
+    expect(sesion.api.capturarOferta).toHaveBeenCalledWith(expect.objectContaining({ moneda: "MXN", tarifa: 1100 }));
+  });
+
   it("si una captura falla a la mitad, ni el reintento ni la recarga repiten la ruta ya guardada", async () => {
     let n = 0;
     sesion.api.capturarOferta = vi.fn(async () => { if (++n === 2) throw new Error("red"); return {}; });

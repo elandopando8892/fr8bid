@@ -4,17 +4,31 @@ import { EVENTOS_PROTEGIDOS } from "../src/dominio/protegidos";
 
 const evento = "11111111-1111-4111-8111-111111111111";
 const ruta = "22222222-2222-4222-8222-222222222222";
-function lecturaDetalle(invitations: Record<string, unknown>[] = [], recomendaciones: unknown = { recommendations: [] }) {
+function lecturaDetalle(invitations: Record<string, unknown>[] = [], recomendaciones: unknown = { recommendations: [] }, monedaRuta: { currency?: string | null } = { currency: "USD" }) {
   return crearLecturas(async (_s, b) => ({ status: 200, headers: {}, body: b.action === "list_rfx_detail"
-    ? { event: { id: evento }, lanes: [{ id: ruta, target_rate: 100, currency: "USD", invitations }] }
+    ? { event: { id: evento }, lanes: [{ id: ruta, target_rate: 100, ...monedaRuta, invitations }] }
     : b.action === "carrier_recommendations" ? recomendaciones : { rows: [] } }));
 }
 describe("fronteras adicionales del MCP de lectura", () => {
+  it.each([
+    { rutaCruda: {}, ofertaCruda: { currency: "USD" }, diferencia: null },
+    { rutaCruda: { currency: "USD" }, ofertaCruda: {}, diferencia: null },
+    { rutaCruda: {}, ofertaCruda: {}, diferencia: null },
+    { rutaCruda: { currency: null }, ofertaCruda: { currency: null }, diferencia: null },
+    { rutaCruda: { currency: "USD" }, ofertaCruda: { currency: "CAD" }, diferencia: null },
+    { rutaCruda: { currency: "USD" }, ofertaCruda: { currency: "USD" }, diferencia: null },
+    { rutaCruda: { currency: "USD" }, ofertaCruda: { currency: "USD", bid_currency: null }, diferencia: null },
+    { rutaCruda: { currency: "CAD" }, ofertaCruda: { currency: "USD", bid_currency: "CAD" }, diferencia: 50.25 }
+  ])("calcula diferencia_objetivo para ruta $rutaCruda y oferta $ofertaCruda", async ({ rutaCruda, ofertaCruda, diferencia }) => {
+    const leer = lecturaDetalle([{ id: "oferta", bid_rate: 150.25, ...ofertaCruda }], undefined, rutaCruda);
+    const resultado = await leer("ofertas_evento", { event_id: evento });
+    expect(resultado.rutas[0].ofertas[0]).toMatchObject({ tarifa: 150.25, estado_tarifa: "con_tarifa", diferencia_objetivo: diferencia });
+  });
   it.each(["", null, "no numerico", Infinity, "   ", "Infinity"])("marca bid_rate %s como sin tarifa y no lo compara con target", async bid_rate => {
     const leer = lecturaDetalle([
       { id: "sin-tarifa", bid_rate },
-      { id: "valida", bid_rate: "150", currency: "USD" },
-      { id: "cero", bid_rate: 0, currency: "USD" }
+      { id: "valida", bid_rate: "150", currency: "USD", bid_currency: "USD" },
+      { id: "cero", bid_rate: 0, currency: "USD", bid_currency: "USD" }
     ]);
     const r = await leer("ofertas_evento", { event_id: evento });
     expect(r.rutas[0].ofertas[0]).toMatchObject({ tarifa: null, estado_tarifa: "sin_tarifa", vigente: null, modelo: null, diferencia_objetivo: null });

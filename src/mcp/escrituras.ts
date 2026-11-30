@@ -146,7 +146,7 @@ function vistaPlantilla(t: Record<string, any>) {
 }
 
 // Campos de una captura que se comparan con lo que Rateware guardó.
-export const CAMPOS_CAPTURA = ["currency", "valid_through", "weekly_capacity", "transit_days", "notes"];
+export const CAMPOS_CAPTURA = ["currency", "bid_currency", "valid_through", "weekly_capacity", "transit_days", "notes"];
 function igualCampo(k: string, aprobado: unknown, guardado: unknown): boolean {
   if (aprobado == null || guardado == null) return aprobado == null && guardado == null;
   if (k === "valid_through") return String(aprobado).slice(0, 10) === String(guardado).slice(0, 10);

@@ -24,7 +24,7 @@ async function adjudicarB(x: Awaited<ReturnType<typeof preparar>>) {
   await x.admin.cerrarAOfertas(x.eventId);
   const d = await x.admin.detalle(x.eventId);
   const p = d.rutas.flatMap(r => r.participaciones).find(p => p.id === x.participaciones.B)!;
-  await x.admin.adjudicar({ eventId: x.eventId, participacionId: p.id, rol: "primario", motivo: "mejor all-in", operationId: operacionAdjudicacion(x.eventId, p.id, "primario", versionVigente(p)!.huella), confirmaSinVigencia: false });
+  await x.admin.adjudicar({ eventId: x.eventId, participacionId: p.id, versionVista: p.actualizadaEn!, rol: "primario", motivo: "mejor all-in", operationId: operacionAdjudicacion(x.eventId, p.id, "primario", versionVigente(p)!.huella), confirmaSinVigencia: false });
   return x.admin.detalle(x.eventId);
 }
 

@@ -1,8 +1,8 @@
 // Lo que la página del evento muestra arriba de las ofertas (recorrido del
 // 22-nov): una fila por ruta y los avisos que hay que ver antes de adjudicar.
-import { conOferta, primario, versionVigente } from "./recorrido";
+import { activas, conOferta, primario, versionVigente } from "./recorrido";
 import { nombreModelo } from "./modelo";
-import type { Detalle, Participacion, Ruta } from "./tipos";
+import type { Detalle, OfertaVersion, Participacion, Ruta } from "./tipos";
 
 export interface FilaResumen {
   ruta: Ruta;
@@ -23,25 +23,56 @@ export const contraObjetivo = (allIn: number, objetivo: number | null) =>
 // «Mejor» en verde solo si está en el objetivo o por debajo (sin redondear:
 // 4,010 contra 4,000 ya está por arriba); sin objetivo, también. Una oferta en
 // otra moneda que la ruta no se compara: nunca cuenta como dentro.
-export const dentroDeObjetivo = (allIn: number, objetivo: number | null, moneda?: string, monedaRuta?: string) => {
-  if (moneda && monedaRuta && moneda !== monedaRuta) return false;
+export const dentroDeObjetivo = (allIn: number, objetivo: number | null, moneda?: string | null, monedaRuta?: string | null) => {
+  if (moneda !== undefined || monedaRuta !== undefined) {
+    if (!moneda || moneda !== monedaRuta) return false;
+  }
   return !objetivo || allIn <= objetivo;
 };
 
 // Ofertas de una ruta para la tabla: primero las de la moneda de la ruta, de
 // la más baja a la más alta; después las de otra moneda, agrupadas por moneda.
 // Importes de monedas distintas nunca se ordenan entre sí.
-export function ofertasOrdenadas(ruta: Ruta): Participacion[] {
-  const v = (p: Participacion) => versionVigente(p)!;
-  const grupo = (p: Participacion) => (v(p).moneda === ruta.moneda ? "" : v(p).moneda);
-  return [...conOferta(ruta)].sort((a, b) => grupo(a).localeCompare(grupo(b)) || v(a).tarifaAllIn - v(b).tarifaAllIn);
+export function ofertasOrdenadas(ruta: Ruta, importe: (v: OfertaVersion) => number = (v) => v.tarifaAllIn): Participacion[] {
+  return conOferta(ruta).sort((a, b) => {
+    const va = versionVigente(a)!, vb = versionVigente(b)!;
+    if (!va.moneda || !vb.moneda) {
+      if (va.moneda) return -1;
+      if (vb.moneda) return 1;
+      return a.carrier.localeCompare(b.carrier);
+    }
+    if (va.moneda !== vb.moneda) {
+      if (va.moneda === ruta.moneda) return -1;
+      if (vb.moneda === ruta.moneda) return 1;
+      return va.moneda.localeCompare(vb.moneda);
+    }
+    return importe(va) - importe(vb) || va.tarifaAllIn - vb.tarifaAllIn;
+  });
 }
 
 // La «mejor» de la tabla: la más baja en la moneda de la ruta, solo si hay al
 // menos otra en esa misma moneda con qué compararla.
 export function masBajaComparable(ruta: Ruta): Participacion | null {
+  if (!ruta.moneda) return null;
   const mismas = ofertasOrdenadas(ruta).filter((p) => versionVigente(p)!.moneda === ruta.moneda);
   return mismas.length > 1 ? mismas[0] : null;
+}
+
+// El respaldo se elige antes de entregar. Solo hay una sugerencia por precio
+// cuando se pueden comparar las ofertas en la moneda de la ruta.
+export function respaldosDisponibles(ruta: Ruta) {
+  const participaciones = activas(ruta);
+  const titular = participaciones.find((p) => p.rol === "primario");
+  if (!titular || participaciones.some((p) => p.rol === "respaldo")) return null;
+  const opciones = conOferta(ruta).filter((p) => !p.rol && p.carrierId !== titular.carrierId);
+  if (!opciones.length) return null;
+  const comparables = ruta.moneda && [titular, ...opciones].every((p) => versionVigente(p)?.moneda === ruta.moneda);
+  if (comparables) {
+    opciones.sort((a, b) => versionVigente(a)!.tarifaAllIn - versionVigente(b)!.tarifaAllIn);
+  } else {
+    opciones.sort((a, b) => a.carrier.localeCompare(b.carrier));
+  }
+  return { opciones, sugerida: comparables ? opciones[0] : null };
 }
 
 // `hoy` (AAAA-MM-DD, America/Mexico_City) es el mismo que usa el candado I3.
@@ -49,7 +80,7 @@ export function resumenPorRuta(d: Detalle, hoy?: string): FilaResumen[] {
   return d.rutas.map((ruta) => {
     const todas = conOferta(ruta);
     // Solo se comparan importes en la moneda de la ruta.
-    const filas = todas.filter((x) => versionVigente(x)!.moneda === ruta.moneda).sort((a, b) => versionVigente(a)!.tarifaAllIn - versionVigente(b)!.tarifaAllIn);
+    const filas = todas.filter((x) => ruta.moneda && versionVigente(x)!.moneda === ruta.moneda).sort((a, b) => versionVigente(a)!.tarifaAllIn - versionVigente(b)!.tarifaAllIn);
     const p = filas[0];
     const v = p ? versionVigente(p)! : null;
     const c = v ? contraObjetivo(v.tarifaAllIn, ruta.objetivo) : null;
@@ -57,7 +88,7 @@ export function resumenPorRuta(d: Detalle, hoy?: string): FilaResumen[] {
       ruta,
       ofertas: todas.length,
       otraMoneda: todas.length - filas.length,
-      masBaja: p && v ? { p, allIn: v.tarifaAllIn, moneda: v.moneda, sinVigencia: !v.vigenteHasta, vencida: !!(hoy && v.vigenteHasta && v.vigenteHasta < hoy) } : null,
+      masBaja: p && v?.moneda ? { p, allIn: v.tarifaAllIn, moneda: v.moneda, sinVigencia: !v.vigenteHasta, vencida: !!(hoy && v.vigenteHasta && v.vigenteHasta < hoy) } : null,
       contraObjetivo: c,
       // Sin redondear: 4,010 contra 4,000 está por arriba aunque muestre «+0 %».
       porArriba: !!(v && ruta.objetivo && v.tarifaAllIn > ruta.objetivo),

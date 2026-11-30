@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Empty, Pill, money } from "@/components/ui";
+import { Empty, Pill, moneyExact, storedBidAmount } from "@/components/ui";
 import { locale, useLang } from "@/i18n/language";
 import { q } from "@/i18n/bid-room-quote";
 import { o } from "@/i18n/bid-room-overview";
@@ -42,29 +42,45 @@ function signalOf(lane: BookLane, board: LiveBoard | null, mode: string): { labe
 
 /** The distance to the lowest offer: exact only on an open leaderboard, a range otherwise. */
 type Distance = { value: string; sub: string; /** "4.8" on an open board: how far above the lowest offer. */ pct?: string };
+function comparisonCurrency(lane: BookLane, board: LiveBoard | null): string | null {
+  const code = board?.comparison_currency?.trim().toUpperCase();
+  if (!code || !/^[A-Z]{3}$/.test(code) ||
+      board?.rows?.some((row) => row.bid_currency && row.bid_currency.trim().toUpperCase() !== code) ||
+      (board?.currency && board.currency.trim().toUpperCase() !== code) ||
+      (lane.currency && lane.currency.trim().toUpperCase() !== code)) return null;
+  return code;
+}
+
+function sharesRates(mode: string, board: LiveBoard | null): boolean {
+  const visibility = board?.visibility;
+  return mode === "open_leaderboard" && (visibility?.mode ?? mode) === "open_leaderboard" &&
+    visibility?.competitor_rates_visible !== false;
+}
+
 function distanceOf(lane: BookLane, board: LiveBoard | null, mode: string): Distance {
-  const currency = String(lane.currency || board?.currency || "USD");
   if (lane.bid_rate == null) return { value: "—", sub: o("dist.noOffer") };
   if (!board) return { value: "…", sub: "" };
-  if (mode === "private") return { value: "—", sub: o("dist.notShared") };
+  if (mode === "private" || board.visibility?.mode === "private") return { value: "—", sub: o("dist.notShared") };
+  const currency = comparisonCurrency(lane, board);
+  if (!currency) return { value: "—", sub: o("dist.unavailable") };
   const delta = board.delta_to_leader;
-  if (delta != null) {
-    if (delta <= 0) return { value: money(0, currency), sub: o("dist.lowest") };
-    const mine = board.rows?.find((r) => r.is_current)?.amount ?? Number(lane.bid_rate);
-    const best = Number(mine) - delta;
-    if (best <= 0) return { value: `+${money(delta, currency)}`, sub: o("dist.above") };
+  if (sharesRates(mode, board) && delta != null) {
+    if (delta <= 0) return { value: moneyExact(0, currency), sub: o("dist.lowest") };
+    const mine = board.rows?.find((row) => row.is_current);
+    const best = mine?.amount != null ? mine.amount - delta : 0;
+    if (best <= 0) return { value: `+${moneyExact(delta, currency)}`, sub: o("dist.above") };
     const pct = ((delta / best) * 100).toFixed(1);
-    return { value: `+${money(delta, currency)}`, sub: o("dist.pctAbove", pct), pct };
+    return { value: `+${moneyExact(delta, currency)}`, sub: o("dist.pctAbove", pct), pct };
   }
   switch (board.delta_bucket) {
     case "leading":
-      return { value: money(0, currency), sub: o("dist.lowest") };
+      return { value: moneyExact(0, currency), sub: o("dist.lowest") };
     case "within_250":
-      return { value: `< ${money(250, currency)}`, sub: o("dist.fromLowest") };
+      return { value: `< ${moneyExact(250, currency)}`, sub: o("dist.fromLowest") };
     case "within_500":
-      return { value: `< ${money(500, currency)}`, sub: o("dist.fromLowest") };
+      return { value: `< ${moneyExact(500, currency)}`, sub: o("dist.fromLowest") };
     case "above_500":
-      return { value: `> ${money(500, currency)}`, sub: o("dist.fromLowest") };
+      return { value: `> ${moneyExact(500, currency)}`, sub: o("dist.fromLowest") };
     default:
       return { value: "—", sub: o("dist.nobody") };
   }
@@ -211,7 +227,7 @@ export function MyRanking({
                       {lane.lane_number != null && <span className="croom-num">{String(lane.lane_number)}</span>}
                       <span className="croom-route">{route(lane)}</span>
                     </td>
-                    <td className="mono">{lane.bid_rate != null ? money(lane.bid_rate, String(lane.currency || "USD")) : "—"}</td>
+                    <td className="mono">{lane.bid_rate != null ? storedBidAmount(lane.bid_rate, lane.currency || null) : "—"}</td>
                     <td className="mono croom-soft" title={state?.error ?? undefined}>
                       {state?.error ? o("dist.unavailable") : distanceCell(d)}
                     </td>
@@ -239,7 +255,7 @@ export function MyRanking({
           )}
         </div>
 
-        {mode === "open_leaderboard" && rows.length > 1 && (
+        {sharesRates(mode, board) && rows.length > 1 && (
           <div className="croom-table">
             <table className="data fixed">
               <colgroup>
@@ -261,7 +277,7 @@ export function MyRanking({
                   <tr key={r.rank} className={r.is_current ? "picked" : undefined}>
                     <td className="mono">#{r.rank}</td>
                     <td className="ellipsis">{r.is_current ? o("rank.you") : r.bidder}</td>
-                    <td className="mono">{r.amount != null ? money(r.amount, String(r.currency || selected.currency || "USD")) : "—"}</td>
+                    <td className="mono">{r.amount != null ? storedBidAmount(r.amount, r.bid_currency || null) : "—"}</td>
                     <td className="mono">{r.marketplace_score ?? "—"}</td>
                   </tr>
                 ))}

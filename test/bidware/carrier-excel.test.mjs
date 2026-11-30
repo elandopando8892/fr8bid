@@ -17,8 +17,29 @@ const m = require('../../' + outfile);
 const lane = { rfx_lane_id: 'lane-1', rfx_event_id: 'event-1', invitation_id: 'inv-1', invitation_token: 'secret-fixture-token', origin: 'Monterrey', destination: 'Dallas', lane_number: 1, event: { status: 'open' }, currency: 'USD' };
 const bytes = book => XLSX.write(book, { type: 'array', bookType: 'xlsx' });
 function cell(book, label, value, row = 1) { book.Sheets.Ofertas[XLSX.utils.encode_cell({ r: row, c: m.TEMPLATE_HEADERS.indexOf(label) })] = { t: typeof value === 'number' ? 'n' : 's', v: value }; }
-async function filled(l = lane) { const b = await m.buildBidTemplate([l]); cell(b, 'Enviar ruta', 'Sí'); cell(b, 'Tarifa carrier', 1200); return b; }
+async function filled(l = lane) { const b = await m.buildBidTemplate([l]); cell(b, 'Enviar ruta', 'Sí'); cell(b, 'Tarifa carrier', 1200); cell(b, 'Moneda', 'USD'); return b; }
 const parse = (book, lanes = [lane]) => m.parseBidTemplate(bytes(book), lanes);
+
+test('legacy prefills cannot declare currency; a new blank cell requires the carrier to enter it', async () => {
+  for (const input of [lane, { ...lane, bid_rate: 1200, bid_currency: null }]) {
+    const b = await filled(input);
+    cell(b, 'Moneda', '');
+    await assert.rejects(parse(b, [input]), /Moneda/);
+    cell(b, 'Moneda', 'CAD');
+    assert.equal((await parse(b, [input]))[0].form.currency, 'CAD');
+    const old = JSON.parse(m.offerBaseline(input));
+    delete old.currencyCellStartsEmpty;
+    old.currency = 'USD';
+    b.Sheets.Ofertas.H2 = { t: 's', v: JSON.stringify(old) };
+    cell(b, 'Moneda', 'USD');
+    await assert.rejects(parse(b, [input]), /cambiaron desde la descarga/);
+  }
+  const proven = { ...lane, bid_rate: 1200, currency: 'CAD', bid_currency: 'CAD' };
+  const b = await m.buildBidTemplate([proven]);
+  cell(b, 'Enviar ruta', 'Sí');
+  assert.equal((await parse(b, [proven]))[0].form.currency, 'CAD');
+  assert.equal(JSON.parse(m.offerBaseline(proven)).currencyCellStartsEmpty, undefined);
+});
 
 test('export carries all offer columns, instructions and models, but no credentials or private validation', async () => {
   const b = await m.buildBidTemplate([{ ...lane, availability_validation_notes: 'INTERNAL_SECRET' }]);
@@ -47,7 +68,7 @@ test('blank percentage preview shows correct defaults; bad ranges block', async 
 test('unknown model never falls back silently', async () => { const b = await filled(); cell(b, 'Modelo comercial', 'random'); await assert.rejects(parse(b), /Modelo comercial desconocido/); });
 test('foreign invitation and duplicate lanes blocked', async () => {
   const b = await filled(); cell(b, 'Invitación ID', 'another'); await assert.rejects(parse(b), /no pertenece/);
-  const duplicate = await m.buildBidTemplate([lane, lane]); for (const row of [1, 2]) { cell(duplicate, 'Enviar ruta', 'Sí', row); cell(duplicate, 'Tarifa carrier', 1200, row); }
+  const duplicate = await m.buildBidTemplate([lane, lane]); for (const row of [1, 2]) { cell(duplicate, 'Enviar ruta', 'Sí', row); cell(duplicate, 'Tarifa carrier', 1200, row); cell(duplicate, 'Moneda', 'USD', row); }
   await assert.rejects(parse(duplicate), /duplicada/);
 });
 test('stale and closed offers blocked during import and before sending', async () => {
@@ -66,23 +87,24 @@ test('dates, order, currency and ambiguous decimals rejected', async () => {
   const b = await filled(); cell(b, 'ETA recolección', '2099-06-03T10:00'); cell(b, 'ETA entrega', '2099-06-01T10:00'); await assert.rejects(parse(b), /posterior/);
 });
 test('native Excel dates supported; zero and No are explicit values', async () => {
-  const b = await filled(); cell(b, 'Vigente hasta', 46000); cell(b, 'Vacío al origen', 0); cell(b, 'Equipo disponible', 'No');
-  const [o] = await parse(b); assert.match(o.form.valid_through, /^2025-/); assert.equal(o.form.deadhead_distance, '0'); assert.equal(o.form.equipment_available, 'no');
+  const b = await filled(); cell(b, 'Vigente hasta', 47500); cell(b, 'Vacío al origen', 0); cell(b, 'Equipo disponible', 'No');
+  const [o] = await parse(b); assert.equal(o.form.valid_through, '2030-01-17'); assert.equal(o.form.deadhead_distance, '0'); assert.equal(o.form.equipment_available, 'no');
 });
 
 test('1900 and 1904 workbooks preserve the same expiry and ETA dates', async () => {
   for (const date1904 of [false, true]) {
     const b = await filled();
     b.Workbook = { WBProps: { date1904 } };
-    // 2026-10-27 is day 46322 in Excel's 1900 calendar; 1904 uses a 1462-day offset.
-    const serial = 46322 - (date1904 ? 1462 : 0);
+    // 2030-10-27 is day 47783 in Excel's 1900 calendar; 1904 uses a 1462-day offset.
+    // (A future date: an expired validity is now rejected before sending.)
+    const serial = 47783 - (date1904 ? 1462 : 0);
     cell(b, 'Vigente hasta', serial);
     cell(b, 'ETA recolección', serial + 0.5);
     cell(b, 'ETA entrega', serial + 1.5);
     const [o] = await parse(b);
-    assert.equal(o.form.valid_through, '2026-10-27');
-    assert.equal(o.form.eta_pickup, '2026-10-27T12:00');
-    assert.equal(o.form.eta_delivery, '2026-10-28T12:00');
+    assert.equal(o.form.valid_through, '2030-10-27');
+    assert.equal(o.form.eta_pickup, '2030-10-27T12:00');
+    assert.equal(o.form.eta_delivery, '2030-10-28T12:00');
   }
 });
 test('optional blank clears previous value and unchecked rows never submit', async () => {
@@ -95,4 +117,9 @@ test('alternative details cannot disappear silently when its flag is No', async 
 test('file and row size guards', async () => {
   await assert.rejects(m.parseBidTemplate(new ArrayBuffer(5 * 1024 * 1024 + 1), [lane]), /5 MiB/);
   const b = await filled(); b.Sheets.Ofertas['!ref'] = 'A1:AD1002'; b.Sheets.Ofertas.A1002 = { t: 's', v: 'excess' }; await assert.rejects(parse(b), /1,000 rutas/);
+});
+
+test('an expired validity is rejected before sending', async () => {
+  const b = await filled(); cell(b, 'Vigente hasta', '2020-01-15');
+  await assert.rejects(parse(b), /vigencia ya pasó/);
 });

@@ -311,11 +311,11 @@ export interface IntentoWhatsapp {
 export function textoWhatsapp(d: Detalle, s: SeguimientoCarrier): string {
   const corta = (x: string) => x.split(",")[0].trim();
   const rutas = [...new Map(s.pendientes.map((f) => [f.ruta.id, f.ruta])).values()];
-  const moneda = rutas[0]?.moneda ?? "USD";
+  const moneda = rutas[0]?.moneda;
   return [
     `Hola, ${s.carrier}. Le escribe Marksman.`,
     `Le enviamos por correo la invitación a cotizar ${d.evento.folio}: ${rutas.map((r) => `${corta(r.origen)} → ${corta(r.destino)} · ${r.equipo}`).join("; ")}.`,
-    `¿Nos comparte su tarifa all-in en ${moneda}? Puede responder aquí mismo o con el botón «Abrir Private Bid Room» del correo.`,
+    `¿Nos comparte su tarifa all-in${moneda ? ` en ${moneda}` : ""}? Puede responder aquí mismo o con el botón «Abrir Private Bid Room» del correo.`,
     "Si no tiene unidad disponible, responda «sin unidad» y no le volvemos a escribir por este evento.",
     d.evento.prueba ? "Prueba controlada, sin valor comercial." : ""
   ].filter(Boolean).join(" ");
@@ -400,7 +400,7 @@ export function preguntaAlCarrier(d: Detalle, ruta: Ruta, p: Participacion, preg
   const cuerpo = [
     `Hola, ${p.carrier}:`,
     "",
-    `Sobre su oferta para ${ruta.origen} → ${ruta.destino} · ${ruta.equipo} (${d.evento.folio})${v ? `, versión ${v.numero} de ${v.tarifaAllIn.toLocaleString("es-MX")} ${v.moneda} all-in` : ""}:`,
+    `Sobre su oferta para ${ruta.origen} → ${ruta.destino} · ${ruta.equipo} (${d.evento.folio})${v ? `, versión ${v.numero} de ${v.tarifaAllIn.toLocaleString("es-MX")} ${v.moneda ?? "(moneda sin declarar)"} all-in` : ""}:`,
     "",
     pregunta.trim(),
     "",

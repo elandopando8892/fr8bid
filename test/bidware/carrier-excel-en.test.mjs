@@ -69,7 +69,7 @@ test('una plantilla en inglés se importa completa, con el Bid Room en inglés o
     const l = { ...lane, commercial_model: model, marksman_margin_pct: pct, carrier_share_pct: pct, bid_rate: 1100, weekly_capacity: 3, transit_days: 2, valid_through: '2099-12-31', equipment_available: true, deadhead_distance: 0, deadhead_unit: 'km', eta_pickup: '2099-06-01T10:00:00Z', eta_delivery: '2099-06-03T10:00:00Z', mirror_account_enabled: true, best_alternative_offered: true, alternative_equipment: 'Reefer', alternative_units: 2, alternative_notes: 'Terms', notes: 'Team drivers' };
     for (const ui of ['en', 'es']) {
       const book = await template('en', l, ui);
-      cell(book, 'Send lane', 'Yes'); cell(book, 'Carrier rate', 1200);
+      cell(book, 'Send lane', 'Yes'); cell(book, 'Carrier rate', 1200); cell(book, 'Currency', 'USD');
       const [offer] = await parse(book, [l]);
       assert.equal(offer.form.bid_rate, '1200'); assert.equal(offer.form.commercial_model, model); assert.equal(offer.form.pct, String(pct));
       assert.equal(offer.form.equipment_available, 'yes'); assert.equal(offer.form.mirror_account_enabled, true); assert.equal(offer.form.best_alternative_offered, true);
@@ -81,7 +81,7 @@ test('una plantilla en inglés se importa completa, con el Bid Room en inglés o
 
 test('una plantilla en español se sigue importando con el Bid Room en inglés, y los avisos salen en inglés', async () => {
   const book = await template('es', lane, 'en');
-  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Modelo comercial', 'Carrier comparte facturación');
+  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Moneda', 'USD'); cell(book, 'Modelo comercial', 'Carrier comparte facturación');
   const [offer] = await parse(book);
   assert.equal(offer.form.commercial_model, 'carrier_share');
   assert.equal(m.displayOfferValue('pct', offer.form), '3 % (default)');
@@ -91,21 +91,21 @@ test('una plantilla en español se sigue importando con el Bid Room en inglés, 
   assert.equal(m.displayOfferValue('notes', offer.form), 'No data');
   assert.deepEqual(m.offerColumns().slice(0, 2).map(([, label]) => label), ['Carrier rate', 'Currency']);
   // El aviso nombra la columna como viene en el archivo del carrier.
-  cell(book, 'Tarifa carrier', '1,200');
+  cell(book, 'Tarifa carrier', '1,200'); cell(book, 'Moneda', 'USD');
   await assert.rejects(parse(book), /^Error: Row 2: Tarifa carrier: use a positive number or zero/);
-  cell(book, 'Tarifa carrier', 1200); cell(book, 'Enviar ruta', 'No');
+  cell(book, 'Tarifa carrier', 1200); cell(book, 'Moneda', 'USD'); cell(book, 'Enviar ruta', 'No');
   await assert.rejects(parse(book), /Write Yes in Enviar ruta/);
 });
 
 test('el modelo se acepta por su nombre en cualquiera de los dos idiomas o por su clave', async () => {
   for (const [written, key] of [['Carrier shares billing', 'carrier_share'], ['carrier comparte facturacion', 'carrier_share'], ['XBF buy-sell', 'xbf_buy_sell'], ['direct_cost_plus', 'direct_cost_plus']]) {
     const book = await template('en');
-    cell(book, 'Send lane', 'yes'); cell(book, 'Carrier rate', 1200); cell(book, 'Commercial model', written); cell(book, 'Percentage', '');
+    cell(book, 'Send lane', 'yes'); cell(book, 'Carrier rate', 1200); cell(book, 'Currency', 'USD'); cell(book, 'Commercial model', written); cell(book, 'Percentage', '');
     const [offer] = await parse(book);
     assert.equal(offer.form.commercial_model, key);
   }
   const book = await template('en');
-  cell(book, 'Send lane', 'Yes'); cell(book, 'Carrier rate', 1200); cell(book, 'Commercial model', 'random');
+  cell(book, 'Send lane', 'Yes'); cell(book, 'Carrier rate', 1200); cell(book, 'Currency', 'USD'); cell(book, 'Commercial model', 'random');
   await assert.rejects(parse(book), /Row 2: Commercial model: unknown model; use one of the models in the Instructions and models sheet or leave the cell empty\./);
   cell(book, 'Commercial model', 'Cost + margin'); cell(book, 'Percentage', '');
   const [offer] = await parse(book);
@@ -126,7 +126,7 @@ test('los encabezados no se mezclan entre idiomas ni cambian de hoja', async () 
 });
 
 test('las mismas protecciones valen para la plantilla en inglés', async () => {
-  const fill = async (l = lane) => { const book = await template('en', l); cell(book, 'Send lane', 'Yes'); cell(book, 'Carrier rate', 1200); return book; };
+  const fill = async (l = lane) => { const book = await template('en', l); cell(book, 'Send lane', 'Yes'); cell(book, 'Carrier rate', 1200); cell(book, 'Currency', 'USD'); return book; };
   for (const [label, value, expected] of [['Valid through', '2099-02-31', /Valid through: invalid date/], ['Currency', 'dollars', /Currency: use three letters/], ['GPS mirror account', 'maybe', /GPS mirror account: write Yes or No/], ['Deadhead unit', 'm', /Deadhead unit: use mi or km/]]) {
     const book = await fill(); cell(book, label, value); await assert.rejects(parse(book), expected);
   }
@@ -143,7 +143,7 @@ test('las mismas protecciones valen para la plantilla en inglés', async () => {
   assert.equal(headersOf(lockedBook).length, 28);
   assert.ok(!headersOf(lockedBook).includes('Percentage') && !headersOf(lockedBook).includes('Commercial model'));
   assert.ok(JSON.stringify(lockedBook).includes('XBF buy-sell is fixed'));
-  cell(lockedBook, 'Send lane', 'Yes'); cell(lockedBook, 'Carrier rate', 1200);
+  cell(lockedBook, 'Send lane', 'Yes'); cell(lockedBook, 'Carrier rate', 1200); cell(lockedBook, 'Currency', 'USD');
   const [lockedOffer] = await parse(lockedBook, [locked]);
   assert.equal(lockedOffer.form.bid_rate, '1200'); assert.equal(lockedOffer.form.commercial_model, 'xbf_buy_sell');
   // Una plantilla completa no sirve para una ruta de compra-venta fija a medias: faltan o sobran columnas.

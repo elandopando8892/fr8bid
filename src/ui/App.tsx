@@ -128,7 +128,7 @@ function LigaDelCarrier() {
   if (s.modo === "rateware") return publica(<P.BidRoom />);
   return (
     <main className="contenido solo">
-      <LigaCarrier token={token} />
+      <LigaCarrier key={token} token={token} />
     </main>
   );
 }

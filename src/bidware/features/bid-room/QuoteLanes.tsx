@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { InfoBanner, Pill, money } from "@/components/ui";
+import { InfoBanner, Pill, storedBidAmount } from "@/components/ui";
 import { useLang } from "@/i18n/language";
 import { q } from "@/i18n/bid-room-quote";
 import { QuotePanel, QuotePanelEmpty } from "./QuotePanel";
@@ -238,7 +238,7 @@ export function QuoteLanes({
                     </td>
                     {volumes && <td className="c-vol mono">{lane.weekly_volume != null ? String(lane.weekly_volume) : "—"}</td>}
                     <td className={`c-offer mono${lane.bid_rate == null ? " croom-soft" : ""}`}>
-                      {lane.bid_rate != null ? money(lane.bid_rate, String(lane.currency || "USD")) : "—"}
+                      {lane.bid_rate != null ? storedBidAmount(lane.bid_rate, lane.currency ?? null) : "—"}
                     </td>
                     <td className="c-state">
                       {sentHere === "sent" ? (

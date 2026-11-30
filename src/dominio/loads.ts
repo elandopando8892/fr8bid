@@ -24,7 +24,7 @@ export function proyeccionLoads(d: Detalle, participacionId: string): Proyeccion
     if (!p || !p.rol || !p.entregadaEn) continue;
     if (p.rol === "primario" && primario(ruta)?.id !== p.id) continue;
     const v = p.versiones.find((x) => x.numero === p.adjudicada?.numero) ?? versionVigente(p);
-    if (!v) return null;
+    if (!v?.moneda) return null;
     return {
       version_contrato: "loads.awarded-opportunity.v1",
       folio: d.evento.folio,

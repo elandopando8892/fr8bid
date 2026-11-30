@@ -59,15 +59,15 @@ export async function sembrarDemo(base = crearSimulado()) {
   const liga = (id: string) => (body: Record<string, unknown>) => sim.llamar("rfx-bid-api", { ...body, token: sim.tokenDe(id) }, null);
   const [a, b, c] = rows.map((r: any) => r.id);
   await liga(a)({ action: "get_invitation" });
-  await liga(a)({ action: "submit_bid", bid_rate: 1800, currency: "USD", commercial_model: "fee_plus", weekly_capacity: 5, transit_days: 2 });
+  await liga(a)({ action: "submit_bid", bid_rate: 1800, currency: "USD", bid_currency: "USD", commercial_model: "fee_plus", weekly_capacity: 5, transit_days: 2 });
   // Como Nexos: la versión nueva cambia de modelo y trae su porcentaje.
-  await liga(a)({ action: "submit_bid", bid_rate: 1750, currency: "USD", commercial_model: "sell_share", carrier_share_pct: 3, weekly_capacity: 5, transit_days: 2, notes: "ajuste por volumen" });
+  await liga(a)({ action: "submit_bid", bid_rate: 1750, currency: "USD", bid_currency: "USD", commercial_model: "sell_share", carrier_share_pct: 3, weekly_capacity: 5, transit_days: 2, notes: "ajuste por volumen" });
   await liga(a)({ action: "save_segment_confirmations", confirmations: RUBRICAS.slice(0, 5).map((k) => ({ segment_key: "general", rubric_key: k, answer: "agree" })) });
   await liga(b)({ action: "get_invitation" });
-  await liga(b)({ action: "submit_bid", bid_rate: 1690, currency: "USD", commercial_model: "fee_plus", marksman_margin_pct: 3, weekly_capacity: 4, transit_days: 2, valid_through: "2026-11-30" });
+  await liga(b)({ action: "submit_bid", bid_rate: 1690, currency: "USD", bid_currency: "USD", commercial_model: "fee_plus", marksman_margin_pct: 3, weekly_capacity: 4, transit_days: 2, valid_through: "2026-11-30" });
   await liga(b)({ action: "save_segment_confirmations", confirmations: RUBRICAS.map((k) => ({ segment_key: "general", rubric_key: k, answer: "agree" })) });
   await liga(c)({ action: "get_invitation" });
-  await liga(c)({ action: "submit_bid", bid_rate: 1820, currency: "USD", commercial_model: "cost_plus", weekly_capacity: 3, transit_days: 3, valid_through: "2026-11-15" });
+  await liga(c)({ action: "submit_bid", bid_rate: 1820, currency: "USD", bid_currency: "USD", commercial_model: "cost_plus", weekly_capacity: 3, transit_days: 3, valid_through: "2026-11-15" });
   await liga(c)({ action: "save_segment_confirmations", confirmations: [{ segment_key: "general", rubric_key: "carrier_requirements", answer: "disagree" }] });
   return { sim, carriers, eventId: event.id as string, participaciones: { A: a, B: b, C: c } };
 }
@@ -138,7 +138,7 @@ export async function sembrarDemoAmplia() {
     if (v >= 4) continue;
     await liga(f.id)({ action: "get_invitation" });
     // El cuarto carrier no elige modelo comercial: su oferta entra «sin elegir».
-    await liga(f.id)({ action: "submit_bid", bid_rate: Math.round((rutasAcero[f.lane][4] * ajuste[v]) / 5) * 5, currency: "USD", ...(v === 3 ? {} : { commercial_model: v % 2 ? "cost_plus" : "fee_plus" }), weekly_capacity: 2 + v, transit_days: 1 + f.lane, valid_through: "2026-12-31" });
+    await liga(f.id)({ action: "submit_bid", bid_rate: Math.round((rutasAcero[f.lane][4] * ajuste[v]) / 5) * 5, currency: "USD", bid_currency: "USD", ...(v === 3 ? {} : { commercial_model: v % 2 ? "cost_plus" : "fee_plus" }), weekly_capacity: 2 + v, transit_days: 1 + f.lane, valid_through: "2026-12-31" });
   }
   // Los dos que no cotizaron en la liga contestaron por correo: la lectura automática dejó sus
   // borradores para la bandeja de Respuestas (uno con oferta, uno que no cotiza y uno ilegible).

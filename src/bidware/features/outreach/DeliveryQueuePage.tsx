@@ -371,7 +371,7 @@ function DeliveryQueueContent() {
       const execute = async () => {
         const result = await runSendBatches({
           batches, intervalMinutes, isCurrent,
-          send: sendOutreachMessages,
+          send: (ids, channel, operationId, versions) => sendOutreachMessages(ids, channel, operationId, versions, id),
           wait: ms => waitBetweenBatches(ms, isCurrent),
           onProgress: value => { if (active.current) setProgress(value); },
         });

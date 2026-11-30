@@ -289,6 +289,10 @@ describe("MCP de escrituras: vista previa y confirmación firmada", () => {
     expect(evaluarEfecto({ action: "send_outreach_messages", ids: ["a", "b"] }, { sent: 0, failed: 2, failures: [{ id: "a", reason: "x" }, { id: "b", reason: "y" }] }).efecto).toBe("nulo");
     expect(evaluarEfecto({ action: "record_rfx_invitation_wave_review", vendor_id: "v" }, { row: { reviewed: false } }).efecto).toBe("nulo");
     expect(evaluarEfecto({ action: "record_rfx_invitation_wave_review", vendor_id: "v" }, { row: {} }).efecto).toBe("parcial");
+    const captura = { action: "capture_rfx_bid_if_empty", id: "p", patch: { bid_rate: 100, currency: "CAD", bid_currency: "CAD" } };
+    const nominal = { bid_rate: 100, currency: "CAD" };
+    expect(evaluarEfecto(captura, { row: nominal }).efecto).toBe("parcial");
+    expect(evaluarEfecto(captura, { row: { ...nominal, bid_currency: "CAD" } }).efecto).toBe("completo");
     // Entrega desconocida: siempre incierta, sola o mezclada.
     expect(evaluarEfecto({ action: "send_outreach_messages", ids: ["a", "b"] }, { sent: 0, failed: 0, delivery_unknown: 2 }).efecto).toBe("incierto");
     expect(evaluarEfecto({ action: "send_outreach_messages", ids: ["a", "b"] }, { sent: 1, failed: 0, delivery_unknown: 1 }).efecto).toBe("incierto");

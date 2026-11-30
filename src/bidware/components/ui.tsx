@@ -1,5 +1,5 @@
 import { tr } from "@/i18n/common";
-import { useLang, locale, formatCurrency } from "@/i18n/language";
+import { useLang, locale, formatCurrency, storedBidDigits } from "@/i18n/language";
 import { useState, type ReactNode } from "react";
 import * as I from "../../ui/Iconos";
 import { SIMULATED_MESSAGE } from "@/lib/api-client";
@@ -234,6 +234,25 @@ export function money(n: unknown, currency = "USD"): string {
   return formatCurrency(value, currency, {
     maximumFractionDigits: 0,
   });
+}
+
+/** Like money(), with the cents the carrier typed: what is sent is what is shown. */
+export function moneyExact(n: unknown, currency: string | null = "USD"): string {
+  const value = Number(n);
+  if (!Number.isFinite(value)) return "—";
+  const cents = Math.round(value * 100) % 100 !== 0;
+  const digits = { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 };
+  return formattedAmount(value, currency, digits);
+}
+
+export function storedBidAmount(value: number | null | undefined, currency: string | null): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return formattedAmount(value, currency, storedBidDigits(value));
+}
+
+function formattedAmount(value: number, currency: string | null, digits: Intl.NumberFormatOptions): string {
+  const code = currency?.trim().toUpperCase();
+  return code && /^[A-Z]{3}$/.test(code) ? formatCurrency(value, code, digits) : value.toLocaleString(locale(), digits);
 }
 
 export function dateShort(v: unknown): string {

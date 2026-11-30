@@ -18,9 +18,9 @@ import { operacionEntrega } from "../dominio/operacion.js";
 import { notasConCierre } from "../dominio/cierre.js";
 import { leerPropuestaPublicada } from "../dominio/propuesta.js";
 import { env } from "../bidware/config/env.js";
-import { hoyMexico, primario, versionMasReciente, versionVigente } from "../dominio/recorrido.js";
+import { bloqueoVersionEntrega, hoyMexico, primario, respaldosActivos } from "../dominio/recorrido.js";
 import { ESPERA_ENTRE_TANDAS_MS, esCuota, leerResultado, operacionTanda, planearTandas, requiereAtencion, type ResultadoEnvio } from "../dominio/tandas.js";
-import type { Aviso, Detalle, EntregaLocal, ModeloComercial, Recibo, ResumenEvento } from "../dominio/tipos.js";
+import type { Aviso, Detalle, EntregaLocal, ModeloComercial, Participacion, Recibo, ResumenEvento } from "../dominio/tipos.js";
 import { manejar, type Respuesta, type Servicio } from "../servidor/proxy.js";
 import type { RatewareSimulado } from "../simulado/rateware.js";
 import { manejarFr8Desk, type CasoFr8Desk, type Impacto } from "../servidor/fr8desk.js";
@@ -46,6 +46,16 @@ const PAUSA_GMAIL_MS = 2000;
 export function gmailSaturado(e: unknown): boolean {
   if (!(e instanceof ErrorApi)) return false;
   return e.status === 429 || /quota exceeded|rate limit|ratelimitexceeded/i.test(e.message);
+}
+
+export interface DecisionAdjudicacion {
+  eventId: string;
+  participacionId: string;
+  rol: "primario" | "respaldo";
+  motivo: string;
+  operationId: string;
+  confirmaSinVigencia: boolean;
+  versionVista: string;
 }
 
 export class ErrorApi extends Error {
@@ -628,6 +638,7 @@ export class MesaApi {
       patch: {
         bid_rate: c.tarifa,
         currency: c.moneda,
+        bid_currency: c.moneda,
         valid_through: c.vigencia,
         weekly_capacity: c.capacidadSemanal,
         transit_days: c.diasTransito,
@@ -664,16 +675,35 @@ export class MesaApi {
     return this.rw({ action: "update_rfx_event", event_id: eventId, patch: { due_date: diaAnterior(this.hoy()), notes } });
   }
 
-  adjudicar(a: { eventId: string; participacionId: string; rol: "primario" | "respaldo"; motivo: string; operationId: string; confirmaSinVigencia: boolean }) {
-    return this.rw({
+  async adjudicar(a: DecisionAdjudicacion) {
+    const rol = a.rol === "primario" ? "primary" : "backup";
+    const r = await this.rw({
       action: "award_rfx_lane_vendor",
       event_id: a.eventId,
       rfx_lane_vendor_id: a.participacionId,
-      award_role: a.rol === "primario" ? "primary" : "backup",
+      award_role: rol,
       award_reason: a.motivo.trim(),
       operation_id: a.operationId,
+      expected_updated_at: a.versionVista,
       confirma_sin_vigencia: a.confirmaSinVigencia
     });
+    if (r?.operation_id !== a.operationId || r?.award_role !== rol || r?.row?.id !== a.participacionId)
+      throw new ErrorApi(502, "RECIBO_INCIERTO", "El recibo no identifica esta adjudicación. Concilia la operación original.", true);
+    return r;
+  }
+
+  async consultarReciboAdjudicacion(a: DecisionAdjudicacion): Promise<boolean> {
+    const rol = a.rol === "primario" ? "primary" : "backup";
+    const r = await this.rw({
+      action: "lookup_rfx_award_receipt", event_id: a.eventId, rfx_lane_vendor_id: a.participacionId,
+      operation_id: a.operationId, award_role: rol, award_reason: a.motivo.trim(),
+      expected_updated_at: a.versionVista, confirma_sin_vigencia: a.confirmaSinVigencia
+    });
+    if (r?.found === false) return false;
+    if (r?.found === true && r.event_id === a.eventId.toLowerCase() && r.rfx_lane_vendor_id === a.participacionId.toLowerCase() &&
+        r.operation_id === a.operationId.toLowerCase() && r.award_role === rol &&
+        r.expected_updated_at === a.versionVista && r.confirma_sin_vigencia === a.confirmaSinVigencia) return true;
+    throw new ErrorApi(502, "RECIBO_INCIERTO", "La respuesta de Rateware no identifica el recibo de esta operación.", true);
   }
 
   // Ruta desierta: se cierra sin adjudicar. El motivo queda interno (nunca llega a los carriers).
@@ -685,8 +715,15 @@ export class MesaApi {
     return this.rw({ action: "set_rfx_lane_no_award", rfx_event_id: eventId, lane_ids: [rutaId], no_award: false, confirmed: true, confirmation_action: "set_rfx_lane_no_award" });
   }
 
-  quitarAdjudicacion(participacionId: string) {
-    return this.rw({ action: "clear_rfx_award", rfx_lane_vendor_id: participacionId });
+  // event_id: el servidor comprueba que el evento siga sin entregar.
+  quitarAdjudicacion(participacionId: string, eventId: string, vista?: Pick<Participacion, "actualizadaEn" | "rol" | "operacionEvidencia">) {
+    return this.rw({ action: "clear_rfx_award", event_id: eventId, rfx_lane_vendor_id: participacionId,
+      ...(vista && {
+        expected_updated_at: vista.actualizadaEn,
+        expected_award_role: vista.rol === "primario" ? "primary" : vista.rol === "respaldo" ? "backup" : null,
+        expected_award_operation_id: vista.operacionEvidencia ?? null
+      })
+    });
   }
 
   // Paso 9, fase 1: cero escrituras externas. Calcula la operación y comprueba
@@ -696,11 +733,11 @@ export class MesaApi {
       if (ruta.desiertaMotivo) continue;
       const p = primario(ruta);
       if (!p) return { estado: "sin_preparar", operationId: null, error: `La ruta ${ruta.numero} no tiene primario.` };
-      for (const x of [p, ...ruta.participaciones.filter((y) => y.rol === "respaldo")]) {
-        const vx = versionVigente(x);
-        if (!x.adjudicada || !vx) return { estado: "sin_preparar", operationId: null, error: `No se identifica con certeza la versión adjudicada de ${x.carrier}. Revisa la adjudicación y las fechas de sus ofertas antes de entregar.` };
-        if (versionMasReciente(x) || x.adjudicada.huella !== vx.huella)
-          return { estado: "sin_preparar", operationId: null, error: `${x.carrier} tiene una versión más reciente que la adjudicada: anula y adjudica de nuevo.` };
+      for (const x of [p, ...respaldosActivos(ruta)]) {
+        const bloqueo = bloqueoVersionEntrega(x);
+        if (bloqueo === "sin_moneda") return { estado: "sin_preparar", operationId: null, error: `La oferta de ${x.carrier} no tiene moneda acreditada. Confirma la moneda en la oferta y revalida la adjudicación antes de entregar.` };
+        if (bloqueo === "sin_version") return { estado: "sin_preparar", operationId: null, error: `No se identifica con certeza la versión adjudicada de ${x.carrier}. Revisa la adjudicación y revalida la oferta desde la página del evento antes de entregar.` };
+        if (bloqueo === "cambio") return { estado: "sin_preparar", operationId: null, error: `${x.carrier} tiene una versión más reciente que la adjudicada: revalida la oferta desde la página del evento.` };
       }
     }
     return { estado: "preparada", operationId: operacionEntrega(d), error: null };

@@ -129,7 +129,7 @@ export function crearLecturas(t: Transporte, ahora: () => Date = () => new Date(
         const participacion = v ? p : { ...p, versiones: [] };
         return { participacion_id: p.id, carrier_id: p.carrierId, carrier: p.carrier, estado: p.estado, vigente: v, modelo: v ? describirModelo(v) : null,
           tarifa: v?.tarifaAllIn ?? null, estado_tarifa: v ? "con_tarifa" : "sin_tarifa",
-          diferencia_objetivo: v && r.objetivo !== null && v.moneda === r.moneda ? v.tarifaAllIn - r.objetivo : null,
+          diferencia_objetivo: v && r.objetivo !== null && r.moneda && v.moneda === r.moneda ? v.tarifaAllIn - r.objetivo : null,
           condiciones: p.condiciones, rubros: p.rubros, candados: candadosAdjudicacion(d, r, participacion, ctx), candados_respaldo: candadosAdjudicacion(d, r, participacion, ctx, "respaldo") };
       }) };
   }

@@ -6,7 +6,7 @@ assert.match(origin,/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
 const output=path.resolve(process.env.TEST_OUTPUT||'.test-output/carrier-capture-20261006/browser');
 const uid=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 async function run(browser,scenario,mobile=false){
- const context=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1440,height:1000},timezoneId:'America/Mexico_City'});
+ const context=await browser.newContext({locale:'es-MX',viewport:mobile?{width:390,height:844}:{width:1440,height:1000},timezoneId:'America/Mexico_City'});
  const calls=[],unexpected=[],errors=[];let fail=scenario==='error';
  const event={id:uid(1),name:'Fixture crossborder RFx',rfx_id:'RFx-FIXTURE',status:'open',bid_visibility_mode:'private'};
  const lanes=[1,2].map(n=>({rfx_lane_id:uid(n+10),rfx_event_id:event.id,invitation_token:'fixture-lane-'+n,invitation_id:uid(n+20),lane_number:n,origin:n===1?'Monterrey':'Saltillo',destination:'Dallas',equipment:"Dry Van 53'",currency:'USD',business_status:'invited',event,due_state:{status:scenario==='closed'?'closed':'no_deadline'},lane:{id:uid(n+10),lane_number:n,origin:n===1?'Monterrey':'Saltillo',destination:'Dallas',equipment:"Dry Van 53'"}}));
@@ -22,20 +22,22 @@ async function run(browser,scenario,mobile=false){
   if(body.action==='submit_bid'){
    if(fail){fail=false;return route.fulfill({status:503,json:{error:'Synthetic temporary failure'}});}
    const lane=lanes.find(l=>l.invitation_token===body.token);assert.ok(lane);assert.equal(scenario==='closed',false);
-   Object.assign(lane,body,{business_status:'quoted'});return route.fulfill({json:{saved:true}});
+   Object.assign(lane,body,{business_status:'quoted',bid_currency:body.bid_currency??null});return route.fulfill({json:{saved:true}});
   }
   unexpected.push(body.action);return route.fulfill({status:501,json:{error:'Unexpected fixture action'}});
  });
  const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
  const panel=()=>page.locator('.croom-panel');
  const field=name=>panel().locator('label').filter({has:page.locator('span').filter({hasText:new RegExp('^'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$')})}).locator('input,select,textarea');
+ const newOfferName=/^Enviar (?:oferta|y seguir con la ruta \d+)$/;
  async function sendOffer(label){
   const before=calls.filter(c=>c.action==='submit_bid').length;
-  await panel().getByRole('button',{name:label,exact:true}).click();
+  const submit=panel().getByRole('button',{name:label==='Enviar oferta'?newOfferName:label,exact:true});
+  await submit.click();
   if(scenario==='buy_sell'){
    assert.equal(await page.getByRole('dialog').count(),0);
   }else{
-   const dialog=page.getByRole('dialog');
+   const dialog=page.getByRole('dialog').filter({has:page.getByRole('button',{name:'Confirmar y enviar oferta',exact:true})});
    await dialog.getByText(/5 días hábiles después de la confirmación de pago del embarcador/).waitFor();
    assert.ok((await dialog.innerText()).includes(scenario==='share'?'(4 %)':'(3 %)'));
    assert.equal(calls.filter(c=>c.action==='submit_bid').length,before);
@@ -43,7 +45,7 @@ async function run(browser,scenario,mobile=false){
     await page.screenshot({path:path.join(output,`billing-${mobile?'mobile':'desktop'}.png`),fullPage:false});
     await dialog.getByRole('button',{name:'Volver a revisar'}).click();
     assert.equal(calls.filter(c=>c.action==='submit_bid').length,0);
-    await panel().getByRole('button',{name:label,exact:true}).click();
+    await submit.click();
    }
    await dialog.getByRole('button',{name:'Confirmar y enviar oferta',exact:true}).click();
   }
@@ -53,15 +55,16 @@ async function run(browser,scenario,mobile=false){
  try{
   await page.goto(origin+'/bid/fixture-lane-1',{waitUntil:'networkidle',timeout:30000});
   if(scenario==='invalid'){await page.getByText('No pudimos abrir tu Bid Room').waitFor();assert.equal(calls.filter(c=>c.action==='submit_bid').length,0);return{scenario,mobile,passed:true};}
-  if(scenario==='closed'){await page.getByRole('row').filter({hasText:'Monterrey'}).click();assert.equal(await panel().getByRole('button',{name:'Enviar oferta',exact:true}).count(),0);return{scenario,mobile,passed:true};}
+  if(scenario==='closed'){await page.getByRole('row').filter({hasText:'Monterrey'}).click();assert.equal(await panel().getByRole('button',{name:newOfferName}).count(),0);return{scenario,mobile,passed:true};}
   await choose(1);assert.equal(await field('Equipo disponible').isVisible(),false,'las condiciones empiezan plegadas');
-  await field('Tarifa all-in *').fill('1200');
+  await field('Tarifa all-in *').fill('1200');await panel().locator('.w-currency select').selectOption('USD');
+  if(['complete','partial','error'].includes(scenario))await field('Modelo comercial (opcional)').selectOption('direct_cost_plus');
   if(scenario==='share'){
-   await field('Modelo comercial').selectOption('carrier_share');
-   await field('Share de facturación (2–5 %)').fill('4');
+   await field('Modelo comercial (opcional)').selectOption('carrier_share');
+   await panel().getByRole('textbox',{name:/^Share de facturación/}).fill('4');
   }
   if(scenario==='buy_sell'){
-   await field('Modelo comercial').selectOption('xbf_buy_sell');
+   await field('Modelo comercial (opcional)').selectOption('xbf_buy_sell');
    assert.equal(await panel().getByRole('note',{name:'Condición de facturación'}).count(),0);
   }
   const summary=page.getByRole('region',{name:'Revisión de información de la oferta'});

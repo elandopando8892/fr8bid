@@ -3,8 +3,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorApi } from "../cliente/api";
+import { leerMonto, monedaDistinta } from "../dominio/montos";
 import { describirModelo, eleccionModeloCarrier, modeloEfectivo, modelosAceptados, nombreModelo } from "../dominio/modelo";
-import { aCarga, Confirmar, dinero, EstadoVista, fecha, Prueba, type Carga } from "./comun";
+import { aCarga, Confirmar, dineroOferta, EstadoVista, fecha, Prueba, type Carga } from "./comun";
 import { textoObjetivo } from "./condiciones";
 import { useSesion } from "./sesion";
 
@@ -22,7 +23,7 @@ const NOMBRE_RUBRO: Record<string, string> = {
 export function LigaCarrier({ token }: { token: string }) {
   const { api, listo } = useSesion();
   const [carga, setCarga] = useState<Carga<any>>({ tipo: "cargando" });
-  const [form, setForm] = useState({ bid_rate: "", currency: "USD", commercial_model: "", weekly_capacity: "", transit_days: "", valid_through: "", notes: "" });
+  const [form, setForm] = useState({ bid_rate: "", currency: "", commercial_model: "", weekly_capacity: "", transit_days: "", valid_through: "", notes: "" });
   const [rubros, setRubros] = useState<Record<string, string>>({});
   // Condiciones de la ruta (R1): respuesta, dato y comentario por rubric_key.
   const [conds, setConds] = useState<Record<string, { answer: string; value: string; comment: string }>>({});
@@ -48,7 +49,7 @@ export function LigaCarrier({ token }: { token: string }) {
         if (v?.bid_rate !== null && v?.bid_rate !== undefined)
           setForm((f) => (f.bid_rate ? f : {
             bid_rate: String(v.bid_rate),
-            currency: v.currency || "USD",
+            currency: v.bid_currency ?? "",
             commercial_model: v.commercial_model || "",
             weekly_capacity: v.weekly_capacity == null ? "" : String(v.weekly_capacity),
             transit_days: v.transit_days == null ? "" : String(v.transit_days),
@@ -110,7 +111,7 @@ export function LigaCarrier({ token }: { token: string }) {
         <div className="tarjeta">
           <h2>Tu oferta vigente</h2>
           <p>
-            {dinero(inv.bid_rate, inv.currency)} all-in · {describirModelo({ modeloComercial: inv.commercial_model ? String(inv.commercial_model) : modeloEfectivo(null, aceptados), carrierSharePct: inv.carrier_share_pct ?? null, margenPct: inv.marksman_margin_pct ?? null })} · {inv.valid_through ? `vigente hasta ${fecha(inv.valid_through)}` : "sin vigencia"}
+            {dineroOferta(inv.bid_rate, inv.bid_currency ?? null)} all-in · {describirModelo({ modeloComercial: inv.commercial_model ? String(inv.commercial_model) : modeloEfectivo(null, aceptados), carrierSharePct: inv.carrier_share_pct ?? null, margenPct: inv.marksman_margin_pct ?? null })} · {inv.valid_through ? `vigente hasta ${fecha(inv.valid_through)}` : "sin vigencia"}
           </p>
           {inv.award_role && <p><b>Adjudicada como {inv.award_role === "primary" ? "primario" : "respaldo"}.</b></p>}
         </div>
@@ -120,11 +121,19 @@ export function LigaCarrier({ token }: { token: string }) {
           className="tarjeta formulario"
           onSubmit={(e) => {
             e.preventDefault();
+            if (!form.currency) return;
+            const tarifa = leerMonto(form.bid_rate);
+            const otraMoneda = monedaDistinta(form.bid_rate, form.currency);
+            if (tarifa === null || !Number.isFinite(tarifa) || tarifa <= 0 || otraMoneda) {
+              setMsg({ ok: false, texto: otraMoneda || "Revisa la tarifa y usa un importe positivo de hasta dos decimales." });
+              return;
+            }
             hacer(
               () =>
                 api.enviarOferta(token, {
-                  bid_rate: n(form.bid_rate),
+                  bid_rate: tarifa,
                   currency: form.currency,
+                  bid_currency: form.currency,
                   // Elegir modelo es opcional: sin elección, Rateware usa el único del evento o lo deja «sin elegir».
                   commercial_model: elegido,
                   weekly_capacity: n(form.weekly_capacity),
@@ -140,7 +149,7 @@ export function LigaCarrier({ token }: { token: string }) {
           <h2>{inv.bid_rate === null ? "Enviar oferta" : "Corregir oferta"}</h2>
           <div className="rejilla">
             <label className="campo"><span>Tarifa all-in</span><input required inputMode="decimal" value={form.bid_rate} onChange={(e) => setForm({ ...form, bid_rate: e.target.value })} /></label>
-            <label className="campo"><span>Moneda</span><select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}><option>USD</option><option>MXN</option></select></label>
+            <label className="campo"><span>Moneda</span><select required value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}><option value="">Elige la moneda</option><option>USD</option><option>MXN</option>{inv.bid_currency && !["USD", "MXN"].includes(inv.bid_currency) && <option>{inv.bid_currency}</option>}</select></label>
             <label className="campo"><span>Modelo comercial{puedeNoElegir ? " (opcional)" : ""}</span>
               {modelos.length === 1
                 ? <input value={nombreModelo(modelos[0])} disabled />

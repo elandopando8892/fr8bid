@@ -35,11 +35,11 @@ beforeEach(async () => {
   await operador.fijarModelosAceptados(eventId, ["cost_plus"]);
   await operador.publicar(eventId);
   await operador.marcarInvitadas(eventId, [A]);
-  await admin.enviarOferta(sim.tokenDe(A), { bid_rate: 1600, currency: "USD", weekly_capacity: 4, transit_days: 2, valid_through: "2026-11-30" });
+  await admin.enviarOferta(sim.tokenDe(A), { bid_rate: 1600, currency: "USD", bid_currency: "USD", weekly_capacity: 4, transit_days: 2, valid_through: "2026-11-30" });
   // Cerrado a ofertas (pasó el plazo): ya se puede adjudicar.
   sim.hoy = () => "2026-11-01";
   const d = await admin.detalle(eventId);
-  await admin.adjudicar({ eventId, participacionId: A, rol: "primario", motivo: "mejor all-in", operationId: operacionAdjudicacion(eventId, A, "primario", versionVigente(part(d, A))!.huella), confirmaSinVigencia: false });
+  await admin.adjudicar({ eventId, participacionId: A, versionVista: part(d, A).actualizadaEn!, rol: "primario", motivo: "mejor all-in", operationId: operacionAdjudicacion(eventId, A, "primario", versionVigente(part(d, A))!.huella), confirmaSinVigencia: false });
 });
 
 describe("propuesta al shipper contra el simulado", () => {

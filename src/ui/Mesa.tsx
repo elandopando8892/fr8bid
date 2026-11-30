@@ -1,10 +1,13 @@
 import { createContext, lazy, useContext, Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { AdjudicacionesEvento, useAdjudicacion } from "./AdjudicacionPendiente";
 import { ErrorApi, type AvanceEnvio } from "../cliente/api";
 import { proyeccionLoads } from "../dominio/loads";
 import { operacionAdjudicacion } from "../dominio/operacion";
 import {
   avisoDe,
+  activas,
+  bloqueoVersionEntrega,
   candadosAdjudicacion,
   candadosAviso,
   conOferta,
@@ -14,6 +17,7 @@ import {
   puedeAdjudicar,
   recorrido,
   revisarCondiciones,
+  respaldosActivos,
   rutaDecidida,
   versionMasReciente,
   versionVigente,
@@ -29,7 +33,7 @@ import { SIN_OFERTAS, bloqueoCerrarSinAdjudicar, bloqueoDesierta, bloqueoReabrir
 import { eventoSinAvisos } from "../dominio/protegidos.js";
 import { candidatosRecordatorio, carriersPorEscribir, claveIntento, esperaRespuesta, etiquetaSeguimiento, intentosPorPreparar, intentosWhatsapp, preguntaAlCarrier, PROFUNDIDAD_MINIMA, recordatorio, rutasSinProfundidad, seguimiento, siguienteIntento, textoIntento, type EstadoSeguimiento } from "../dominio/seguimiento";
 import { crearXlsx } from "../dominio/xlsx";
-import { dentroDeObjetivo, fueraDeAceptados, masBajaComparable, modelosMixtos, ofertasOrdenadas, rangoRutas, resumenPorRuta, sinModelo, type OfertaSinModelo } from "../dominio/resumenOfertas";
+import { dentroDeObjetivo, fueraDeAceptados, masBajaComparable, modelosMixtos, ofertasOrdenadas, rangoRutas, respaldosDisponibles, resumenPorRuta, sinModelo, type OfertaSinModelo } from "../dominio/resumenOfertas";
 import type { CarrierFit } from "../dominio/carrierFit";
 import type { Telefono } from "../dominio/telefonos";
 import { ContactosDeMesa, contextoDeContactos } from "./ContactosDeMesa";
@@ -38,7 +42,7 @@ import { NOMBRE_FAMILIA, type HistorialSegmento } from "../dominio/segmento";
 import { planearTandas, TAMANO_TANDA } from "../dominio/tandas";
 import type { Aviso, Detalle, EntregaLocal, ModeloComercial, OfertaVersion, Participacion, Recibo, Ruta } from "../dominio/tipos";
 import { EditorCondiciones, ListaCondiciones, MatrizCondiciones } from "./condiciones";
-import { aCarga, avisar, Confirmar, Desactualizado, dinero, EstadoVista, fecha, Liga, plural, Prueba, type Carga } from "./comun";
+import { aCarga, avisar, Confirmar, Desactualizado, dinero, dineroOferta, EstadoVista, fecha, Liga, plural, Prueba, type Carga } from "./comun";
 import { useSesion } from "./sesion";
 import { ReportarFr8Desk } from "./fr8desk";
 import { pluralize } from "../bidware/i18n/language";
@@ -47,6 +51,7 @@ import { LecturaIA } from "./LecturaIA";
 import { Bw } from "./bidware";
 import { PanelPropuesta } from "./PropuestaShipper";
 import { cargarPantalla } from "./recargaVersion";
+import { leerMonto, leerNumero, monedaDistinta } from "../dominio/montos";
 
 // Corregir una ruta y ver la preselección de carriers: módulos de Bidware, cargados al usarse.
 const Preseleccion = lazy(() => cargarPantalla(() => import("../bidware/features/rfx-admin/CarrierPreselection")).then((m) => ({ default: m.CarrierPreselection })));
@@ -108,7 +113,7 @@ export function Mesa({ id }: { id: string }) {
   }, [origen]);
 
   const leer = useCallback(async () => {
-    if (!origen.listo || dueno.current !== origen) return;
+    if (!origen.listo || dueno.current !== origen) return false;
     const lectura = ++secuencia.current;
     const vigente = () => secuencia.current === lectura && dueno.current === origen;
     try {
@@ -119,10 +124,12 @@ export function Mesa({ id }: { id: string }) {
       if (vigente()) {
         leidoDe.current = origen;
         setCarga({ tipo: "ok", datos, leidoEn: Date.now() });
+        return true;
       }
     } catch (e) {
       if (vigente()) setCarga(aCarga(e));
     }
+    return false;
   }, [origen]);
   useEffect(() => {
     void leer();
@@ -182,7 +189,9 @@ export function Mesa({ id }: { id: string }) {
   });
 
   const p = { d, ctx, accion, entrega, setEntrega, recibo, setRecibo };
+  const claveIntento = "fr8bid.adjudicacion:" + JSON.stringify([id, contexto]);
   return (
+    <AdjudicacionesEvento key={claveIntento} clave={claveIntento} d={d} ctx={ctx} accion={accion} actualizar={leer}>
     <FocoContactos.Provider value={empresa => {
       const contactosContexto = contextoDeContactos(id, s);
       setParametros(p => { const next = new URLSearchParams(p); if (location.state?.contactosContexto !== contactosContexto) next.delete("contactoFiltro"); next.set("contacto", empresa); return next; },
@@ -268,6 +277,7 @@ export function Mesa({ id }: { id: string }) {
       </div>
     </section>
     </FocoContactos.Provider>
+    </AdjudicacionesEvento>
   );
 }
 
@@ -568,14 +578,16 @@ function EditorRuta({ eventoId, ruta, accion, onCerrar }: { eventoId: string; ru
   const cambiados = CAMPOS_EDITABLES_RUTA.filter((c) => valores[c.clave].trim() !== inicial[c.clave].trim());
   const numeroMalo = cambiados.find((c) => {
     const v = valores[c.clave].trim();
-    return c.numerico && v !== "" && !(Number.isFinite(Number(v.replace(/,/g, ""))) && Number(v.replace(/,/g, "")) >= 0);
+    return c.numerico && v !== "" && !(Number.isFinite((leerNumero(v) ?? NaN)) && (leerNumero(v) ?? NaN) >= 0);
   });
-  const puede = cambiados.length > 0 && valores.origin.trim() !== "" && valores.destination.trim() !== "" && !numeroMalo;
+  // «17500 MXN» en una ruta en dólares no se guarda como 17 500 USD (séptima ronda de Codex).
+  const monedaMala = valores.target_rate.trim() ? monedaDistinta(valores.target_rate, valores.currency.trim() || ruta.moneda || "") : null;
+  const puede = cambiados.length > 0 && valores.origin.trim() !== "" && valores.destination.trim() !== "" && !numeroMalo && !monedaMala;
   const guardar = () => {
     const patch: Record<string, unknown> = {};
     for (const c of cambiados) {
       const v = valores[c.clave].trim();
-      patch[c.clave] = c.numerico ? (v ? Number(v.replace(/,/g, "")) : null) : v || null;
+      patch[c.clave] = c.numerico ? (v ? (leerNumero(v) ?? NaN) : null) : v || null;
     }
     onCerrar();
     return accion(() => s.api.corregirRuta(eventoId, ruta.id, patch), "Ruta corregida.");
@@ -596,6 +608,7 @@ function EditorRuta({ eventoId, ruta, accion, onCerrar }: { eventoId: string; ru
         ))}
       </div>
       {numeroMalo && <p className="error">«{numeroMalo.texto}» debe ser un número, cero o mayor.</p>}
+      {monedaMala && <p className="error" role="alert">Objetivo de compra: {monedaMala}</p>}
       <div className="fila-icono">
         <button className="btn-chico" onClick={onCerrar}>Cancelar</button>
         <button className="btn-primario" disabled={!puede} onClick={guardar}>{cambiados.length ? `Guardar ${plural(cambiados.length, "cambio", "cambios")}` : "Sin cambios"}</button>
@@ -1468,7 +1481,7 @@ function leerPct(texto: string): number | null | "mal" {
 function CapturaEquipo({ d, ruta, accion }: { d: Detalle; ruta: Ruta; accion: Props["accion"] }) {
   const s = useSesion();
   const candidatas = candidatasCaptura(d, ruta);
-  const vacio = { id: "", tarifa: "", moneda: "USD", vigencia: "", capacidad: "", transito: "", canal: "email" as const, notas: "", modelo: "" as const, pct: "" };
+  const vacio = { id: "", tarifa: "", moneda: "", vigencia: "", capacidad: "", transito: "", canal: "email" as const, notas: "", modelo: "" as const, pct: "" };
   const [f, setF] = useState<{ id: string; tarifa: string; moneda: string; vigencia: string; capacidad: string; transito: string; canal: "email" | "phone" | "whatsapp" | "other"; notas: string; modelo: ModeloComercial | ""; pct: string }>(vacio);
   // Solo los modelos que acepta el evento; con uno solo no hay nada que elegir.
   const modelos: readonly ModeloComercial[] = d.modelosAceptados ?? MODELOS;
@@ -1477,9 +1490,10 @@ function CapturaEquipo({ d, ruta, accion }: { d: Detalle; ruta: Ruta; accion: Pr
   const [abierto, setAbierto] = useState(false);
   if (s.rol === "viewer" || !candidatas.length) return null;
   if (!abierto) return <button className="btn-texto con-icono" onClick={() => setAbierto(true)}><I.Mas size={14} />Capturar oferta recibida por otro canal</button>;
-  const tarifa = Number(f.tarifa.replace(/,/g, ""));
+  const tarifa = (leerMonto(f.tarifa) ?? NaN);
   const num = (x: string) => (x.trim() === "" ? null : Number(x));
-  const valido = f.id && tarifa > 0 && [f.capacidad, f.transito].every((x) => x.trim() === "" || Number.isFinite(Number(x))) && pct !== "mal";
+  const otraMoneda = monedaDistinta(f.tarifa, f.moneda);
+  const valido = f.id && f.moneda && tarifa > 0 && !otraMoneda && [f.capacidad, f.transito].every((x) => x.trim() === "" || Number.isFinite(Number(x))) && pct !== "mal";
   const elegida = candidatas.find((x) => x.id === f.id);
   // El modelo propio de la oferta que ese carrier ya tiene; el que solo viene del evento no cuenta.
   const vigente = elegida ? versionVigente(elegida) : null;
@@ -1492,13 +1506,14 @@ function CapturaEquipo({ d, ruta, accion }: { d: Detalle; ruta: Ruta; accion: Pr
       <h3>Captura del equipo</h3>
       <div className="rejilla">
         <label className="campo"><span>Carrier</span>
-          <select value={f.id} onChange={(e) => setF({ ...f, id: e.target.value })}>
+          <select value={f.id} onChange={(e) => setF({ ...f, id: e.target.value, moneda: "" })}>
             <option value="">Elige…</option>
             {candidatas.map((x) => <option key={x.id} value={x.id}>{x.carrier}</option>)}
           </select>
         </label>
         <label className="campo"><span>Tarifa all-in</span><input inputMode="decimal" value={f.tarifa} onChange={(e) => setF({ ...f, tarifa: e.target.value })} /></label>
-        <label className="campo"><span>Moneda</span><select value={f.moneda} onChange={(e) => setF({ ...f, moneda: e.target.value })}><option>USD</option><option>MXN</option></select></label>
+        <label className="campo"><span>Moneda</span><select value={f.moneda} onChange={(e) => setF({ ...f, moneda: e.target.value })}><option value="">Elige…</option><option>USD</option><option>MXN</option></select></label>
+        {otraMoneda && <p className="error" role="alert">{otraMoneda}</p>}
         <label className="campo"><span>Vigente hasta</span><input type="date" value={f.vigencia} onChange={(e) => setF({ ...f, vigencia: e.target.value })} /></label>
         <label className="campo"><span>Capacidad semanal</span><input inputMode="numeric" value={f.capacidad} onChange={(e) => setF({ ...f, capacidad: e.target.value })} /></label>
         <label className="campo"><span>Tránsito (días)</span><input inputMode="numeric" value={f.transito} onChange={(e) => setF({ ...f, transito: e.target.value })} /></label>
@@ -1567,7 +1582,7 @@ function PanelComparar({ d, ctx, accion }: Props) {
     // Con ofertas en otra moneda no se preselecciona ninguna: no se comparan
     // importes de monedas distintas.
     const libres = conOferta(r).filter((x) => !x.rol);
-    if (libres.some((x) => versionVigente(x)!.moneda !== r.moneda)) return null;
+    if (!r.moneda || libres.some((x) => versionVigente(x)!.moneda !== r.moneda)) return null;
     const mejor = [...libres].sort((a, b) => versionVigente(a)!.tarifaAllIn - versionVigente(b)!.tarifaAllIn)[0];
     return mejor?.id ?? null;
   });
@@ -1620,9 +1635,9 @@ function PanelComparar({ d, ctx, accion }: Props) {
         const filas = ofertasOrdenadas(ruta);
         const laMejor = masBajaComparable(ruta);
         // Una oferta rechazada deja de tener versión: ya no se puede elegir.
-        const sel = ruta.participaciones.find((x) => x.id === elegido && x.versiones.length > 0) ?? null;
+        const sel = activas(ruta).find((x) => x.id === elegido && x.versiones.length > 0) ?? null;
         const prim = primario(ruta);
-        const respaldos = ruta.participaciones.filter((x) => x.rol === "respaldo");
+        const respaldos = respaldosActivos(ruta);
         // Sin primario se elige primario; con primario y antes de entregar, respaldo.
         const puedeElegir = d.evento.estado === "cerrado" && ctx.rol === "admin" && !(prim && prim.entregadaEn);
         const totalRubros = new Set(ruta.participaciones.flatMap((x) => Object.keys(x.rubros))).size;
@@ -1694,6 +1709,12 @@ function PanelComparar({ d, ctx, accion }: Props) {
                     <PrimarioActual d={d} ruta={ruta} p={prim} ctx={ctx} accion={accion} />
                     {respaldos.map((r) => (
                       <Respaldo key={r.id} d={d} ruta={ruta} p={r} ctx={ctx} accion={accion} />
+                    ))}
+                    {puedeElegir && [prim, ...respaldos].filter((p) => !p.entregadaEn).map((p) => (
+                      <details key={`revalidar-${p.id}-${p.actualizadaEn}`}>
+                        <summary>Revalidar la oferta de {p.carrier} como {p.rol}</summary>
+                        <FormAdjudicar d={d} ruta={ruta} sel={p} rol={p.rol!} ctx={ctx} accion={accion} />
+                      </details>
                     ))}
                     {sel && !sel.rol ? (
                       <FormAdjudicar key={sel.id} d={d} ruta={ruta} sel={sel} rol="respaldo" ctx={ctx} accion={accion} />
@@ -1796,6 +1817,7 @@ function porCarrier(ofertas: OfertaSinModelo[]): string {
 // adjudica en lote con un solo motivo (recorrido 26-nov: antes eran dos tablas).
 function ResumenOfertas({ d, ctx, accion, onVerRuta }: { d: Detalle; ctx: Contexto; accion: Props["accion"]; onVerRuta: (numero: number) => void }) {
   const s = useSesion();
+  const adjudicacion = useAdjudicacion();
   const m = useMotivo();
   const [fueraDelLote, setFueraDelLote] = useState<Set<string>>(new Set());
   const filas = resumenPorRuta(d, ctx.hoy);
@@ -1803,6 +1825,7 @@ function ResumenOfertas({ d, ctx, accion, onVerRuta }: { d: Detalle; ctx: Contex
   const enLote = propuesta.length >= 2 && propuesta.some((x) => x.p);
   const propuestaDe = new Map(propuesta.map((x) => [x.ruta.id, x]));
   const lote = enLote ? propuesta.filter((x) => x.p && !fueraDelLote.has(x.ruta.id)) : [];
+  const faltaVersion = lote.some((x) => !x.p?.actualizadaEn);
   const alternar = (id: string) => setFueraDelLote((f) => {
     const n = new Set(f);
     if (n.has(id)) n.delete(id);
@@ -1842,9 +1865,9 @@ function ResumenOfertas({ d, ctx, accion, onVerRuta }: { d: Detalle; ctx: Contex
                 <tr key={x.ruta.id}>
                   {enLote && <td>{prop?.p && <input type="checkbox" aria-label={`Incluir la ruta ${x.ruta.numero}`} checked={!fueraDelLote.has(x.ruta.id)} onChange={() => alternar(x.ruta.id)} />}</td>}
                   <td data-etiqueta="Ruta"><a href={`#ruta-${x.ruta.numero}`} onClick={(e) => { e.preventDefault(); onVerRuta(x.ruta.numero); }}>{x.ruta.numero} · {x.ruta.origen} → {x.ruta.destino}</a></td>
-                  <td data-etiqueta="Ofertas">{x.ofertas || <span className="tenue">0</span>}{x.otraMoneda > 0 && <span className="tenue" title="No se comparan contra las demás ni contra el objetivo"> · {x.otraMoneda} en otra moneda</span>}</td>
+                  <td data-etiqueta="Ofertas">{x.ofertas || <span className="tenue">0</span>}{x.otraMoneda > 0 && <span className="tenue" title="La moneda de la oferta es distinta a la de la ruta o falta declararla"> · {x.otraMoneda} sin comparar</span>}</td>
                   <td data-etiqueta="Más baja">
-                    {x.masBaja ? <><b>{x.masBaja.p.carrier}</b> · <span className="mono">{dinero(x.masBaja.allIn, x.masBaja.moneda)}</span>{x.masBaja.sinVigencia && <span className="alerta"> · sin vigencia</span>}{x.masBaja.vencida && <span className="alerta"> · vencida</span>}</> : "—"}
+                    {x.masBaja ? <><b>{x.masBaja.p.carrier}</b> · <span className="mono">{dineroOferta(x.masBaja.allIn, x.masBaja.moneda)}</span>{x.masBaja.sinVigencia && <span className="alerta"> · sin vigencia</span>}{x.masBaja.vencida && <span className="alerta"> · vencida</span>}</> : "—"}
                   </td>
                   <td data-etiqueta="Contra objetivo" className={x.porArriba ? "alerta" : ""}>
                     {x.contraObjetivo === null ? "—" : `${x.porArriba ? "+" : x.contraObjetivo < 0 ? "−" : "±"}${Math.abs(x.contraObjetivo)} %`}
@@ -1855,7 +1878,7 @@ function ResumenOfertas({ d, ctx, accion, onVerRuta }: { d: Detalle; ctx: Contex
                       : !enLote
                         ? <span className="tenue">—</span>
                         : prop?.p
-                        ? (fueraDelLote.has(x.ruta.id) ? <span className="tenue">La decides en su ruta</span> : <><b>{prop.p.carrier}</b>{prop.p.id === x.masBaja?.p.id ? <span className="tenue"> · la más baja</span> : (() => { const v = versionVigente(prop.p); return v ? <> · <span className="mono">{dinero(v.tarifaAllIn, v.moneda)}</span></> : null; })()}</>)
+                        ? (fueraDelLote.has(x.ruta.id) ? <span className="tenue">La decides en su ruta</span> : <><b>{prop.p.carrier}</b>{prop.p.id === x.masBaja?.p.id ? <span className="tenue"> · la más baja</span> : (() => { const v = versionVigente(prop.p); return v ? <> · <span className="mono">{dineroOferta(v.tarifaAllIn, v.moneda)}</span></> : null; })()}</>)
                         : prop
                           ? <span className="tenue">En su ruta: {prop.motivo}</span>
                           : <span className="tenue">—</span>}
@@ -1896,7 +1919,7 @@ function ResumenOfertas({ d, ctx, accion, onVerRuta }: { d: Detalle; ctx: Contex
           )}
           {conOtraMoneda.length > 0 && (
             <p>
-              {conOtraMoneda.length === 1 ? "La ruta" : "Las rutas"} {rangoRutas(conOtraMoneda.map((x) => x.ruta.numero))} {conOtraMoneda.length === 1 ? "tiene" : "tienen"} ofertas en otra moneda: {conOtraMoneda.length === 1 ? "queda" : "quedan"} fuera de la adjudicación en lote y se adjudica{conOtraMoneda.length === 1 ? "" : "n"} a mano.
+              {conOtraMoneda.length === 1 ? "La ruta" : "Las rutas"} {rangoRutas(conOtraMoneda.map((x) => x.ruta.numero))} {conOtraMoneda.length === 1 ? "tiene" : "tienen"} importes con moneda distinta o sin declarar y se adjudica{conOtraMoneda.length === 1 ? "" : "n"} a mano.
             </p>
           )}
           {porArriba.length > 0 && (
@@ -1910,23 +1933,25 @@ function ResumenOfertas({ d, ctx, accion, onVerRuta }: { d: Detalle; ctx: Contex
         <div className="pie-adjudicar">
           <p className="tenue ayuda">Se propone la más barata de cada ruta que pasa todos sus candados. Desmarca las que quieras decidir en su ruta.</p>
           <Motivo opciones={MOTIVOS_LOTE} m={m} etiqueta="Motivo para todas" placeholder="Ej.: mejor all-in de cada ruta con candados en orden" />
+          {faltaVersion && <p className="error">Falta la versión de una oferta seleccionada. Recarga el evento antes de confirmar.</p>}
           <Confirmar
             etiqueta={`Adjudicar ${plural(lote.length, "ruta")} como primario`}
-            deshabilitado={!lote.length || !m.motivo}
-            firma={JSON.stringify([m.motivo, lote.map((x) => [x.ruta.id, x.p!.id, versionVigente(x.p!)?.huella ?? null])])}
-            advertencia={<>Se adjudican {lote.map((x) => { const v = versionVigente(x.p!)!; return `ruta ${x.ruta.numero} a ${x.p!.carrier} por ${dinero(v.tarifaAllIn, v.moneda)} (versión ${v.numero})`; }).join(", ")}. No se envía nada al carrier; el aviso se desbloquea con el recibo de Rateware. {ADVERTENCIA_REAL(s, d)}</>}
+            deshabilitado={!lote.length || !m.motivo || faltaVersion || adjudicacion.pendiente}
+            firma={JSON.stringify([m.motivo, lote.map((x) => [x.ruta.id, x.p!.id, versionVigente(x.p!)?.huella ?? null, x.p!.actualizadaEn])])}
+            advertencia={<>Se adjudican {lote.map((x) => { const v = versionVigente(x.p!)!; return `ruta ${x.ruta.numero} a ${x.p!.carrier} por ${dineroOferta(v.tarifaAllIn, v.moneda)} (versión ${v.numero})`; }).join(", ")}. No se envía nada al carrier; el aviso se desbloquea con el recibo de Rateware. {ADVERTENCIA_REAL(s, d)}</>}
             onConfirmar={() =>
               accion(async () => {
                 let hechas = 0;
                 for (const x of lote) {
                   const v = versionVigente(x.p!)!;
                   try {
-                    await s.api.adjudicar({
+                    await adjudicacion.enviar({
                       eventId: d.evento.id,
                       participacionId: x.p!.id,
                       rol: "primario",
                       motivo: m.motivo,
-                      operationId: operacionAdjudicacion(d.evento.id, x.p!.id, "primario", v.huella),
+                      operationId: operacionAdjudicacion(d.evento.id, x.p!.id, "primario", v.huella, x.p!.actualizadaEn!, m.motivo),
+                      versionVista: x.p!.actualizadaEn!,
                       confirmaSinVigencia: false
                     });
                   } catch (e) {
@@ -2002,7 +2027,7 @@ function FilaOferta({ p, ruta, mejor = false, totalRubros, conCapacidad = true, 
   const venta = tarifaVenta(v);
   // Contra el objetivo de la ruta: lo que orienta de un vistazo.
   // Solo en la moneda de la ruta; el signo y el color salen del importe sin redondear.
-  const contraObjetivo = ruta.objetivo && v.moneda === ruta.moneda ? Math.round(((v.tarifaAllIn - ruta.objetivo) / ruta.objetivo) * 100) : null;
+  const contraObjetivo = ruta.objetivo && ruta.moneda && v.moneda === ruta.moneda ? Math.round(((v.tarifaAllIn - ruta.objetivo) / ruta.objetivo) * 100) : null;
   // «Mejor» en verde solo si está en el objetivo; por arriba es solo la más baja.
   const enObjetivo = dentroDeObjetivo(v.tarifaAllIn, ruta.objetivo, v.moneda, ruta.moneda);
   return (
@@ -2016,12 +2041,12 @@ function FilaOferta({ p, ruta, mejor = false, totalRubros, conCapacidad = true, 
         {p.rol && <span className="pill ok-pill">{p.rol}</span>}
         <div className="acciones-fila">
           <button className="btn-texto" onClick={(e) => { e.stopPropagation(); onHistorial(); }} title={`Versión ${v.numero} de la oferta`}>
-            {anterior ? `Versión ${v.numero} · antes ${dinero(anterior.tarifaAllIn, anterior.moneda)}` : `Versión ${v.numero} · historial`}
+            {anterior ? `Versión ${v.numero} · antes ${dineroOferta(anterior.tarifaAllIn, anterior.moneda)}` : `Versión ${v.numero} · historial`}
           </button>
         </div>
       </td>
       <td data-etiqueta="All-in">
-        <span className="cifra">{dinero(v.tarifaAllIn, v.moneda)}</span>
+        <span className="cifra">{dineroOferta(v.tarifaAllIn, v.moneda)}</span>
         {contraObjetivo !== null && <span className={`delta ${enObjetivo ? "bajo" : "sobre"}`} title="Contra el objetivo de la ruta">{!enObjetivo ? "+" : contraObjetivo < 0 ? "−" : "±"}{Math.abs(contraObjetivo)} %</span>}
         {v.modeloComercial
           ? <div className="tenue" title={describirModelo(v)}>{modeloEnFila(v)}{modeloFuera && <span className="alerta" title="El evento ya no acepta este modelo comercial"> · el evento ya no lo acepta</span>}</div>
@@ -2198,7 +2223,7 @@ function Historial({ p, d, ctx, accion }: { p: Participacion; d: Detalle; ctx: C
           const cambios = anterior ? cambiosComerciales(anterior, v) : [];
           return (
             <li key={v.numero}>
-              v{v.numero} · {dinero(v.tarifaAllIn, v.moneda)} · {describirModelo(v)} · {v.fuente === "portal_carrier" ? "portal del carrier" : "captura del equipo"} · {fecha(v.creadaEn)}
+              v{v.numero} · {dineroOferta(v.tarifaAllIn, v.moneda)} · {describirModelo(v)} · {v.fuente === "portal_carrier" ? "portal del carrier" : "captura del equipo"} · {fecha(v.creadaEn)}
               {v.esFinal && " · oferta final"}
               {v.nota && <> · nota: «{v.nota}»</>} <span className="mono tenue">#{v.huella.slice(0, 8)}</span>
               {cambios.length > 0 && <div className="tenue">Cambió: {cambios.join("; ")}</div>}
@@ -2249,7 +2274,7 @@ function DefinirModelo({ d, p, accion }: { d: Detalle; p: Participacion; accion:
         {modelo && <label className="campo"><span>{ETIQUETA_PCT(modelo)}</span><input inputMode="decimal" placeholder="opcional" value={texto} onChange={(e) => setTexto(e.target.value)} /></label>}
       </div>
       {pct === "mal" && <p className="error">El porcentaje va de 0 a 100.</p>}
-      {venta && <p className="tenue">Venta al shipper: {dinero(venta.venta, v.moneda)}{venta.porDefecto ? ` (con el ${venta.pct} % por defecto)` : ""}. El all-in de {dinero(v.tarifaAllIn, v.moneda)} no cambia.</p>}
+      {venta && <p className="tenue">Venta al shipper: {dinero(venta.venta, v.moneda)}{venta.porDefecto ? ` (con el ${venta.pct} % por defecto)` : ""}. El all-in de {dineroOferta(v.tarifaAllIn, v.moneda)} no cambia.</p>}
       {!p.actualizadaEn && <p className="error">No se pudo leer la versión de esta oferta: vuelve a cargar el evento.</p>}
       <div className="fila-botones">
         <Confirmar
@@ -2271,16 +2296,18 @@ function DefinirModelo({ d, p, accion }: { d: Detalle; p: Participacion; accion:
 
 function FormAdjudicar({ d, ruta, sel, rol, ctx, accion }: { d: Detalle; ruta: Ruta; sel: Participacion; rol: "primario" | "respaldo"; ctx: Contexto; accion: Props["accion"] }) {
   const s = useSesion();
+  const adjudicacion = useAdjudicacion();
   const m = useMotivo();
   const motivo = m.motivo;
   const [confirmaVigencia, setConfirmaVigencia] = useState(false);
   const candados = candadosAdjudicacion(d, ruta, sel, ctx, rol);
   const v = versionVigente(sel);
+  const revalidar = sel.rol === rol;
   return (
     <div className={rol === "respaldo" ? "aviso-caja" : ""}>
-      <h3>Adjudicar {rol}</h3>
+      <h3>{revalidar ? "Revalidar" : "Adjudicar"} {rol}</h3>
       <p>
-        <b>{sel.carrier}</b> · {dinero(v?.tarifaAllIn, v?.moneda)} all-in · v{v?.numero}
+        <b>{sel.carrier}</b> · {dineroOferta(v?.tarifaAllIn, v?.moneda)} all-in · v{v?.numero}
       </p>
       {v && <p className="tenue ayuda">{describirModelo(v)}. Se adjudica el all-in; el porcentaje no lo modifica.</p>}
       {v && !v.modeloComercial && puedeDefinirModelo(d, sel, ctx) && <DefinirModelo key={`${sel.id}-${sel.actualizadaEn}`} d={d} p={sel} accion={accion} />}
@@ -2293,22 +2320,25 @@ function FormAdjudicar({ d, ruta, sel, rol, ctx, accion }: { d: Detalle; ruta: R
         </label>
       )}
       <Motivo opciones={rol === "primario" ? MOTIVOS_PRIMARIO : MOTIVOS_RESPALDO} m={m} />
+      {!sel.actualizadaEn && <p className="error">Falta la versión de esta oferta. Recarga el evento antes de confirmar.</p>}
       <Confirmar
-        etiqueta={`Adjudicar como ${rol}`}
-        deshabilitado={!puedeAdjudicar(candados, confirmaVigencia) || !motivo}
-        advertencia={<>No se envía nada al carrier. El aviso se desbloquea cuando Rateware entregue el recibo. {ADVERTENCIA_REAL(s, d)}</>}
+        etiqueta={`${revalidar ? "Revalidar" : "Adjudicar"} como ${rol}`}
+        deshabilitado={!v || !sel.actualizadaEn || !puedeAdjudicar(candados, confirmaVigencia) || !motivo || adjudicacion.pendiente}
+        firma={JSON.stringify([d.evento.id, sel.id, rol, sel.actualizadaEn, v?.huella, motivo, confirmaVigencia])}
+        advertencia={<>{revalidar ? "Se revalida" : "Se adjudica"} la oferta v{v?.numero} de {sel.carrier} por {dineroOferta(v?.tarifaAllIn, v?.moneda)} como {rol}. El aviso al carrier se desbloquea cuando Rateware entregue el recibo. {ADVERTENCIA_REAL(s, d)}</>}
         onConfirmar={() =>
           accion(
             () =>
-              s.api.adjudicar({
+              adjudicacion.enviar({
                 eventId: d.evento.id,
                 participacionId: sel.id,
                 rol,
                 motivo,
-                operationId: operacionAdjudicacion(d.evento.id, sel.id, rol, v!.huella),
+                operationId: operacionAdjudicacion(d.evento.id, sel.id, rol, v!.huella, sel.actualizadaEn!, motivo, confirmaVigencia),
+                versionVista: sel.actualizadaEn!,
                 confirmaSinVigencia: confirmaVigencia
               }),
-            `${sel.carrier} adjudicado como ${rol}.`
+            `${sel.carrier}: ${rol} ${revalidar ? "revalidado" : "adjudicado"}.`
           )
         }
       />
@@ -2316,53 +2346,63 @@ function FormAdjudicar({ d, ruta, sel, rol, ctx, accion }: { d: Detalle; ruta: R
   );
 }
 
-function Respaldo({ d, ruta, p, ctx, accion }: { d: Detalle; ruta: Ruta; p: Participacion; ctx: Contexto; accion: Props["accion"] }) {
+function resumenAdjudicacion(p: Participacion): string {
+  if (p.operacionEvidencia) {
+    const v = versionVigente(p);
+    if (v) return `Oferta vigente ${dineroOferta(v.tarifaAllIn, v.moneda)}. Rateware comprueba la versión adjudicada al entregar.`;
+  }
+  const v = p.versiones.find((x) => x.numero === p.adjudicada?.numero);
+  return v ? `v${v.numero} · ${dineroOferta(v.tarifaAllIn, v.moneda)}` : "Versión adjudicada por revisar";
+}
+
+function AnularAdjudicacion({ d, p, accion }: { d: Detalle; p: Participacion; accion: Props["accion"] }) {
   const s = useSesion();
+  if (!p.actualizadaEn) return <p className="error">Recarga el evento para comprobar la adjudicación antes de anularla.</p>;
+  const primario = p.rol === "primario";
+  return <Confirmar
+    etiqueta={primario ? "Anular adjudicación" : "Anular respaldo"}
+    clase="btn-texto"
+    firma={JSON.stringify([d.evento.id, p.id, p.rol, p.actualizadaEn, p.operacionEvidencia ?? null])}
+    advertencia={<>Se anula el {p.rol} de {p.carrier}. {resumenAdjudicacion(p)}. Solo antes de entregar. {ADVERTENCIA_REAL(s, d)}</>}
+    onConfirmar={() => accion(() => s.api.quitarAdjudicacion(p.id, d.evento.id, p), primario ? "Adjudicación anulada." : "Respaldo anulado.")}
+  />;
+}
+
+function Respaldo({ d, ruta, p, ctx, accion }: { d: Detalle; ruta: Ruta; p: Participacion; ctx: Contexto; accion: Props["accion"] }) {
   return (
     <div className="aviso-caja">
       <h3>Respaldo de la ruta {ruta.numero}</h3>
       <p>
-        <b>{p.carrier}</b> · {p.adjudicada ? <>v{p.adjudicada.numero} · {dinero(p.versiones.find((v) => v.numero === p.adjudicada?.numero)?.tarifaAllIn, ruta.moneda)}</> : "Versión adjudicada por revisar"}
+        <b>{p.carrier}</b> · {resumenAdjudicacion(p)}
       </p>
       <p className="tenue">Motivo: {p.motivo}</p>
       {!p.entregadaEn && ctx.rol === "admin" && (
-        <Confirmar
-          etiqueta="Anular respaldo"
-          clase="btn-texto"
-          advertencia={<>Solo antes de entregar. {ADVERTENCIA_REAL(s, d)}</>}
-          onConfirmar={() => accion(() => s.api.quitarAdjudicacion(p.id), "Respaldo anulado.")}
-        />
+        <AnularAdjudicacion d={d} p={p} accion={accion} />
       )}
     </div>
   );
 }
 
 function PrimarioActual({ d, ruta, p, ctx, accion }: { d: Detalle; ruta: Ruta; p: Participacion; ctx: Contexto; accion: Props["accion"] }) {
-  const s = useSesion();
-  const reciente = versionMasReciente(p);
+  const reciente = p.operacionEvidencia ? null : versionMasReciente(p);
   return (
     <>
       <h3>Primario de la ruta {ruta.numero}</h3>
       <p>
-        <b>{p.carrier}</b> · {p.adjudicada ? <>v{p.adjudicada.numero} · {dinero(p.versiones.find((v) => v.numero === p.adjudicada?.numero)?.tarifaAllIn, ruta.moneda)}</> : "Versión adjudicada por revisar"}
+        <b>{p.carrier}</b> · {resumenAdjudicacion(p)}
       </p>
       <p className="tenue">Motivo: {p.motivo} · {p.adjudicada?.por} · {fecha(p.adjudicada?.en)}</p>
-      {!p.adjudicada && <div className="estado estado-error" role="alert">Revisa la adjudicación y las fechas de sus ofertas. No se puede identificar la versión adjudicada con certeza.</div>}
+      {bloqueoVersionEntrega(p) === "sin_version" && <div className="estado estado-error" role="alert">Revisa la adjudicación y las fechas de sus ofertas. No se puede identificar la versión adjudicada con certeza.</div>}
       {reciente && (
         <div className="estado estado-viejo">
-          Hay una versión más reciente (v{reciente.numero}, {dinero(reciente.tarifaAllIn, reciente.moneda)}). La adjudicación sigue en v{p.adjudicada?.numero}; cambiarla exige anular y adjudicar de nuevo.
+          Hay una versión más reciente (v{reciente.numero}, {dineroOferta(reciente.tarifaAllIn, reciente.moneda)}). Revisa la oferta vigente y revalídala para conservar a este primario.
         </div>
       )}
-      {!p.entregadaEn && ctx.rol === "admin" && ruta.participaciones.some((x) => x.rol === "respaldo") && (
+      {!p.entregadaEn && ctx.rol === "admin" && respaldosActivos(ruta).length > 0 && (
         <p className="tenue">Para anular el primario, anula primero su respaldo.</p>
       )}
-      {!p.entregadaEn && ctx.rol === "admin" && !ruta.participaciones.some((x) => x.rol === "respaldo") && (
-        <Confirmar
-          etiqueta="Anular adjudicación"
-          clase="btn-texto"
-          advertencia={<>Solo antes de entregar. En Rateware esta acción no es transaccional (C3). {ADVERTENCIA_REAL(s, d)}</>}
-          onConfirmar={() => accion(() => s.api.quitarAdjudicacion(p.id), "Adjudicación anulada.")}
-        />
+      {!p.entregadaEn && ctx.rol === "admin" && !respaldosActivos(ruta).length && (
+        <AnularAdjudicacion d={d} p={p} accion={accion} />
       )}
     </>
   );
@@ -2386,9 +2426,13 @@ function PanelEntrega({ d, ctx, accion, entrega, setEntrega, recibo, setRecibo }
     }, "Recibo de Rateware confirmado.");
 
   const [verTraza, setVerTraza] = useState(false);
+  const adjudicadas = d.rutas.flatMap(activas).filter((p) => p.rol);
+  const bloqueos = adjudicadas.map(bloqueoVersionEntrega);
+  const faltaMoneda = bloqueos.includes("sin_moneda");
+  const bloqueoVersion = bloqueos.some(Boolean);
   const candadosEntrega = [
     { regla: "I4", ok: decidido, texto: decidido ? "Todas las rutas decididas" : "Faltan rutas por decidir" },
-    { regla: "I2", ok: d.rutas.flatMap((ruta) => ruta.participaciones).filter((p) => p.rol).every((p) => p.adjudicada && !versionMasReciente(p)), texto: d.rutas.some((ruta) => ruta.participaciones.some((p) => p.rol && !p.adjudicada)) ? "Revisa la adjudicación: versión no identificada" : "Lo adjudicado es la versión vigente" },
+    { regla: "I2", ok: !bloqueoVersion, texto: faltaMoneda ? "Confirma la moneda de la oferta y revalida la adjudicación antes de entregar" : bloqueoVersion ? "Revisa la versión adjudicada antes de entregar" : "Rateware verifica la versión adjudicada al entregar" },
     { regla: "I5", ok: entrega.estado !== "incierta", texto: entrega.estado === "incierta" ? "Incierta: concilia con la misma operación" : "Sin entregas inciertas" },
     { regla: "rol", ok: ctx.rol === "admin", texto: ctx.rol === "admin" ? "Tu rol: Administrador" : "Solo el Administrador entrega" }
   ];
@@ -2401,13 +2445,12 @@ function PanelEntrega({ d, ctx, accion, entrega, setEntrega, recibo, setRecibo }
         </div>
         {d.rutas.map((ruta) => {
           const p = primario(ruta);
-          const resp = ruta.participaciones.filter((x) => x.rol === "respaldo");
-          const monto = (x: Participacion) => dinero(x.versiones.find((v) => v.numero === x.adjudicada?.numero)?.tarifaAllIn, ruta.moneda);
+          const resp = respaldosActivos(ruta);
           return (
             <p key={ruta.id}>
               Ruta {ruta.numero} · {ruta.origen} → {ruta.destino}:{" "}
-              {p ? <><b>{p.carrier}</b> {p.adjudicada ? <>{monto(p)} (v{p.adjudicada.numero})</> : "Versión adjudicada por revisar"}</> : <span className="tenue">{ruta.desiertaMotivo ? "desierta" : "sin primario"}</span>}
-              {resp.map((x) => <span key={x.id} className="tenue"> · respaldo {x.carrier} {monto(x)}</span>)}
+              {p ? <><b>{p.carrier}</b> {resumenAdjudicacion(p)}</> : <span className="tenue">{ruta.desiertaMotivo ? "desierta" : "sin primario"}</span>}
+              {resp.map((x) => <span key={x.id} className="tenue"> · respaldo {x.carrier} {resumenAdjudicacion(x)}</span>)}
             </p>
           );
         })}
@@ -2436,6 +2479,7 @@ function PanelEntrega({ d, ctx, accion, entrega, setEntrega, recibo, setRecibo }
             {entrega.estado === "sin_preparar" || entrega.estado === "rechazada" ? (
               <Confirmar
                 etiqueta="Entregar a Rateware"
+                deshabilitado={faltaMoneda}
                 advertencia={
                   <>
                     {respaldoPendiente && <b>Abriste el respaldo de {respaldoPendiente.carrier} y no lo adjudicaste: si entregas ahora, va sin ese respaldo y ya no se puede agregar. </b>}
@@ -2489,31 +2533,35 @@ function PanelEntrega({ d, ctx, accion, entrega, setEntrega, recibo, setRecibo }
   );
 }
 
-// Antes de entregar: rutas con primario, sin respaldo y con otra oferta
-// vigente. Se ofrece la siguiente mejor (por all-in) como respaldo; es opcional.
+// Antes de entregar, el administrador puede elegir el respaldo de cada ruta.
 function OfrecerRespaldo({ d, ctx, accion, abierta, setAbierta }: { d: Detalle; ctx: Contexto; accion: Props["accion"]; abierta: string | null; setAbierta: (id: string | null) => void }) {
   if (d.evento.estado !== "cerrado") return null;
   const candidatas = d.rutas.flatMap((ruta) => {
-    const prim = primario(ruta);
-    if (!prim || ruta.participaciones.some((x) => x.rol === "respaldo")) return [];
-    const otra = [...conOferta(ruta)]
-      .filter((p) => !p.rol && p.carrierId !== prim.carrierId)
-      .sort((a, b) => versionVigente(a)!.tarifaAllIn - versionVigente(b)!.tarifaAllIn)[0];
-    return otra ? [{ ruta, p: otra }] : [];
+    const respaldos = respaldosDisponibles(ruta);
+    return respaldos ? [{ ruta, ...respaldos }] : [];
   });
   if (!candidatas.length) return null;
   return (
     <div className="aviso-caja">
       <p><b>¿Adjudicar respaldo?</b> Es opcional, pero después de entregar ya no se puede agregar. Si no lo quieres, entrega sin respaldo.</p>
-      {candidatas.map(({ ruta, p }) => (
-        <div key={ruta.id}>
-          <p>
-            Ruta {ruta.numero}: siguiente mejor oferta <b>{p.carrier}</b> · {dinero(versionVigente(p)!.tarifaAllIn, versionVigente(p)!.moneda)}{" "}
-            <button className="btn-texto" onClick={() => setAbierta(abierta === p.id ? null : p.id)}>{abierta === p.id ? "Ocultar" : "Adjudicar como respaldo"}</button>
-          </p>
-          {abierta === p.id && <FormAdjudicar d={d} ruta={ruta} sel={p} rol="respaldo" ctx={ctx} accion={accion} />}
-        </div>
-      ))}
+      {candidatas.map(({ ruta, opciones, sugerida }) => {
+        const elegida = opciones.find((p) => p.id === abierta);
+        return (
+          <div key={ruta.id}>
+            <label className="campo">
+              <span>Respaldo de la ruta {ruta.numero}</span>
+              <select value={elegida?.id ?? ""} onChange={(e) => setAbierta(e.target.value || null)}>
+                <option value="">Elige un carrier…</option>
+                {opciones.map((p) => {
+                  const v = versionVigente(p)!;
+                  return <option key={p.id} value={p.id}>{p.carrier} · {dineroOferta(v.tarifaAllIn, v.moneda)}{p === sugerida ? " (menor tarifa disponible)" : ""}</option>;
+                })}
+              </select>
+            </label>
+            {elegida && <FormAdjudicar key={elegida.id} d={d} ruta={ruta} sel={elegida} rol="respaldo" ctx={ctx} accion={accion} />}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -2701,7 +2749,7 @@ function Cadena({ d, recibo, entrega, incrustada = false }: { d: Detalle; recibo
         return (
           <ol key={p.id}>
             <li>necesidad → evento {d.evento.folio} → ruta</li>
-            <li>oferta v{v?.numero} {p.carrier} · {dinero(v?.tarifaAllIn, v?.moneda)} · <span className="mono">#{v?.huella.slice(0, 8)}</span></li>
+            <li>oferta v{v?.numero} {p.carrier} · {dineroOferta(v?.tarifaAllIn, v?.moneda)} · <span className="mono">#{v?.huella.slice(0, 8)}</span></li>
             <li>adjudicación · {p.motivo} · {p.adjudicada?.por}</li>
             <li>entrega · operación <span className="mono">{(recibo?.operationId ?? entrega.operationId ?? "").slice(0, 8) || "registrada en Rateware"}</span> · recibo {fecha(recibo?.momento ?? p.entregadaEn)}</li>
             <li>aviso · {a ? `${a.estado} · versión ${fecha(a.version)}` : "pendiente"}</li>

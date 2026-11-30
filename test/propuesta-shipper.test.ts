@@ -25,6 +25,7 @@ const inv = (x: Record<string, unknown>) => ({
   invitation_status: "quoted",
   bid_rate: 1000,
   currency: "USD",
+  bid_currency: "USD",
   commercial_model: "cost_plus",
   marksman_margin_pct: 10,
   responded_at: "2026-11-20T10:00:00Z",
@@ -61,7 +62,7 @@ describe("propuestaDelEvento", () => {
     expect(propuestaDelEvento(sinPrimario).faltan).toEqual([{ numero: 1, motivo: "sin primario" }]);
     const sinModelo = detalle(crudo([lane(L1, 1, [inv({ commercial_model: null })])]) as any);
     expect(propuestaDelEvento(sinModelo).faltan[0].motivo).toMatch(/modelo comercial/);
-    const mezcla = detalle(crudo([lane(L1, 1, [inv({})]), lane(L2, 2, [inv({ id: "lv-3", currency: "MXN" })])]) as any);
+    const mezcla = detalle(crudo([lane(L1, 1, [inv({})]), lane(L2, 2, [inv({ id: "lv-3", currency: "MXN", bid_currency: "MXN" })])]) as any);
     expect(propuestaDelEvento(mezcla).faltan.at(-1)?.motivo).toMatch(/mezclan monedas/);
     const desierta = detalle(crudo([lane(L1, 1, [inv({})]), lane(L2, 2, [], { no_award_reason: "Sin ofertas", no_award_at: "2026-11-21T00:00:00Z" })]) as any);
     const p = propuestaDelEvento(desierta);

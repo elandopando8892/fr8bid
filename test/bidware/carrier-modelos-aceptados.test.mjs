@@ -72,7 +72,7 @@ test('con un solo modelo aceptado no hay nada que elegir: la oferta lleva ese', 
   assert.equal(m.modelIsOptional(lane), false);
   const form = m.offerForm(lane);
   assert.equal(form.commercial_model, 'carrier_share');
-  const payload = m.offerPayload({ ...form, bid_rate: '1200' }, lane);
+  const payload = m.offerPayload({ ...form, bid_rate: '1200', currency: 'USD' }, lane);
   assert.equal(payload.commercial_model, 'carrier_share');
   assert.equal(payload.carrier_share_pct, null);
   // Un porcentaje guardado con otro modelo no se arrastra al modelo del evento.
@@ -82,7 +82,7 @@ test('con un solo modelo aceptado no hay nada que elegir: la oferta lleva ese', 
 
 test('sin elegir viaja como null y sin porcentajes; un porcentaje sin modelo no se envía', () => {
   const lane = ruta(acepta('brokerage', 'cost_plus'));
-  const form = { ...m.offerForm(lane), bid_rate: '1200' };
+  const form = { ...m.offerForm(lane), bid_rate: '1200', currency: 'USD' };
   assert.deepEqual(m.offerProblems(form), []);
   const payload = m.offerPayload(form, lane);
   assert.equal(payload.commercial_model, null);
@@ -104,7 +104,7 @@ test('una oferta que ya tiene modelo lo conserva y ya no ofrece «sin elegir»; 
 
 test('un modelo que el evento no acepta no sale del Bid Room, en español o en inglés', () => {
   const lane = ruta(acepta('brokerage', 'cost_plus'));
-  const form = { ...m.offerForm(lane), bid_rate: '1200', commercial_model: 'carrier_share' };
+  const form = { ...m.offerForm(lane), bid_rate: '1200', currency: 'USD', commercial_model: 'carrier_share' };
   assert.throws(() => m.offerPayload(form, lane), /Este evento no acepta ese modelo comercial\. Acepta: Costo \+ margen, XBF compra-venta\./);
   m.setLang('en');
   assert.throws(() => m.offerPayload(form, lane), /This event does not accept that commercial model\. It accepts: Cost \+ margin, XBF buy-sell\./);
@@ -118,7 +118,7 @@ test('Excel: la celda del modelo sale vacía, vacía se importa sin elegir y la 
   assert.ok(ayuda.includes('Costo + margen') && ayuda.includes('XBF compra-venta'));
   assert.ok(!ayuda.includes('Carrier comparte facturación'), 'un modelo que el evento no acepta no se explica');
   assert.ok(ayuda.includes('Modelo comercial: opcional'));
-  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200);
+  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Moneda', 'USD');
   const [offer] = await m.parseBidTemplate(bytes(book), [lane]);
   assert.equal(offer.form.commercial_model, '');
   assert.equal(m.displayOfferValue('commercial_model', offer.form), 'Sin elegir');
@@ -132,7 +132,7 @@ test('Excel: la celda del modelo sale vacía, vacía se importa sin elegir y la 
 test('Excel: un modelo aceptado se importa y uno que el evento no acepta se rechaza diciendo cuáles sí', async () => {
   const lane = ruta(acepta('brokerage', 'cost_plus'));
   const book = await m.buildBidTemplate([lane]);
-  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Modelo comercial', 'XBF compra-venta'); cell(book, 'Porcentaje', 10);
+  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Moneda', 'USD'); cell(book, 'Modelo comercial', 'XBF compra-venta'); cell(book, 'Porcentaje', 10);
   const [offer] = await m.parseBidTemplate(bytes(book), [lane]);
   assert.deepEqual([offer.form.commercial_model, offer.form.pct], ['xbf_buy_sell', '10']);
   cell(book, 'Modelo comercial', 'Carrier comparte facturación'); cell(book, 'Porcentaje', '');
@@ -145,7 +145,7 @@ test('Excel: con un solo modelo aceptado la celda trae ese modelo y vacía lo co
   const lane = ruta(acepta('sell_share'));
   const book = await m.buildBidTemplate([lane]);
   assert.equal(valor(book, 'Modelo comercial'), 'Carrier comparte facturación');
-  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Modelo comercial', '');
+  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Moneda', 'USD'); cell(book, 'Modelo comercial', '');
   const [offer] = await m.parseBidTemplate(bytes(book), [lane]);
   assert.equal(offer.form.commercial_model, 'carrier_share');
 });
@@ -156,7 +156,7 @@ test('cost plus y fee plus son una sola etiqueta pero dos modelos: la oferta nue
   assert.deepEqual(m.acceptedModelKeys(lane), ['direct_cost_plus']);
   assert.equal(m.eventModelKey(lane), null, 'el evento no fijó un modelo');
   assert.equal(m.modelIsOptional(lane), true);
-  const form = { ...m.offerForm(lane), bid_rate: '1200' };
+  const form = { ...m.offerForm(lane), bid_rate: '1200', currency: 'USD' };
   assert.equal(form.commercial_model, '');
   assert.equal(m.offerPayload(form, lane).commercial_model, null);
   // Elegir la única etiqueta sí es una elección del carrier.
@@ -193,7 +193,7 @@ test('sin modelo retirado no hay aviso: oferta nueva, modelo vigente o misma eti
 
 // Pasada final de la revisión escéptica (24-nov).
 test('el candado de compra-venta también avisa: la oferta que tenía otro modelo lo lee antes de reenviar', () => {
-  const fijo = ruta({ status: 'open', rfx_master_package: { carrier_commercial_policy: { locked: true, model: 'brokerage' } } }, { commercial_model: 'sell_share', carrier_share_pct: 4, bid_rate: 1000 });
+  const fijo = ruta({ status: 'open', rfx_master_package: { carrier_commercial_policy: { locked: true, model: 'brokerage' } } }, { commercial_model: 'sell_share', carrier_share_pct: 4, bid_rate: 1000, bid_currency: 'USD' });
   assert.equal(m.droppedModelKey(fijo), 'carrier_share');
   // El formulario ya sale con compra-venta y sin porcentaje, que es lo único que el candado deja enviar.
   assert.deepEqual([m.offerForm(fijo).commercial_model, m.offerForm(fijo).pct], ['xbf_buy_sell', '']);
@@ -206,21 +206,21 @@ test('el candado de compra-venta también avisa: la oferta que tenía otro model
 // Segunda pasada de la revisión escéptica (24-nov).
 test('la vista previa del panel lee el formulario sin juzgarlo: nunca lanza, aunque traiga el modelo de otra ruta', () => {
   const lane = ruta(acepta('brokerage', 'cost_plus'));
-  const ajeno = { ...m.offerForm(lane), bid_rate: '1200', commercial_model: 'carrier_share', pct: '4' };
+  const ajeno = { ...m.offerForm(lane), bid_rate: '1200', currency: 'USD', commercial_model: 'carrier_share', pct: '4' };
   assert.throws(() => m.offerPayload(ajeno, lane), /Este evento no acepta ese modelo comercial/);
   assert.deepEqual([m.offerDraft(ajeno, lane).commercial_model, m.offerDraft(ajeno, lane).carrier_share_pct], ['carrier_share', 4]);
   const fijo = ruta({ status: 'open', rfx_master_package: { carrier_commercial_policy: { locked: true, model: 'brokerage' } } });
   assert.throws(() => m.offerPayload(ajeno, fijo));
   assert.doesNotThrow(() => m.offerDraft(ajeno, fijo));
-  // Lo que sí se puede enviar sale igual por los dos caminos.
-  const propio = { ...m.offerForm(lane), bid_rate: '1200', commercial_model: 'xbf_buy_sell', pct: '10' };
-  assert.deepEqual(m.offerDraft(propio, lane), m.offerPayload(propio, lane));
+  // Solo la oferta validada declara la moneda.
+  const propio = { ...m.offerForm(lane), bid_rate: '1200', currency: 'USD', commercial_model: 'xbf_buy_sell', pct: '10' };
+  assert.deepEqual(m.offerPayload(propio, lane), { ...m.offerDraft(propio, lane), bid_currency: propio.currency });
 });
 
 test('Excel: un plan revisado bajo otros modelos del evento no se envía, aunque el formulario de la ruta no haya cambiado', async () => {
   const lane = ruta(acepta('brokerage', 'cost_plus'));
   const book = await m.buildBidTemplate([lane]);
-  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Modelo comercial', 'Costo + margen');
+  cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Moneda', 'USD'); cell(book, 'Modelo comercial', 'Costo + margen');
   const [offer] = await m.parseBidTemplate(bytes(book), [lane]);
   assert.equal(m.currentOfferForSend(offer, [lane]), lane);
   // Misma ruta, mismo formulario inicial («sin elegir»), otra lista: «Costo + margen» ya sería fee plus.
@@ -241,7 +241,7 @@ test('Excel: una plantilla descargada bajo otros modelos del evento no se import
   const lane = ruta(acepta('brokerage', 'cost_plus'));
   const llena = async () => {
     const book = await m.buildBidTemplate([lane]);
-    cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Modelo comercial', 'Costo + margen');
+    cell(book, 'Enviar ruta', 'Sí'); cell(book, 'Tarifa carrier', 1200); cell(book, 'Moneda', 'USD'); cell(book, 'Modelo comercial', 'Costo + margen');
     return book;
   };
   const book = await llena();
