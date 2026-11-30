@@ -189,7 +189,7 @@ const monedaDespues = new RegExp("^" + espacioMoneda + "(?:\\$" + espacioMoneda 
 // coma por sí sola, o una línea en blanco, no enlazan dos renglones.
 const juntoAlConector = espacioMoneda + "(?:(?:\\r\\n|[\\r\\n])" + espacioMoneda + ")?";
 const conectorExplicito = /(?:[/|]|\b(?:o(?: bien)?|u|or|y\/o|and\/or|y|and)\b)/.source;
-const enlaceMonedas = `(?:${espacioMoneda},${espacioMoneda}|${juntoAlConector}${conectorExplicito}${juntoAlConector})`;
+const enlaceMonedas = `(?:${espacioMoneda}(?:,)?${juntoAlConector}${conectorExplicito}${juntoAlConector}|${espacioMoneda},${espacioMoneda})`;
 const enlaceAntes = new RegExp(enlaceMonedas + "$", "iu");
 const enlaceDespues = new RegExp("^" + enlaceMonedas, "iu");
 

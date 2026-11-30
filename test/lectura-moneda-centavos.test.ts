@@ -111,7 +111,7 @@ describe("lectura con IA: tarifa y moneda sostenidas por el texto", () => {
   });
 
   it.each([
-    "1750 USD o MXN", "USD/MXN 1750", "1750 MXN, USD", "USD or MXN 1750", "1750 USD o USD o MXN", "1750 USD o pesos",
+    "1750 USD, o MXN", "USD, o MXN 1750", "1750 USD, o\nMXN", "USD,\n o MXN 1750", "1750 USD o MXN", "USD/MXN 1750", "1750 MXN, USD", "USD or MXN 1750", "1750 USD o USD o MXN", "1750 USD o pesos",
     "USD o\nMXN 1750", "USD\n  o MXN 1750", "1750 USD o\r\n  MXN", "1750 USD\n or MXN",
   ])(
     "requiere elegir entre denominaciones del mismo importe: %s", (importe) => {
