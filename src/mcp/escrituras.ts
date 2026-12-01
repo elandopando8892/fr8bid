@@ -590,15 +590,14 @@ export function crearEscrituras(t: Transporte, ctx: ContextoEscrituras) {
       const carrierDe = (x: Aviso) => participaciones.find(p => p.id === x.participacionId);
       const revisada = (x: Aviso) => { const p = carrierDe(x); return Boolean(p && estadoRevision(d, p.carrierId) === "revisado"); };
       const invitaciones = d.avisos.filter(x => x.tipo === "invitacion" && !x.intento);
-      // «en_cola» mezcla queued y sending: con el estado crudo solo se ofrecen los pendientes
-      // de verdad (drafted, queued, failed). Uno en proceso (sending) no entra y no altera la tanda.
+      // La segunda lectura confirma los pendientes y explica las exclusiones en la vista previa.
       const crudos = await crudo({ action: "list_outreach_messages", rfx_event_id: d.evento.id, channel: "email" });
       const filasCrudas = (crudos.rows ?? crudos.messages ?? []) as any[];
       const estadoCrudo = new Map<string, string>(filasCrudas.map(m => [String(m.id), String(m.status ?? "")]));
       // Contenido exacto de cada mensaje: asunto, text_body y html_body (Aviso.cuerpo solo trae text_body).
       const contenidoDe = new Map<string, ContenidoCorreo>(filasCrudas.map(m => [String(m.id), contenidoCorreo(m)]));
       const PENDIENTES = new Set(["drafted", "queued", "failed"]);
-      const enProceso = invitaciones.filter(x => avisoEnviable(x) && !PENDIENTES.has(estadoCrudo.get(x.id) ?? ""));
+      const enProceso = invitaciones.filter(x => x.estado === "incierto" || (avisoEnviable(x) && !PENDIENTES.has(estadoCrudo.get(x.id) ?? "")));
       const enviables = invitaciones.filter(x => avisoEnviable(x) && PENDIENTES.has(estadoCrudo.get(x.id) ?? ""));
       // Sin cuerpo visible no se puede mostrar el texto exacto: ese mensaje no entra en la tanda.
       const visible = (x: Aviso) => contenidoDe.get(x.id)?.visible === true;
