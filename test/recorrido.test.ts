@@ -1056,6 +1056,26 @@ describe("envío por tandas y cuota de Gmail", () => {
     expect(s.bitacora.filter(b => b.accion === "outreach.send")).toHaveLength(2);
   });
 
+  it("verifica que el recibo de Resend coincida con la aprobación y el proveedor", async () => {
+    const { s, carriers, op, adm, eventId: id } = await eventoConTres();
+    s.revisar(id, carriers.A.id);
+    await op.prepararInvitaciones(id, [carriers.A.id], "RFX-PRBA");
+    const [aviso] = (await adm.detalle(id)).avisos;
+    const enviar = transporteSimulado(s, () => "admin");
+    const body = {
+      action: "send_outreach_messages", rfx_event_id: id, ids: [aviso.id],
+      expected_versions: [{ id: aviso.id, updated_at: aviso.version }],
+      provider: "resend", channel: "email", confirmed: true, confirmation_action: "send_outreach_messages",
+      operation_id: operacionTanda(id, [aviso], "resend")
+    };
+    expect(body.operation_id).not.toBe(operacionTanda(id, [aviso]));
+    expect((await enviar("rateware-api", { ...body })).body).toMatchObject({ sent: 1 });
+    expect((await enviar("rateware-api", { ...body })).body).toMatchObject({ sent: 1, duplicate: true });
+    expect((await enviar("rateware-api", { ...body, provider: "gmail" })).status).toBe(409);
+    expect((await adm.detalle(id)).avisos[0]).toMatchObject({ estado: "aceptado", proveedorCorreo: "resend" });
+    expect(s.bitacora.filter((b) => b.accion === "outreach.send")).toHaveLength(1);
+  });
+
   it("el proxy rechaza más de 100 avisos por llamada", async () => {
     const ids = Array.from({ length: 101 }, (_, i) => `m${i}`);
     const r = await manejar(

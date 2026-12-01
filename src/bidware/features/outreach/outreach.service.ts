@@ -1,4 +1,5 @@
 import type { ApprovedMessageVersion, WhatsappApproval } from "./send-batches";
+import { proveedorCorreoRfx } from "../../../dominio/correo-rfx.js";
 import { extra, deliveryText } from "@/i18n/outreach";
 import { callRatewareApi } from "@/lib/api-client";
 import { env } from "@/config/env";
@@ -271,7 +272,7 @@ export async function createOutreachCampaign(input: {
 export type DraftChannel = "email" | "whatsapp" | "whatsapp_group";
 
 export const DRAFT_CHANNELS: { key: DraftChannel; label: string }[] = [
-  { key: "email", label: "Correo (Gmail)" },
+  { key: "email", label: "Correo" },
   { key: "whatsapp", label: "WhatsApp directo" },
   { key: "whatsapp_group", label: "Grupos de WhatsApp (manual)" },
 ];
@@ -426,7 +427,7 @@ export async function sendOutreachMessages(
     ...(eventId ? { rfx_event_id: eventId } : {}),
     ids,
     expected_versions: expectedVersions,
-    ...(channel === "email" ? { channel: "email", provider: "gmail" } : {}),
+    ...(channel === "email" ? { channel: "email", provider: eventId ? proveedorCorreoRfx : "gmail" } : {}),
     confirmed: true,
     confirmation_action: action,
     operation_id: operationId,

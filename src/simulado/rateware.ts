@@ -668,6 +668,7 @@ export class RatewareSimulado {
         const versiones = new Map<string, string>((body.expected_versions || []).map((v: Fila) => [v.id, v.updated_at]));
         const mensajes = ids.map((id) => this.mensaje(u, id));
         const operacion = body.operation_id ? String(body.operation_id).toLowerCase() : null;
+        const provider = body.provider === "resend" ? "resend" : "gmail";
         // Tras una aceptación parcial el proxy reenvía solo los ids pendientes con la misma operación.
         const clave = JSON.stringify([u.ownerEmail, operacion, body.rfx_event_id, body.channel, body.provider,
           [...ids].sort().map(id => [id, versiones.get(id)])]);
@@ -694,13 +695,14 @@ export class RatewareSimulado {
           enviados.push(m);
           m.status = "sent";
           m.delivery_error = null;
-          m.provider_message_id = `gm_${m.id.slice(-6)}`;
-          if (m.channel === "email" && body.provider === "gmail" && operacion && UUID_RATEWARE.test(operacion)) {
+          m.provider = provider;
+          m.provider_message_id = `${provider === "resend" ? "re" : "gm"}_${m.id.slice(-6)}`;
+          if (m.channel === "email" && operacion && UUID_RATEWARE.test(operacion)) {
             m.send_attempt_id = nuevoId("acce");
             m.send_result = {
               approval_contract: "outreach-version-v1", approved_updated_at: versiones.get(m.id),
               operation_id: operacion, attempt_id: m.send_attempt_id, stage: "completed",
-              channel: "email", provider: "gmail", outcome: "accepted", provider_message_id: m.provider_message_id
+              channel: "email", provider, outcome: "accepted", provider_message_id: m.provider_message_id
             };
           }
           m.sent_at = this.ahora();

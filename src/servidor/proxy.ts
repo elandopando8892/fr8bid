@@ -766,12 +766,13 @@ async function guardaAdjudicacion(body: Record<string, unknown>, autorizacion: s
   if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
   if (rubros.status !== 200) return { ...rubros, body: sinSecretos(rubros.body) };
   if (condiciones.status !== 200) return { ...condiciones, body: sinSecretos(condiciones.body) };
-  const d = detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico(), rubros: rubros.body?.rows || [], condiciones: condiciones.body?.rows || [] });
+  const hoy = op.hoy?.() ?? hoyMexico();
+  const d = detalle(lectura.body, [], null, { hoy, rubros: rubros.body?.rows || [], condiciones: condiciones.body?.rows || [] });
   for (const ruta of d.rutas) {
     const p = ruta.participaciones.find((x) => x.id === body.rfx_lane_vendor_id);
     if (!p) continue;
     const rol = body.award_role === "backup" ? "respaldo" : "primario";
-    const candados = candadosAdjudicacion(d, ruta, p, { rol: "admin", hoy: hoyMexico(), entrega: { estado: "sin_preparar", operationId: null, error: null } }, rol);
+    const candados = candadosAdjudicacion(d, ruta, p, { rol: "admin", hoy, entrega: { estado: "sin_preparar", operationId: null, error: null } }, rol);
     if (puedeAdjudicar(candados, body.confirma_sin_vigencia === true)) return null;
     return error(409, "CANDADO", "La adjudicación no cumple los candados.", { candados: candados.filter((c) => !c.ok) });
   }
@@ -1068,7 +1069,8 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
     if (ids.some((x) => !versiones.get(x))) return error(400, "FALTA_VERSION", "Cada aviso necesita la versión exacta aprobada.");
     if (body.confirmed !== true || body.confirmation_action !== "send_outreach_messages")
       return error(400, "SIN_CONFIRMAR", "Enviar requiere confirmación explícita.");
-    if (body.provider !== "gmail" || body.channel !== "email") return error(400, "CANAL", "Los avisos salen por Gmail.");
+    if ((body.provider !== "gmail" && body.provider !== "resend") || body.channel !== "email")
+      return error(400, "CANAL", "Indica un proveedor de correo admitido para los avisos.");
     if (ids.length > MAXIMO_POR_LLAMADA) return error(400, "TANDA_GRANDE", `Se envía en tandas de hasta ${MAXIMO_POR_LLAMADA} avisos.`);
   }
   let lectura: Respuesta;
@@ -1120,7 +1122,7 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
     if (!estadoEnviado || mensaje.send_error || mensaje.delivery_error || mensaje.error ||
         !UUID_RECIBO.test(String(body.operation_id)) || comprobante?.operation_id !== String(body.operation_id).toLowerCase() ||
         comprobante.approval_contract !== "outreach-version-v1" || comprobante.approved_updated_at !== versiones.get(mensaje.id) ||
-        comprobante.stage !== "completed" || comprobante.channel !== "email" || comprobante.provider !== "gmail" ||
+        comprobante.stage !== "completed" || comprobante.channel !== "email" || comprobante.provider !== body.provider ||
         comprobante.outcome !== "accepted" || !UUID_RECIBO.test(String(mensaje.send_attempt_id)) ||
         comprobante.attempt_id !== mensaje.send_attempt_id || !mensaje.provider_message_id ||
         comprobante.provider_message_id !== mensaje.provider_message_id)

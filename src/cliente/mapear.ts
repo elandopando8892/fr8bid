@@ -266,6 +266,8 @@ export function aviso(m: Fila, abiertos: Map<string, AperturaCorreo> = new Map()
     version: String(m.updated_at || ""),
     estado: ESTADO_AVISO[String(m.status)] || "incierto",
     reciboProveedor: m.provider_message_id || null,
+    proveedorCorreo: m.provider === "resend" ? "resend" : "gmail",
+    entregaConfirmada: m.status === "delivered" || m.delivery_status === "delivered",
     motivo: m.delivery_error || m.last_error || null,
     enviadoEn: m.sent_at || null,
     whatsapp: vendor.whatsapp_phone ? String(vendor.whatsapp_phone) : null,

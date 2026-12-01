@@ -52,7 +52,7 @@ export function MessageReviewDialog({ eventId, messageId, onClose, onReviewed }:
         {tr("subject")}: {row.subject || "—"}<br />
         {tr("status")}: {storedStatus(row.status)}</p>
       <DeliveryDiagnosis message={row} />
-      <GmailReceiptPanel message={row} eventId={eventId} />
+      {row.provider !== "resend" && <GmailReceiptPanel message={row} eventId={eventId} />}
       {whatsapp && <WhatsappDeliveryPanel key={`${eventId}:${row.id}`} message={row} eventId={eventId} />}
       {whatsapp && !preview && <InfoBanner>{tr("whatsappUnavailable")}</InfoBanner>}
       {preview && <>
