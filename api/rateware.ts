@@ -11,6 +11,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     enviar: enviarAEdgeFunctions(base, anon),
     permitirEscrituras: modoEscrituras(process.env.FR8BID_ESCRITURAS_REALES) === "si",
     soloBorradores: modoEscrituras(process.env.FR8BID_ESCRITURAS_REALES) === "borradores",
+    pausarCorreoRfx: process.env.FR8BID_RFX_EMAIL_PAUSED === "si",
     real: true
   });
   for (const [k, v] of Object.entries(r.headers)) res.setHeader(k, v);

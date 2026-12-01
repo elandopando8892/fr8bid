@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { manejar } from "../src/servidor/proxy";
 import { CON_CANDADOS_DE_LA_PAGINA, revisar, tableroPublico } from "../src/servidor/paso";
 import handler from "../api/funcion";
+import ratewareHandler from "../api/rateware";
 
 // Paquete R1 de la revisión del 28-nov-2026: candados del servidor que fallaban abiertos.
 const EV = "11111111-1111-4111-8111-111111111111";
@@ -211,15 +212,37 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     vi.unstubAllGlobals();
   });
 
-  function llamar(body: Record<string, unknown>, fn = "rateware-api") {
+  function llamar(body: Record<string, unknown>, fn = "rateware-api", endpoint = handler) {
     const res: any = { code: 0, body: null as any, headers: {} as Record<string, string> };
     res.status = (c: number) => ((res.code = c), res);
     res.json = (b: unknown) => ((res.body = b), res);
     res.send = (b: unknown) => ((res.body = b), res);
     res.setHeader = (k: string, v: string) => (res.headers[k] = v);
     const req: any = { method: "POST", query: { fn }, headers: { "content-type": "application/json", authorization: "Bearer x" }, body };
-    return handler(req, res).then(() => res);
+    return endpoint(req, res).then(() => res);
   }
+
+  it.each([handler, ratewareHandler])("pausa el correo RFx y conserva lectura de la Cola", async (endpoint) => {
+    process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
+    process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
+    process.env.FR8BID_ESCRITURAS_REALES = "si";
+    process.env.FR8BID_RFX_EMAIL_PAUSED = "si";
+    const row = { id: "mail", status: "drafted", updated_at: "version", rfx_event_id: EV };
+    const upstream = vi.fn(async () => new Response(JSON.stringify({ rows: [row] })));
+    vi.stubGlobal("fetch", upstream);
+    for (const provider of ["resend", "gmail"]) {
+      const reply = await llamar({
+        action: "send_outreach_messages", rfx_event_id: EV, ids: [row.id], provider, channel: "email",
+        expected_versions: [{ id: row.id, updated_at: row.updated_at }],
+        confirmed: true, confirmation_action: "send_outreach_messages", operation_id: OP
+      }, "rateware-api", endpoint);
+      expect(reply).toMatchObject({ code: 423, body: { code: "OUTREACH_EMAIL_PAUSED" } });
+    }
+    expect(upstream).not.toHaveBeenCalled();
+    const queue = await llamar({ action: "list_outreach_messages", rfx_event_id: EV }, "rateware-api", endpoint);
+    expect(queue.body.rows).toEqual([row]);
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
 
   it("devuelve las filas del equipo sin tokens de liga", async () => {
     process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
