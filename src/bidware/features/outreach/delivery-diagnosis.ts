@@ -17,7 +17,7 @@ export function deliveryDiagnosis(message: Message) {
   const signal = `${codes.join(" ")} ${error}`;
   let kind: DiagnosisKind = "none";
   if (message.channel === "email") {
-    if (resend && (message.delivery_status === "bounced" || message.status === "bounced" ||
+    if (resend && (message.bounce_status || message.delivery_status === "bounced" || message.status === "bounced" ||
         (receiptId && (message.status === "failed" || message.delivery_status === "failed")))) kind = "failure";
     else if (receiptId) kind = "accepted";
     else if (message.manual_sent_at || message.status === "manual_sent") kind = "manual";

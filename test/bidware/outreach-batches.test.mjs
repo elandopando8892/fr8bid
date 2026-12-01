@@ -116,3 +116,25 @@ test("scoped detail vetoes approval when the email list omits provider evidence"
     }
   }
 });
+
+test("Resend rate-limit retry requires a completed matching rejection and explicit approval", async () => {
+  const send = await buildService("resend");
+  const queue = await import("data:text/javascript;base64," + Buffer.from(send.outputFiles[0].text).toString("base64"));
+  const [row] = rows(1);
+  Object.assign(row, { provider: "resend", recipient_email: "carrier@example.invalid", status: "failed",
+    failed_at: row.updated_at, send_completed_at: row.updated_at, send_attempt_id: "attempt" });
+  const result = { provider: "resend", stage: "completed", outcome: "failed", attempt_id: "attempt", http_status: 429 };
+  row.send_result = result;
+  assert.equal(queue.canApproveMessage(row), true);
+  assert.equal(queue.canApproveMessage({...row, send_result:{...result,http_status:null,error:"rate limit"}}), true);
+  for (const change of [{outcome:"delivery_unknown"}, {stage:"started"}, {attempt_id:"older"}, {http_status:500}])
+    assert.equal(queue.canApproveMessage({...row,send_result:{...result,...change}}), false);
+  const calls = [];
+  globalThis.batchFixture = async (action, payload) => { calls.push({action,payload}); return {sent:1}; };
+  const batches = planSendBatches([row], new Map(), () => "approved");
+  await runSendBatches({ batches, intervalMinutes:1, isCurrent:()=>true,
+    send:(ids,ch,op,versions)=>queue.sendOutreachMessages(ids,ch,op,versions,"event"), wait:async()=>{}, onProgress:()=>{} });
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].payload.provider,"resend");
+  assert.equal(calls[0].payload.confirmed,true);
+});

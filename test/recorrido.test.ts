@@ -1111,10 +1111,15 @@ describe("envío por tandas y cuota de Gmail", () => {
       expect(s.bitacora.filter(item => item.accion === "outreach.send")).toHaveLength(0);
     });
 
-  it("verifica que el recibo de Resend coincida con la aprobación y el proveedor", async () => {
+  it.each(["invitacion", "adjudicacion"])("verifica que el recibo de Resend coincida con la aprobación y el proveedor para %s", async tipo => {
     const { s, carriers, op, adm, eventId: id } = await eventoConTres();
     s.revisar(id, carriers.A.id);
     await op.prepararInvitaciones(id, [carriers.A.id], "RFX-PRBA");
+    if (tipo === "adjudicacion") {
+      const mensaje = s.mensajes.find(m => m.rfx_event_id === id)!;
+      mensaje.metadata = { ...mensaje.metadata, notice_type: "rfx_award_closeout" };
+      s.events.find(e => e.id === id)!.status = "awarded";
+    }
     const [aviso] = (await adm.detalle(id)).avisos;
     const enviar = transporteSimulado(s, () => "admin");
     const body = {

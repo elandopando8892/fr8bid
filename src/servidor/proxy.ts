@@ -1121,8 +1121,7 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
       continue;
     }
     if (!adjudicado) return error(409, "RFX_NOT_CLOSED_OUT", "Sin recibo de Rateware no hay aviso de adjudicación.");
-    if (String(m.updated_at) !== String(versiones.get(id)))
-      return error(409, "OUTREACH_VERSION_CONFLICT", "El texto cambió desde que lo viste. Revísalo otra vez.");
+
   }
   // Un estado manual o el recibo de otra operación no acredita la tanda actual.
   const enviadas = [];
@@ -1130,7 +1129,11 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
     const mensaje = porId.get(id);
     const comprobante = mensaje.send_result;
     const estadoEnviado = ["sent", "delivered"].includes(String(mensaje.status || "").toLowerCase());
-    if (!estadoEnviado && !mensaje.provider_message_id && comprobante?.outcome !== "accepted") continue;
+    if (!estadoEnviado && !mensaje.provider_message_id && comprobante?.outcome !== "accepted") {
+      if (mensaje.metadata?.notice_type === "rfx_award_closeout" && String(mensaje.updated_at) !== String(versiones.get(id)))
+        return error(409, "OUTREACH_VERSION_CONFLICT", "El texto cambió desde que lo viste. Revísalo otra vez.");
+      continue;
+    }
     if (!estadoEnviado || mensaje.send_error || mensaje.delivery_error || mensaje.error ||
         !UUID_RECIBO.test(String(body.operation_id)) || comprobante?.operation_id !== String(body.operation_id).toLowerCase() ||
         comprobante.approval_contract !== "outreach-version-v1" || comprobante.approved_updated_at !== versiones.get(mensaje.id) ||

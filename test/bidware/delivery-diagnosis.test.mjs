@@ -24,5 +24,6 @@ test("Resend distinguishes acceptance, rate limit, uncertain delivery and subseq
   assert.equal(receipt.kind, "accepted");
   assert.equal(diagnose({ status: "failed", send_result: { http_status: 429 } }).kind, "quota");
   assert.equal(diagnose({ status: "delivery_unknown" }).step, "resend_check");
+  assert.equal(diagnose({ bounce_status: "hard", provider_message_id: "receipt" }).kind, "failure");
   assert.equal(diagnose({ status: "bounced", provider_message_id: "receipt" }).kind, "failure");
 });

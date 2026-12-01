@@ -1,3 +1,4 @@
+import { isResendEmail } from "./delivery-diagnosis";
 import type { ApprovedMessageVersion, WhatsappApproval } from "./send-batches";
 import { proveedorCorreoRfx } from "../../../dominio/correo-rfx.js";
 import { extra, deliveryText, tr } from "@/i18n/outreach";
@@ -595,9 +596,15 @@ export function canApproveMessage(m: OutreachMessage): boolean {
   }
   if (emailDeliveryBlocksApproval(m)) return false;
   if (queueStateOf(m).state === "ready") return true;
+  const result = isRecord(m.send_result) ? m.send_result : {};
+  const retryable = isResendEmail(m)
+    ? result.provider === "resend" && result.stage === "completed" && result.outcome === "failed" &&
+      Boolean(m.send_attempt_id && result.attempt_id === m.send_attempt_id) &&
+      (result.http_status === 429 || (result.http_status == null && /rate[ _-]?limit/i.test(String(result.error ?? m.delivery_error ?? ""))))
+    : /quota exceeded|userRateLimitExceeded|rateLimitExceeded/i.test(m.delivery_error || "") || isReviewedPrecondition(m);
   return m.channel === "email" && Boolean(m.recipient_email) && ["queued", "failed"].includes(String(m.status))
     && Boolean(m.failed_at && m.send_completed_at)
-    && (/quota exceeded|userRateLimitExceeded|rateLimitExceeded/i.test(m.delivery_error || "") || isReviewedPrecondition(m))
+    && retryable
     && !(Date.parse(String(m.next_action_at || "")) > Date.now());
 }
 
