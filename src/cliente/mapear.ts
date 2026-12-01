@@ -268,8 +268,11 @@ export function aviso(m: Fila, abiertos: Map<string, AperturaCorreo> = new Map()
     huella: huellaAviso(base),
     version: String(m.updated_at || ""),
     estado: fallo ?? ESTADO_AVISO[String(m.status)] ?? "incierto",
-    reciboProveedor: m.provider_message_id || null,
-    proveedorCorreo: m.provider === "resend" ? "resend" : "gmail",
+    reciboProveedor: m.provider_message_id || m.send_result?.provider_message_id || null,
+    envioPrevio: Boolean(m.manual_sent_at || m.send_result?.outcome === "accepted" ||
+      ["sent", "delivered", "read", "replied", "manual_sent"].includes(m.status) ||
+      ["sent", "delivered", "read", "replied"].includes(m.delivery_status)),
+    proveedorCorreo: m.provider === "resend" || m.send_result?.provider === "resend" ? "resend" : "gmail",
     entregaConfirmada: entregado && !fallo,
     entregaContradictoria: entregado && Boolean(fallo),
     motivo: m.delivery_error || m.last_error || null,

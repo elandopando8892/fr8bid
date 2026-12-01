@@ -255,14 +255,20 @@ export function avisoDe(detalle: Detalle, participacionId: string, tipo: Aviso["
 // I7 e I8: el aviso de adjudicación se envía solo con recibo y solo la versión
 // exacta que el Administrador tiene a la vista (Rateware rechaza con 409
 // OUTREACH_VERSION_CONFLICT si el texto cambió desde entonces).
+export function avisoEnviable(aviso: Aviso): boolean {
+  return !aviso.reciboProveedor && !aviso.entregaContradictoria && !aviso.entregaConfirmada &&
+    !aviso.enviadoEn && !aviso.envioPrevio &&
+    (aviso.estado === "borrador" || aviso.estado === "fallido" || aviso.estado === "en_cola");
+}
+
 export function candadosAviso(detalle: Detalle, aviso: Aviso, ctx: Contexto): Candado[] {
   const recibo = entregaConfirmada(detalle, ctx.entrega);
   // «en_cola» (pausado por cuota de Gmail) se puede volver a enviar con su versión nueva.
-  const enviable = aviso.estado === "borrador" || aviso.estado === "fallido" || aviso.estado === "en_cola";
+  const enviable = avisoEnviable(aviso);
   return [
     { regla: "I8", ok: aviso.tipo !== "adjudicacion" || recibo, texto: recibo ? "Recibo de Rateware confirmado" : "Requiere el recibo de Rateware" },
     { regla: "I7", ok: Boolean(aviso.version), texto: aviso.version ? "Se envía solo esta versión exacta del texto" : "Sin versión del texto: vuelve a cargar" },
-    { regla: "I7", ok: enviable, texto: aviso.estado === "por_verificar" ? "Aprobación no verificada: revisa en Rateware" : aviso.estado === "incierto" ? "Envío incierto: conciliar en la Cola antes de otro intento" : aviso.estado === "en_cola" ? "En cola en Rateware: aún no salió" : enviable ? "Sin envío previo" : "Ya salió" },
+    { regla: "I7", ok: enviable, texto: !enviable && (aviso.entregaContradictoria || aviso.estado === "fallido") ? "Conciliar el intento previo en Rateware" : aviso.estado === "por_verificar" ? "Aprobación no verificada: revisa en Rateware" : aviso.estado === "incierto" ? "Envío incierto: conciliar en la Cola antes de otro intento" : aviso.estado === "en_cola" ? "En cola en Rateware: aún no salió" : enviable ? "Sin envío previo" : "Ya salió" },
     { regla: "rol", ok: ctx.rol === "admin", texto: ctx.rol === "admin" ? "Tu rol: Administrador" : "Solo el Administrador aprueba y envía avisos" }
   ];
 }

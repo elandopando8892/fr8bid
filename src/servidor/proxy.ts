@@ -9,7 +9,7 @@
 // - tokens de liga fuera de las respuestas;
 // - sin respuesta = 504 «incierta», nunca reintento automático.
 
-import { detalle } from "../cliente/mapear.js";
+import { aviso, detalle } from "../cliente/mapear.js";
 import { coincideRetiroVisto, UUID_RATEWARE } from "../dominio/operacion.js";
 import { paginaTarifario } from "../mcp/tarifario.js";
 import { claveCampana, esPlantillaInvitacion } from "../dominio/invitacion.js";
@@ -1101,6 +1101,14 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
     const meta = m.metadata || {};
     if (meta.notice_type === "rfx_award_closeout" && op.sinAvisosDeAdjudicacion)
       return error(409, "EN_LA_MESA", "Los avisos de adjudicación se envían desde la página del evento.");
+    // Prior acceptance may only be replayed when its completed receipt can be
+    // verified below. Never forward a failed or inconsistent prior delivery.
+    const registrado = aviso(m);
+    if ((registrado.reciboProveedor || registrado.envioPrevio || registrado.enviadoEn || registrado.entregaConfirmada) &&
+        (registrado.entregaContradictoria || !["sent", "delivered"].includes(m.status) ||
+          m.delivery_status === "failed" || m.delivery_status === "bounced")) {
+      return error(409, "OUTREACH_RECEIPT_UNCERTAIN", "Conciliar el intento previo en Rateware antes de volver a enviar.", { incierta: true });
+    }
     if (meta.notice_type !== "rfx_award_closeout") {
       // Invitaciones e intentos: solo a carriers con «Revisado» vigente (abajo).
       // La versión exacta la exige Rateware (expected_versions), y repetir la
@@ -1112,10 +1120,10 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
     if (String(m.updated_at) !== String(versiones.get(id)))
       return error(409, "OUTREACH_VERSION_CONFLICT", "El texto cambió desde que lo viste. Revísalo otra vez.");
   }
-  if (!invitaciones.length) return null;
   // Un estado manual o el recibo de otra operación no acredita la tanda actual.
   const enviadas = [];
-  for (const mensaje of invitaciones) {
+  for (const id of ids) {
+    const mensaje = porId.get(id);
     const comprobante = mensaje.send_result;
     const estadoEnviado = ["sent", "delivered"].includes(String(mensaje.status || "").toLowerCase());
     if (!estadoEnviado && !mensaje.provider_message_id && comprobante?.outcome !== "accepted") continue;
@@ -1137,8 +1145,8 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
     body.ids = ids.filter((x) => !fuera.has(x));
     if (Array.isArray(body.expected_versions)) body.expected_versions = (body.expected_versions as any[]).filter((v) => !fuera.has(v?.id));
     invitaciones.splice(0, invitaciones.length, ...invitaciones.filter((m) => !fuera.has(m.id)));
-    if (!invitaciones.length) return null;
   }
+  if (!invitaciones.length) return null;
   const estado = detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico() }).evento.estado;
   if (estado !== "abierto")
     return error(409, "EVENTO_CERRADO", "El evento no está recibiendo ofertas (en borrador o cerrado): no se envían invitaciones ni intentos.");

@@ -10,6 +10,7 @@ export function DeliveryDiagnosis({ message }: { message: OutreachMessage }) {
   const time = d.occurredAt ? Date.parse(d.occurredAt) : NaN;
   return <section aria-label={t("title")} style={{ border: "1px solid var(--line)", padding: 12, margin: "12px 0", overflowWrap: "anywhere" }}>
     <h3 style={{ marginTop: 0 }}>{t("title")}</h3><p>{t(d.kind, d.provider)}</p>
+    {d.provider === "Resend" && d.receiptId && <dl><dt>{t("resend_receipt")}</dt><dd className="mono">{d.receiptId}</dd></dl>}
     {d.historical && <p className="cell-sub">{t("historical")}</p>}
     <p className="cell-sub"><strong>{t("step_label")}: </strong>{d.step === "step_none" ? null : t(d.step, d.provider)}
       {d.provider === "Gmail" && (d.kind === "authorization" || d.kind === "precondition") && <> <Link to="/integraciones">{t("link_integrations")}</Link></>}</p>

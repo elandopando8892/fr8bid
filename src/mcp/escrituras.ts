@@ -5,7 +5,7 @@ import { ErrorApi, MesaApi, type Transporte } from "../cliente/api.js";
 import { LECTURAS, sinSecretos } from "../servidor/proxy.js";
 import { sinProtegidos } from "../servidor/paso.js";
 import { esPrima, esProtegido, eventoSinAvisos } from "../dominio/protegidos.js";
-import { hoyMexico, versionVigente } from "../dominio/recorrido.js";
+import { avisoEnviable, hoyMexico, versionVigente } from "../dominio/recorrido.js";
 import { claveIntento, intentosPorPreparar, intentosWhatsapp, seguimiento, textoIntento } from "../dominio/seguimiento.js";
 import { BLOQUEO_SIN_AVISOS, bloqueosMeta, enmascarar, estadoPlantilla, MENSAJE_PLANTILLA_PENDIENTE, PLANTILLA_RECORDATORIO, recordatorioYaEnviado, textoRecordatorio, VENTANA_RATEWARE, variablesRecordatorio } from "../dominio/whatsapp-meta.js";
 import { audienciaInvitacion, estadoRevision, resumenOmisiones } from "../dominio/revision.js";
@@ -70,7 +70,7 @@ export const herramientasEscritura = {
     schema: z.object({ event_id: id, participacion_id: id, tarifa: z.number().positive().max(1_000_000), moneda: z.enum(["USD", "MXN"]), vigencia: fecha.nullable().default(null), capacidad_semanal: z.number().int().min(0).max(10_000).nullable().default(null), dias_transito: z.number().int().min(0).max(90).nullable().default(null), canal: z.enum(["email", "phone", "whatsapp", "other"]), nota: z.string().trim().max(500).default("") }).strict() },
   preparar_revision: { rol: "admin" as Rol, descripcion: `Administrador: marca «Revisado» a un carrier preseleccionado para que pueda recibir invitación. No envía nada. ${vista}`,
     schema: z.object({ event_id: id, carrier_id: id }).strict() },
-  preparar_invitacion: { rol: "operator" as Rol, descripcion: `Invitación por tandas. fase «borradores» (Operador): genera borradores solo para carriers con «Revisado» vigente, no envía. fase «envio» (Administrador): envía por Gmail una tanda de hasta ${MAXIMO_POR_LLAMADA} borradores con su versión exacta. ${vista}`,
+  preparar_invitacion: { rol: "operator" as Rol, descripcion: `Invitación por tandas. fase «borradores» (Operador): genera borradores solo para carriers con «Revisado» vigente, no envía. fase «envio» (Administrador): envía por correo una tanda de hasta ${MAXIMO_POR_LLAMADA} borradores con su versión exacta. ${vista}`,
     schema: z.object({ event_id: id, fase: z.enum(["borradores", "envio"]) }).strict() },
   preparar_cambio_evento: { rol: "admin" as Rol, descripcion: `Administrador: SOLO extiende el plazo (fecha nueva posterior a la actual y a hoy) de un evento abierto o en borrador. No cierra, no publica, no cambia estado. Si otro movió el plazo entre la vista previa y la confirmación, Rateware no lo aplica. ${vista}`,
     schema: z.object({ event_id: id, nueva_fecha: fecha }).strict() },
@@ -574,7 +574,7 @@ export function crearEscrituras(t: Transporte, ctx: ContextoEscrituras) {
       const fijo = { plantilla: huella({ id: plantilla.id, asunto: plantilla.subject ?? null, cuerpo: plantilla.body ?? plantilla.text_body ?? null, html: plantilla.html_body ?? null, version: plantilla.updated_at ?? plantilla.version ?? null }), destinatarios };
       return { act: "invitacion_borradores", ev: d.evento.id, evento: resumenEvento(d), arg: { event_id: d.evento.id, fase: "borradores" }, cuerpos, fijo,
         foto: { revisados, campana: campana?.id ?? null, plantilla_id: String(plantilla.id), borradores: invitaciones.map(x => x.id).sort(), ...fijo },
-        vista: { canal: `Correo (Gmail, ${REMITENTE}). Al confirmar se generan BORRADORES en la Cola; no se envía nada. El envío es la fase «envio» (Administrador).`,
+        vista: { canal: `Correo (${REMITENTE}). Al confirmar se generan BORRADORES en la Cola; no se envía nada. El envío es la fase «envio» (Administrador).`,
           destinatarios: [...porCarrier.values()].map(p => ({ carrier: p.carrier, correo: p.correo })),
           texto: { plantilla: plantilla.name ?? null, ...vistaPlantilla(plantilla), nota: "Rateware llena la plantilla por carrier; el texto final exacto se muestra en la fase «envio»." },
           quedan_fuera: { resumen: resumenOmisiones(audiencia) || "Nadie.", carriers: [...new Map(audiencia.omitidas.map(o => [o.p.carrierId, { carrier: o.p.carrier, motivo: o.motivo }])).values()] },
@@ -597,8 +597,8 @@ export function crearEscrituras(t: Transporte, ctx: ContextoEscrituras) {
       // Contenido exacto de cada mensaje: asunto, text_body y html_body (Aviso.cuerpo solo trae text_body).
       const contenidoDe = new Map<string, ContenidoCorreo>(filasCrudas.map(m => [String(m.id), contenidoCorreo(m)]));
       const PENDIENTES = new Set(["drafted", "queued", "failed"]);
-      const enProceso = invitaciones.filter(x => (x.estado === "borrador" || x.estado === "fallido" || x.estado === "en_cola") && !PENDIENTES.has(estadoCrudo.get(x.id) ?? ""));
-      const enviables = invitaciones.filter(x => (x.estado === "borrador" || x.estado === "fallido" || x.estado === "en_cola") && PENDIENTES.has(estadoCrudo.get(x.id) ?? ""));
+      const enProceso = invitaciones.filter(x => avisoEnviable(x) && !PENDIENTES.has(estadoCrudo.get(x.id) ?? ""));
+      const enviables = invitaciones.filter(x => avisoEnviable(x) && PENDIENTES.has(estadoCrudo.get(x.id) ?? ""));
       // Sin cuerpo visible no se puede mostrar el texto exacto: ese mensaje no entra en la tanda.
       const visible = (x: Aviso) => contenidoDe.get(x.id)?.visible === true;
       const sinCuerpo = enviables.filter(x => revisada(x) && !visible(x));
@@ -610,7 +610,7 @@ export function crearEscrituras(t: Transporte, ctx: ContextoEscrituras) {
       const cuerpo = await cuerpoDe(m => m.enviarAvisos(d.evento.id, tanda));
       return { act: "invitacion_envio", ev: d.evento.id, evento: resumenEvento(d), arg: { event_id: d.evento.id, fase: "envio" }, cuerpos: [cuerpo],
         foto: tanda.map(x => ({ id: x.id, version: x.version, estado: x.estado, crudo: estadoCrudo.get(x.id), revisado: revisada(x), contenido: huella(contenidoDe.get(x.id)) })),
-        vista: { canal: `Gmail desde ${REMITENTE}. Al confirmar SE ENVÍAN ${tanda.length} invitaciones con este texto exacto (versión aprobada).`,
+        vista: { canal: `${cuerpo.provider === "resend" ? "Resend" : "Gmail"} desde ${REMITENTE}. Al confirmar SE ENVÍAN ${tanda.length} invitaciones con este texto exacto (versión aprobada).`,
           operation_id: cuerpo.operation_id,
           destinatarios: tanda.map(x => { const c = contenidoDe.get(x.id)!; return { carrier: carrierDe(x)?.carrier ?? null, para: x.destinatario, asunto: c.asunto, texto: c.texto, html: c.html, variantes_distintas: c.distintas, estado: x.estado }; }),
           quedan_fuera: [

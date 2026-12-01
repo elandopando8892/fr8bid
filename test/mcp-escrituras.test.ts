@@ -176,6 +176,20 @@ describe("MCP de escrituras: vista previa y confirmación firmada", () => {
     expect(respuestaValida("record_rfx_invitation_wave_review", invalido.body, 0)).toBe(false);
   });
 
+  it("firma y ejecuta el mismo proveedor que muestra al aprobar", async () => {
+    const x = await escenario({ invitar: false });
+    const operador = mcp(x);
+    const previa = await operador.ej("preparar_invitacion", { event_id: x.eventId, fase: "borradores" });
+    await operador.ej("confirmar", { confirmacion_id: previa.confirmacion_id, frase_ok: "si" });
+    const admin = mcp(x, "admin", "admin");
+    const envio = await admin.ej("preparar_invitacion", { event_id: x.eventId, fase: "envio" });
+    const proveedor = process.env.VITE_FR8BID_OUTREACH_PROVIDER === "resend" ? "resend" : "gmail";
+    expect(envio.vista_previa.canal).toContain(proveedor === "gmail" ? "Gmail desde" : "Resend desde");
+    expect((decodeJwt(envio.confirmacion_id) as any).cuerpos[0].provider).toBe(proveedor);
+    await admin.ej("confirmar", { confirmacion_id: envio.confirmacion_id, frase_ok: "si" });
+    expect(admin.escritas()).toEqual([expect.objectContaining({ action: "send_outreach_messages", provider: proveedor })]);
+  });
+
   it("la tanda excluye mensajes en proceso (sending) y no cambia su composición", async () => {
     const x = await escenario({ invitar: false });
     await mcp(x).ej("confirmar", { confirmacion_id: (await mcp(x).ej("preparar_invitacion", { event_id: x.eventId, fase: "borradores" })).confirmacion_id, frase_ok: "sí" });

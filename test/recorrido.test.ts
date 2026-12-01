@@ -11,6 +11,7 @@ import { siguiente as siguienteFila } from "../src/ui/eventosVista";
 import {
   ACCION_SIN_OFERTAS,
   avisoDe,
+  avisoEnviable,
   candadosAdjudicacion,
   candadosAviso,
   diaCorto,
@@ -1054,6 +1055,25 @@ describe("envío por tandas y cuota de Gmail", () => {
     expect(s.mensajes.find(m => m.id === primero.id)?.send_attempt_id).toBe(intento);
     expect(s.mensajes.find(m => m.id === segundo.id)?.send_result).toMatchObject({ operation_id: operacion, approved_updated_at: segundo.version });
     expect(s.bitacora.filter(b => b.accion === "outreach.send")).toHaveLength(2);
+  });
+
+  it.each(["invitacion", "adjudicacion"])("excluye %s con fallo tras entrega, incluso si se solicita directamente", async tipo => {
+    const { s, carriers, op, adm, eventId } = await eventoConTres();
+    s.revisar(eventId, carriers.A.id);
+    await op.prepararInvitaciones(eventId, [carriers.A.id], "RFX-PRBA");
+    const mensaje = s.mensajes.find(m => m.rfx_event_id === eventId)!;
+    if (tipo === "adjudicacion") {
+      mensaje.metadata = { ...mensaje.metadata, notice_type: "rfx_award_closeout" };
+      s.events.find(e => e.id === eventId)!.status = "awarded";
+    }
+    Object.assign(mensaje, { status: "failed", delivery_status: "delivered", provider_message_id: "prior-receipt" });
+    const d = await adm.detalle(eventId);
+    const a = d.avisos.find(item => item.id === mensaje.id)!;
+    expect(a.tipo).toBe(tipo);
+    expect(avisoEnviable(a)).toBe(false);
+    expect(candadosAviso(d, a, ctx()).some(c => !c.ok && c.texto.includes("Conciliar"))).toBe(true);
+    await expect(adm.enviarAvisos(eventId, [a])).rejects.toMatchObject({ status: 409, code: "OUTREACH_RECEIPT_UNCERTAIN" });
+    expect(s.bitacora.filter(item => item.accion === "outreach.send")).toHaveLength(0);
   });
 
   it("verifica que el recibo de Resend coincida con la aprobación y el proveedor", async () => {

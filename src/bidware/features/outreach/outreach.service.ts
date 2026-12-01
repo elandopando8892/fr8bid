@@ -572,6 +572,8 @@ export function canApproveMessage(m: OutreachMessage): boolean {
       && approval.issued_at <= Date.now() && Date.now() < approval.expires_at
       && approval.expires_at - approval.issued_at === 900000);
   }
+  if (m.channel === "email" && (["sent", "delivered", "read", "replied", "bounced"].includes(String(m.delivery_status)) ||
+      (isRecord(m.send_result) && (m.send_result.provider_message_id || m.send_result.outcome === "accepted")))) return false;
   if (queueStateOf(m).state === "ready") return true;
   return m.channel === "email" && Boolean(m.recipient_email) && ["queued", "failed"].includes(String(m.status))
     && Boolean(m.failed_at && m.send_completed_at)

@@ -7,6 +7,7 @@ import { proyeccionLoads } from "../dominio/loads";
 import { operacionAdjudicacion } from "../dominio/operacion";
 import {
   avisoDe,
+  avisoEnviable,
   activas,
   bloqueoVersionEntrega,
   candadosAdjudicacion,
@@ -646,7 +647,7 @@ function PanelInvitacion({ d, ctx, accion }: Props) {
     const p = carrierDe(a);
     return Boolean(p && estadoRevision(d, p.carrierId) === "revisado");
   };
-  const enviables = invitaciones.filter((a) => a.estado === "borrador" || a.estado === "fallido" || a.estado === "en_cola");
+  const enviables = invitaciones.filter(avisoEnviable);
   const porEnviar = enviables.filter(revisada);
   const detenidas = enviables.filter((a) => !revisada(a));
   const audiencia = audienciaInvitacion(d);
@@ -1360,7 +1361,7 @@ function IntentosPorEnviar({ d, ctx, accion }: { d: Detalle; ctx: Contexto; acci
   const [verTextos, setVerTextos] = useState(false);
   const todas = d.rutas.flatMap((r) => r.participaciones);
   const carrierDe = (a: Aviso) => todas.find((x) => x.id === a.participacionId);
-  const intentos = d.avisos.filter((a) => a.intento && (a.estado === "borrador" || a.estado === "fallido" || a.estado === "en_cola"));
+  const intentos = d.avisos.filter((a) => a.intento && avisoEnviable(a));
   if (!intentos.length && !avance) return null;
   const revisado = (a: Aviso) => {
     const p = carrierDe(a);
@@ -2630,7 +2631,7 @@ function PanelAviso({ d, ctx, accion }: Props) {
 // confirmación, en tandas y con la versión exacta de cada uno. Los que tienen un
 // candado pendiente se quedan para aprobarse uno por uno.
 const avisosListos = (d: Detalle, ctx: Contexto) =>
-  d.avisos.filter((a) => a.tipo === "adjudicacion" && (a.estado === "borrador" || a.estado === "fallido" || a.estado === "en_cola") && candadosAviso(d, a, ctx).every((c) => c.ok));
+  d.avisos.filter((a) => a.tipo === "adjudicacion" && avisoEnviable(a) && candadosAviso(d, a, ctx).every((c) => c.ok));
 
 function AprobarTodos({ d, ctx, accion }: { d: Detalle; ctx: Contexto; accion: Props["accion"] }) {
   const s = useSesion();
@@ -2679,7 +2680,7 @@ function TarjetaAviso({ d, a, titulo, tipo, abierto = false, general = false, ct
   const [ver, setVer] = useState(abierto);
   const [aProposito, setAProposito] = useState(false);
   const candados = candadosAviso(d, a, ctx);
-  const enviable = ctx.rol === "admin" && (a.estado === "borrador" || a.estado === "fallido" || a.estado === "en_cola");
+  const enviable = ctx.rol === "admin" && avisoEnviable(a);
   const pendiente = !candados.every((c) => c.ok) || a.estado === "fallido" || a.estado === "en_cola";
   // Sin botón general, cada aviso trae el suyo; con él, solo si lo abriste tú o tiene algo pendiente.
   const conBoton = enviable && (!general ? ver || pendiente : aProposito || pendiente);
