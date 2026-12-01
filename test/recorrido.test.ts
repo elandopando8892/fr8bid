@@ -11,6 +11,7 @@ import { siguiente as siguienteFila } from "../src/ui/eventosVista";
 import {
   ACCION_SIN_OFERTAS,
   avisoDe,
+  avisoEnviable,
   candadosAdjudicacion,
   candadosAviso,
   diaCorto,
@@ -1056,6 +1057,85 @@ describe("envío por tandas y cuota de Gmail", () => {
     expect(s.bitacora.filter(b => b.accion === "outreach.send")).toHaveLength(2);
   });
 
+  it.each(["invitacion", "adjudicacion"])("excluye %s con fallo tras entrega, incluso si se solicita directamente", async tipo => {
+    const { s, carriers, op, adm, eventId } = await eventoConTres();
+    s.revisar(eventId, carriers.A.id);
+    await op.prepararInvitaciones(eventId, [carriers.A.id], "RFX-PRBA");
+    const mensaje = s.mensajes.find(m => m.rfx_event_id === eventId)!;
+    if (tipo === "adjudicacion") {
+      mensaje.metadata = { ...mensaje.metadata, notice_type: "rfx_award_closeout" };
+      s.events.find(e => e.id === eventId)!.status = "awarded";
+    }
+    Object.assign(mensaje, { status: "failed", delivery_status: "delivered", provider_message_id: "prior-receipt" });
+    const d = await adm.detalle(eventId);
+    const a = d.avisos.find(item => item.id === mensaje.id)!;
+    expect(a.tipo).toBe(tipo);
+    expect(avisoEnviable(a)).toBe(false);
+    expect(candadosAviso(d, a, ctx()).some(c => !c.ok && c.texto.includes("Conciliar"))).toBe(true);
+    await expect(adm.enviarAvisos(eventId, [a])).rejects.toMatchObject({ status: 409, code: "OUTREACH_RECEIPT_UNCERTAIN" });
+    expect(s.bitacora.filter(item => item.accion === "outreach.send")).toHaveLength(0);
+  });
+
+  it.each(["invitacion", "adjudicacion"].flatMap(tipo => ["status", "delivery_status"].map(campo => [tipo, campo])))(
+    "bloquea un rebote sin recibo para %s en %s", async (tipo, campo) => {
+      const { s, carriers, op, adm, eventId } = await eventoConTres();
+      s.revisar(eventId, carriers.A.id);
+      await op.prepararInvitaciones(eventId, [carriers.A.id], "RFX-PRBA");
+      const mensaje = s.mensajes.find(m => m.rfx_event_id === eventId)!;
+      if (tipo === "adjudicacion") {
+        mensaje.metadata = { ...mensaje.metadata, notice_type: "rfx_award_closeout" };
+        s.events.find(e => e.id === eventId)!.status = "awarded";
+      }
+      mensaje[campo] = "bounced";
+      expect(mensaje.provider_message_id).toBeFalsy();
+      const avisos = (await adm.detalle(eventId)).avisos;
+      await expect(adm.enviarAvisos(eventId, avisos)).rejects.toMatchObject({ status: 409, code: "OUTREACH_BOUNCED" });
+      expect(s.bitacora.filter(item => item.accion === "outreach.send")).toHaveLength(0);
+    });
+
+  it.each(["invitacion", "adjudicacion"].flatMap(tipo => ["sending", "delivery_unknown"].map(status => [tipo, status])))(
+    "conserva el veto por entrega incierta sin recibo para %s con %s", async (tipo, status) => {
+      const { s, carriers, op, adm, eventId } = await eventoConTres();
+      s.revisar(eventId, carriers.A.id);
+      await op.prepararInvitaciones(eventId, [carriers.A.id], "RFX-PRBA");
+      const mensaje = s.mensajes.find(m => m.rfx_event_id === eventId)!;
+      if (tipo === "adjudicacion") {
+        mensaje.metadata = { ...mensaje.metadata, notice_type: "rfx_award_closeout" };
+        s.events.find(e => e.id === eventId)!.status = "awarded";
+      }
+      Object.assign(mensaje, { status, delivery_status: "failed" });
+      expect(mensaje.provider_message_id).toBeFalsy();
+      const avisos = (await adm.detalle(eventId)).avisos;
+      expect(avisoEnviable(avisos[0])).toBe(false);
+      await expect(adm.enviarAvisos(eventId, avisos)).rejects.toMatchObject({ status: 409, code: "OUTREACH_RECEIPT_UNCERTAIN" });
+      expect(s.bitacora.filter(item => item.accion === "outreach.send")).toHaveLength(0);
+    });
+
+  it.each(["invitacion", "adjudicacion"])("verifica que el recibo de Resend coincida con la aprobación y el proveedor para %s", async tipo => {
+    const { s, carriers, op, adm, eventId: id } = await eventoConTres();
+    s.revisar(id, carriers.A.id);
+    await op.prepararInvitaciones(id, [carriers.A.id], "RFX-PRBA");
+    if (tipo === "adjudicacion") {
+      const mensaje = s.mensajes.find(m => m.rfx_event_id === id)!;
+      mensaje.metadata = { ...mensaje.metadata, notice_type: "rfx_award_closeout" };
+      s.events.find(e => e.id === id)!.status = "awarded";
+    }
+    const [aviso] = (await adm.detalle(id)).avisos;
+    const enviar = transporteSimulado(s, () => "admin");
+    const body = {
+      action: "send_outreach_messages", rfx_event_id: id, ids: [aviso.id],
+      expected_versions: [{ id: aviso.id, updated_at: aviso.version }],
+      provider: "resend", channel: "email", confirmed: true, confirmation_action: "send_outreach_messages",
+      operation_id: operacionTanda(id, [aviso], "resend")
+    };
+    expect(body.operation_id).not.toBe(operacionTanda(id, [aviso]));
+    expect((await enviar("rateware-api", { ...body })).body).toMatchObject({ sent: 1 });
+    expect((await enviar("rateware-api", { ...body })).body).toMatchObject({ sent: 1, duplicate: true });
+    expect((await enviar("rateware-api", { ...body, provider: "gmail" })).status).toBe(409);
+    expect((await adm.detalle(id)).avisos[0]).toMatchObject({ estado: "aceptado", proveedorCorreo: "resend" });
+    expect(s.bitacora.filter((b) => b.accion === "outreach.send")).toHaveLength(1);
+  });
+
   it("el proxy rechaza más de 100 avisos por llamada", async () => {
     const ids = Array.from({ length: 101 }, (_, i) => `m${i}`);
     const r = await manejar(
@@ -1468,9 +1548,11 @@ describe("proxy de /api", () => {
       { id: "m-inv", rfx_event_id: "e1", rfx_lane_vendor_id: "lv1", status: "drafted", updated_at: "v1", metadata: {} },
       { id: "m-adj", rfx_event_id: "e1", rfx_lane_vendor_id: "lv1", status: "drafted", updated_at: "v2", text_body: "Bid Room: https://x/rfx-bid.html?token=abc123", metadata: { notice_type: "rfx_award_closeout", award_summary: { awarded: 1 } } }
     ];
+    let evidenciaDetalle: Record<string, string> = {};
     const enviar = async (_s: string, b: Record<string, unknown>) => {
       enviados.push(b);
       if (b.action === "list_rfx_detail") return { status: 200, body: { event: { id: "e1", status: estadoDelEvento, due_date: "2026-12-31" }, lanes: [{ id: "l1", invitations: [{ id: "lv1", vendor_id: "v1", invitation_status: "drafted" }] }] }, headers: {} };
+      if (b.action === "get_outreach_message") return { status: 200, body: { row: { ...mensajes.find(m => m.id === b.id), ...evidenciaDetalle } }, headers: {} };
       if (b.action === "list_outreach_messages") return { status: 200, body: { rows: mensajes }, headers: {} };
       return { status: 200, body: { sent: 1 }, headers: {} };
     };
@@ -1493,6 +1575,15 @@ describe("proxy de /api", () => {
     estadoDelEvento = "awarded";
     expect((await manejar("rateware-api", enviarAviso("m-adj", "v1"), "Bearer x", op)).body.code).toBe("OUTREACH_VERSION_CONFLICT");
     expect(enviados.some((b) => b.action === "send_outreach_messages")).toBe(false);
+    for (const [campo, valor] of Object.entries({
+      provider_message_id: "recibo-solo-en-detalle", suppressed_at: "2026-12-01", bounce_status: "bounced",
+      delivered_at: "2026-12-01", read_at: "2026-12-01", status: "sending", delivery_status: "sending"
+    })) {
+      evidenciaDetalle = { [campo]: valor };
+      expect((await manejar("rateware-api", enviarAviso("m-adj", "v2"), "Bearer x", op)).body.code, campo).toBe("OUTREACH_RECEIPT_UNCERTAIN");
+      expect(enviados.some(b => b.action === "send_outreach_messages"), campo).toBe(false);
+    }
+    evidenciaDetalle = {};
     expect((await manejar("rateware-api", enviarAviso("m-adj", "v2"), "Bearer x", op)).status).toBe(200);
     expect(enviados.filter((b) => b.action === "send_outreach_messages")).toEqual([enviarAviso("m-adj", "v2")]);
     // Y la liga con token del texto del aviso no sale del proxy.

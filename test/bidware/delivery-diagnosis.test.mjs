@@ -16,3 +16,14 @@ test('manual queuing does not turn an uncertain historical attempt into a retrya
 test('queued bare 403 is visible generic failure without invented quota or access',()=>{assert.equal(deliveryDiagnosis({channel:'email',status:'queued',delivery_issue:{http_status:403,reason_codes:[]}}).kind,'failure');});
 
 test('successful or malformed HTTP alone must not invent a failed send',()=>{for(const http_status of [200,204,302,0,999,-403])assert.equal(deliveryDiagnosis({channel:'email',status:'queued',delivery_issue:{http_status}}).kind,'none',String(http_status));});
+
+test("Resend distinguishes acceptance, rate limit, uncertain delivery and subsequent bounce", () => {
+  const diagnose = fields => deliveryDiagnosis({ channel: "email", provider: "resend", ...fields });
+  const receipt = diagnose({ provider_message_id: "receipt" });
+  assert.equal(receipt.provider, "Resend");
+  assert.equal(receipt.kind, "accepted");
+  assert.equal(diagnose({ status: "failed", send_result: { http_status: 429 } }).kind, "quota");
+  assert.equal(diagnose({ status: "delivery_unknown" }).step, "resend_check");
+  assert.equal(diagnose({ bounce_status: "hard", provider_message_id: "receipt" }).kind, "failure");
+  assert.equal(diagnose({ status: "bounced", provider_message_id: "receipt" }).kind, "failure");
+});

@@ -1,3 +1,4 @@
+import { nombreProveedorCorreoRfx } from "../dominio/correo-rfx.js";
 import { createContext, lazy, useContext, Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { AdjudicacionesEvento, useAdjudicacion } from "./AdjudicacionPendiente";
@@ -6,6 +7,7 @@ import { proyeccionLoads } from "../dominio/loads";
 import { operacionAdjudicacion } from "../dominio/operacion";
 import {
   avisoDe,
+  avisoEnviable,
   activas,
   bloqueoVersionEntrega,
   candadosAdjudicacion,
@@ -620,14 +622,14 @@ function EditorRuta({ eventoId, ruta, accion, onCerrar }: { eventoId: string; ru
 const ESTADO_INVITACION: Record<string, string> = {
   borrador: "borrador",
   en_cola: "en cola (sin enviar)",
-  aceptado: "aceptada por Gmail",
+  aceptado: "aceptada por el proveedor",
   rebotado: "rebotada",
   fallido: "falló",
   incierto: "incierta"
 };
 
 const ESTADO_ENVIADAS: Record<string, string> = {
-  aceptado: "aceptadas por Gmail",
+  aceptado: "aceptadas por el proveedor",
   rebotado: "rebotadas",
   incierto: "inciertas"
 };
@@ -645,7 +647,7 @@ function PanelInvitacion({ d, ctx, accion }: Props) {
     const p = carrierDe(a);
     return Boolean(p && estadoRevision(d, p.carrierId) === "revisado");
   };
-  const enviables = invitaciones.filter((a) => a.estado === "borrador" || a.estado === "fallido" || a.estado === "en_cola");
+  const enviables = invitaciones.filter(avisoEnviable);
   const porEnviar = enviables.filter(revisada);
   const detenidas = enviables.filter((a) => !revisada(a));
   const audiencia = audienciaInvitacion(d);
@@ -657,7 +659,11 @@ function PanelInvitacion({ d, ctx, accion }: Props) {
   // Lo ya enviado se resume en una línea; el texto completo solo importa en lo
   // que falta aprobar (un texto de muestra y los demás a pedido).
   const enviadas = invitaciones.filter((a) => !enviables.includes(a));
-  const porEstado = [...new Set(enviadas.map((a) => a.estado))].map((e) => `${enviadas.filter((a) => a.estado === e).length} ${ESTADO_ENVIADAS[e] ?? e}`).join(", ");
+  const entregadas = enviadas.filter((a) => a.estado === "aceptado" && a.entregaConfirmada).length;
+  const aceptadas = enviadas.filter((a) => a.estado === "aceptado" && !a.entregaConfirmada).length;
+  const otros = [...new Set(enviadas.filter((a) => a.estado !== "aceptado").map((a) => a.estado))]
+    .map((e) => `${enviadas.filter((a) => a.estado === e).length} ${ESTADO_ENVIADAS[e] ?? e}`);
+  const porEstado = [entregadas ? `${entregadas} entregadas` : "", aceptadas ? `${aceptadas} aceptadas por el proveedor` : "", ...otros].filter(Boolean).join(", ");
   // La lista completa solo se despliega a pedido; sale sola cuando alguna
   // invitación ya no es un simple borrador (en cola, fallida) o hay textos abiertos.
   const [verLista, setVerLista] = useState(false);
@@ -674,8 +680,8 @@ function PanelInvitacion({ d, ctx, accion }: Props) {
           icono={publicarPrimero ? <I.Megafono size={15} /> : <I.Enviar size={15} />}
           advertencia={
             <>
-              {publicarPrimero ? `Primero abre el evento a ofertas hasta el ${fecha(d.evento.plazo)}; luego se envían` : "Se envían"} {plural(porEnviar.length, "invitación", "invitaciones")} por Gmail desde sales@heymarksman.com, exactamente con el texto de «Ver textos»
-              {tandas > 1 ? `, en ${tandas} tandas de hasta ${TAMANO_TANDA} con un minuto entre tandas` : ""}. Si Gmail llega a su cuota diaria, el envío se detiene y lo pendiente queda en cola, sin reintentos automáticos. {ADVERTENCIA_REAL(s, d)}
+              {publicarPrimero ? `Primero abre el evento a ofertas hasta el ${fecha(d.evento.plazo)}; luego se envían` : "Se envían"} {plural(porEnviar.length, "invitación", "invitaciones")} por {nombreProveedorCorreoRfx} desde sales@heymarksman.com, exactamente con el texto de «Ver textos»
+              {tandas > 1 ? `, en ${tandas} tandas de hasta ${TAMANO_TANDA} con un minuto entre tandas` : ""}. Si {nombreProveedorCorreoRfx} llega a su límite de envío, el envío se detiene y lo pendiente queda en cola, sin reintentos automáticos. {ADVERTENCIA_REAL(s, d)}
             </>
           }
           onConfirmar={() =>
@@ -689,10 +695,10 @@ function PanelInvitacion({ d, ctx, accion }: Props) {
                   throw new Error(`${publicarPrimero ? "Evento publicado, pero no se pudo enviar: " : ""}${e instanceof Error ? e.message : String(e)}`);
                 }
                 setAvance(r);
-                if (r.detenido) throw new Error(`${publicarPrimero ? "Evento publicado. " : ""}${r.enviados} de ${porEnviar.length} aceptadas por Gmail. ${r.detenido}`);
+                if (r.detenido) throw new Error(`${publicarPrimero ? "Evento publicado. " : ""}${r.enviados} de ${porEnviar.length} aceptadas por ${nombreProveedorCorreoRfx}. ${r.detenido}`);
                 return r;
               },
-              (r) => `${publicarPrimero ? "Evento publicado y " : ""}${plural(r.enviados, "invitación aceptada", "invitaciones aceptadas")} por Gmail.`
+              (r) => `${publicarPrimero ? "Evento publicado y " : ""}${plural(r.enviados, "invitación aceptada", "invitaciones aceptadas")} por ${nombreProveedorCorreoRfx}.`
             )
           }
         />
@@ -784,7 +790,7 @@ function PanelInvitacion({ d, ctx, accion }: Props) {
       {enviables.length > 0 && (
         <div className="bloque-envio">
           <div className="fila">
-            <p className="fila-icono"><I.Sobre size={16} /><span><b>{plural(enviables.length, "invitación por enviar", "invitaciones por enviar")}</b> <span className="tenue">· Gmail desde sales@heymarksman.com</span></span></p>
+            <p className="fila-icono"><I.Sobre size={16} /><span><b>{plural(enviables.length, "invitación por enviar", "invitaciones por enviar")}</b> <span className="tenue">· {nombreProveedorCorreoRfx} desde sales@heymarksman.com</span></span></p>
             <span className="acciones-linea">
               {!listaSola && !verTextos && <button className="btn-texto con-icono" onClick={() => setVerLista(!verLista)}><I.Lista size={15} />{verLista ? "Ocultar lista" : `Ver ${enviables.length === 1 ? "la invitación" : `las ${enviables.length}`}`}</button>}
               <button className="btn-texto con-icono" onClick={() => setVerTextos(!verTextos)}><I.Ojo size={15} />{verTextos ? "Ocultar textos" : enviables.length > 1 ? "Ver textos" : "Ver texto"}</button>
@@ -801,7 +807,7 @@ function PanelInvitacion({ d, ctx, accion }: Props) {
       )}
       {avance && (
         <p className={avance.detenido ? "estado estado-error" : "tenue"}>
-          {pluralize(`Tanda ${avance.hechas} de ${avance.tandas}: ${avance.enviados} aceptada(s) por Gmail${avance.enCola ? `, ${avance.enCola} en cola` : ""}${avance.inciertos ? `, ${avance.inciertos} incierta(s)` : ""}.`)} {avance.detenido ?? ""}
+          {pluralize(`Tanda ${avance.hechas} de ${avance.tandas}: ${avance.enviados} aceptada(s) por ${nombreProveedorCorreoRfx}${avance.enCola ? `, ${avance.enCola} en cola` : ""}${avance.inciertos ? `, ${avance.inciertos} incierta(s)` : ""}.`)} {avance.detenido ?? ""}
         </p>
       )}
       {audiencia.aptas.length > 0 && ctx.rol === "admin" && (
@@ -838,7 +844,7 @@ function TablaInvitaciones({ d, avisos, carrierDe, textos = false, revisada, omi
   // Los carriers que no se invitan van en la misma lista, con su motivo y su acción.
   const filasOmitidas = omitidas.filter((o) => !q || [o.p.carrier, o.p.correo].some((x) => (x || "").toLowerCase().includes(q)));
   const tono = (e: string) => (e === "aceptado" ? "ok" : e === "rebotado" || e === "fallido" ? "err" : e === "en_cola" || e === "incierto" || e === "por_verificar" ? "warn" : "");
-  const estadoDe = (a: Aviso) => (a.estado === "por_verificar" ? "aprobación no verificada" : ESTADO_INVITACION[a.estado] ?? a.estado);
+  const estadoDe = (a: Aviso) => a.estado === "aceptado" && a.entregaConfirmada ? "entregada" : (a.estado === "por_verificar" ? "aprobación no verificada" : ESTADO_INVITACION[a.estado] ?? a.estado);
   // La columna de rutas solo dice algo cuando no todos cubren todas las rutas.
   const verRutas = d.rutas.length > 1 && avisos.some((a) => a.participaciones.length !== d.rutas.length);
   const columnas = verRutas ? 5 : 4;
@@ -883,7 +889,7 @@ function TablaInvitaciones({ d, avisos, carrierDe, textos = false, revisada, omi
                     {verRutas && <td className="tenue">{a.participaciones.length} de {d.rutas.length}</td>}
                     <td>
                       <span className={`pill ${tono(a.estado)}`}>{estadoDe(a)}</span>
-                      {a.estado === "en_cola" && <span className="tenue"> {a.motivo && /dailyLimit|daily_cap|quota/i.test(a.motivo) ? "cuota diaria de Gmail" : a.motivo || "todavía no sale"}</span>}
+                      {a.estado === "en_cola" && <span className="tenue"> {a.motivo && /dailyLimit|daily_cap|quota/i.test(a.motivo) ? "límite de envío del proveedor" : a.motivo || "todavía no sale"}</span>}
                       {omision && <span className="pill warn">{omision}</span>}
                     </td>
                     <td className="celda-accion">
@@ -1355,7 +1361,7 @@ function IntentosPorEnviar({ d, ctx, accion }: { d: Detalle; ctx: Contexto; acci
   const [verTextos, setVerTextos] = useState(false);
   const todas = d.rutas.flatMap((r) => r.participaciones);
   const carrierDe = (a: Aviso) => todas.find((x) => x.id === a.participacionId);
-  const intentos = d.avisos.filter((a) => a.intento && (a.estado === "borrador" || a.estado === "fallido" || a.estado === "en_cola"));
+  const intentos = d.avisos.filter((a) => a.intento && avisoEnviable(a));
   if (!intentos.length && !avance) return null;
   const revisado = (a: Aviso) => {
     const p = carrierDe(a);
@@ -1387,14 +1393,14 @@ function IntentosPorEnviar({ d, ctx, accion }: { d: Detalle; ctx: Contexto; acci
               <span className="pill">{a.enHilo ? "en el hilo del carrier" : "correo nuevo"}</span>
               {!porEnviar.includes(a) && <span className="pill">no se envía</span>}
             </div>
-            <p className="tenue">Para: {a.destinatario} · Gmail · versión {fecha(a.version)}</p>
+            <p className="tenue">Para: {a.destinatario} · {nombreProveedorCorreoRfx} · versión {fecha(a.version)}</p>
             <p><b>{a.asunto}</b></p>
             <p className="texto-aviso">{a.cuerpo}</p>
           </div>
         ))}
       {avance && (
         <p className={avance.detenido ? "estado estado-error" : "tenue"}>
-          {pluralize(`Tanda ${avance.hechas} de ${avance.tandas}: ${avance.enviados} aceptado(s) por Gmail${avance.enCola ? `, ${avance.enCola} en cola` : ""}${avance.inciertos ? `, ${avance.inciertos} incierto(s)` : ""}.`)} {avance.detenido ?? ""}
+          {pluralize(`Tanda ${avance.hechas} de ${avance.tandas}: ${avance.enviados} aceptado(s) por ${nombreProveedorCorreoRfx}${avance.enCola ? `, ${avance.enCola} en cola` : ""}${avance.inciertos ? `, ${avance.inciertos} incierto(s)` : ""}.`)} {avance.detenido ?? ""}
         </p>
       )}
       {porEnviar.length > 0 && ctx.rol === "admin" && (
@@ -1402,9 +1408,9 @@ function IntentosPorEnviar({ d, ctx, accion }: { d: Detalle; ctx: Contexto; acci
           etiqueta={`Aprobar y enviar ${plural(porEnviar.length, "intento", "intentos")}`}
           advertencia={
             <>
-              Se envían por Gmail desde sales@heymarksman.com, exactamente la versión que Rateware tiene ahora (ábrelos con «Ver los textos exactos»)
-              {tandas > 1 ? `, en ${tandas} tandas de hasta ${TAMANO_TANDA} con un minuto entre tandas` : ""}. Si alguien edita uno en la Cola antes, Rateware lo rechaza. Si Gmail
-              llega a su cuota diaria, se detiene y lo pendiente queda en cola, sin reintentos automáticos. {ADVERTENCIA_REAL(s, d)}
+              Se envían por {nombreProveedorCorreoRfx} desde sales@heymarksman.com, exactamente la versión que Rateware tiene ahora (ábrelos con «Ver los textos exactos»)
+              {tandas > 1 ? `, en ${tandas} tandas de hasta ${TAMANO_TANDA} con un minuto entre tandas` : ""}. Si alguien edita uno en la Cola antes, Rateware lo rechaza. Si {nombreProveedorCorreoRfx}
+              llega a su límite de envío, se detiene y lo pendiente queda en cola, sin reintentos automáticos. {ADVERTENCIA_REAL(s, d)}
             </>
           }
           onConfirmar={() =>
@@ -1412,10 +1418,10 @@ function IntentosPorEnviar({ d, ctx, accion }: { d: Detalle; ctx: Contexto; acci
               async () => {
                 const r = await s.api.enviarPorTandas(d.evento.id, porEnviar, { alAvanzar: setAvance });
                 setAvance(r);
-                if (r.detenido) throw new Error(`${r.enviados} de ${porEnviar.length} aceptados por Gmail. ${r.detenido}`);
+                if (r.detenido) throw new Error(`${r.enviados} de ${porEnviar.length} aceptados por ${nombreProveedorCorreoRfx}. ${r.detenido}`);
                 return r;
               },
-              (r) => `${plural(r.enviados, "intento aceptado", "intentos aceptados")} por Gmail.`
+              (r) => `${plural(r.enviados, "intento aceptado", "intentos aceptados")} por ${nombreProveedorCorreoRfx}.`
             )
           }
         />
@@ -2596,7 +2602,7 @@ function PanelAviso({ d, ctx, accion }: Props) {
       )}
       <AprobarTodos d={d} ctx={ctx} accion={accion} />
       {d.avisos.some((a) => a.tipo === "adjudicacion") && (
-        <p className="nota">Textos de Rateware (en inglés en Rateware real; se editan en su Cola). Salen por Gmail desde sales@heymarksman.com.</p>
+        <p className="nota">Textos de Rateware (en inglés en Rateware real; se editan en su Cola). Salen por {nombreProveedorCorreoRfx} desde sales@heymarksman.com.</p>
       )}
       {principales.map(({ p, a }) => {
         return a ? <TarjetaAviso key={a.id} d={d} a={a} titulo={p.carrier} tipo="adjudicado" abierto general={general} ctx={ctx} accion={accion} /> : null;
@@ -2625,7 +2631,7 @@ function PanelAviso({ d, ctx, accion }: Props) {
 // confirmación, en tandas y con la versión exacta de cada uno. Los que tienen un
 // candado pendiente se quedan para aprobarse uno por uno.
 const avisosListos = (d: Detalle, ctx: Contexto) =>
-  d.avisos.filter((a) => a.tipo === "adjudicacion" && (a.estado === "borrador" || a.estado === "fallido" || a.estado === "en_cola") && candadosAviso(d, a, ctx).every((c) => c.ok));
+  d.avisos.filter((a) => a.tipo === "adjudicacion" && avisoEnviable(a) && candadosAviso(d, a, ctx).every((c) => c.ok));
 
 function AprobarTodos({ d, ctx, accion }: { d: Detalle; ctx: Contexto; accion: Props["accion"] }) {
   const s = useSesion();
@@ -2639,7 +2645,7 @@ function AprobarTodos({ d, ctx, accion }: { d: Detalle; ctx: Contexto; accion: P
       <p className="fila-icono"><I.Sobre size={16} /><span><b>{plural(listos.length, "aviso listo", "avisos listos")}</b> <span className="tenue">· revisa los textos abajo antes de aprobar</span></span></p>
       {avance && (
         <p className={avance.detenido ? "estado estado-error" : "tenue"}>
-          {pluralize(`Tanda ${avance.hechas} de ${avance.tandas}: ${avance.enviados} aceptado(s) por Gmail${avance.enCola ? `, ${avance.enCola} en cola` : ""}.`)} {avance.detenido ?? ""}
+          {pluralize(`Tanda ${avance.hechas} de ${avance.tandas}: ${avance.enviados} aceptado(s) por ${nombreProveedorCorreoRfx}${avance.enCola ? `, ${avance.enCola} en cola` : ""}.`)} {avance.detenido ?? ""}
         </p>
       )}
       <Confirmar
@@ -2647,7 +2653,7 @@ function AprobarTodos({ d, ctx, accion }: { d: Detalle; ctx: Contexto; accion: P
         icono={<I.Enviar size={15} />}
         advertencia={
           <>
-            Se envían por Gmail exactamente los textos que ves abajo{tandas > 1 ? `, en ${tandas} tandas de hasta ${TAMANO_TANDA}` : ""}. Si alguien cambió uno en la Cola, Rateware lo rechaza y lo vuelves a revisar. {ADVERTENCIA_REAL(s, d)}
+            Se envían por {nombreProveedorCorreoRfx} exactamente los textos que ves abajo{tandas > 1 ? `, en ${tandas} tandas de hasta ${TAMANO_TANDA}` : ""}. Si alguien cambió uno en la Cola, Rateware lo rechaza y lo vuelves a revisar. {ADVERTENCIA_REAL(s, d)}
           </>
         }
         onConfirmar={() =>
@@ -2655,10 +2661,10 @@ function AprobarTodos({ d, ctx, accion }: { d: Detalle; ctx: Contexto; accion: P
             async () => {
               const r = await s.api.enviarPorTandas(d.evento.id, listos, { alAvanzar: setAvance });
               setAvance(r);
-              if (r.detenido) throw new Error(`${r.enviados} de ${listos.length} aceptados por Gmail. ${r.detenido}`);
+              if (r.detenido) throw new Error(`${r.enviados} de ${listos.length} aceptados por ${nombreProveedorCorreoRfx}. ${r.detenido}`);
               return r;
             },
-            (r) => `${plural(r.enviados, "aviso aceptado", "avisos aceptados")} por Gmail.`
+            (r) => `${plural(r.enviados, "aviso aceptado", "avisos aceptados")} por ${nombreProveedorCorreoRfx}.`
           )
         }
       />
@@ -2674,7 +2680,7 @@ function TarjetaAviso({ d, a, titulo, tipo, abierto = false, general = false, ct
   const [ver, setVer] = useState(abierto);
   const [aProposito, setAProposito] = useState(false);
   const candados = candadosAviso(d, a, ctx);
-  const enviable = ctx.rol === "admin" && (a.estado === "borrador" || a.estado === "fallido" || a.estado === "en_cola");
+  const enviable = ctx.rol === "admin" && avisoEnviable(a);
   const pendiente = !candados.every((c) => c.ok) || a.estado === "fallido" || a.estado === "en_cola";
   // Sin botón general, cada aviso trae el suyo; con él, solo si lo abriste tú o tiene algo pendiente.
   const conBoton = enviable && (!general ? ver || pendiente : aProposito || pendiente);
@@ -2699,7 +2705,8 @@ function TarjetaAviso({ d, a, titulo, tipo, abierto = false, general = false, ct
           <p className="texto-aviso">{a.cuerpo}</p>
         </div>
       )}
-      {a.reciboProveedor && <p className="tenue">{a.estado === "aceptado" ? "Gmail aceptó el mensaje" : "Referencia del proveedor"} · id {a.reciboProveedor}</p>}
+      {a.entregaContradictoria && <p role="alert">Revisar entrega: el registro contiene tanto una confirmación de entrega como un fallo.</p>}
+      {a.reciboProveedor && <p className="tenue">{a.entregaConfirmada ? "Entregado" : a.estado === "aceptado" ? "El proveedor aceptó el mensaje" : "Referencia del proveedor"} · {a.proveedorCorreo === "resend" ? "Resend" : "Gmail"} · id {a.reciboProveedor}</p>}
       {conBoton && <Candados lista={candados} />}
       {conBoton && (
         <Confirmar
@@ -2707,8 +2714,8 @@ function TarjetaAviso({ d, a, titulo, tipo, abierto = false, general = false, ct
           clase="btn-secundario"
           icono={<I.Enviar size={15} />}
           deshabilitado={!candados.every((c) => c.ok)}
-          advertencia={<>Se envía por Gmail a {a.destinatario} exactamente esta versión. Si alguien la cambia en la Cola antes, Rateware la rechaza y la vuelves a revisar. {ADVERTENCIA_REAL(s, d)}</>}
-          onConfirmar={() => accion(() => s.api.enviarAvisos(d.evento.id, [a]), "Aviso aceptado por Gmail.")}
+          advertencia={<>Se envía por {nombreProveedorCorreoRfx} a {a.destinatario} exactamente esta versión. Si alguien la cambia en la Cola antes, Rateware la rechaza y la vuelves a revisar. {ADVERTENCIA_REAL(s, d)}</>}
+          onConfirmar={() => accion(() => s.api.enviarAvisos(d.evento.id, [a]), `Aviso aceptado por ${nombreProveedorCorreoRfx}.`)}
         />
       )}
     </div>

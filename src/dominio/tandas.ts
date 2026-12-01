@@ -17,8 +17,9 @@ export function planearTandas(avisos: Aviso[], tamano = TAMANO_TANDA): Aviso[][]
   return tandas;
 }
 
-export function operacionTanda(eventId: string, avisos: Pick<Aviso, "id" | "version">[]): string {
-  return uuidDesde(["fr8bid.envio.v1", eventId, ...avisos.map((a) => `${a.id}:${a.version}`).sort()].join("\n"));
+export function operacionTanda(eventId: string, avisos: Pick<Aviso, "id" | "version">[], proveedor = "gmail"): string {
+  const alcance = proveedor === "gmail" ? "fr8bid.envio.v1" : `fr8bid.envio.v2:${proveedor}`;
+  return uuidDesde([alcance, eventId, ...avisos.map((a) => `${a.id}:${a.version}`).sort()].join("\n"));
 }
 
 // Forma de send_outreach_messages (SendResult de Bidware).
@@ -49,5 +50,5 @@ export function requiereAtencion(r: ResultadoEnvio, ids: string[]): boolean {
 }
 
 export function esCuota(motivo: string): boolean {
-  return /daily_?cap|dailyLimitExceeded|rate_?limit|quota|429/i.test(motivo);
+  return /daily_?cap|dailyLimitExceeded|rate[ _]?limit|quota|429/i.test(motivo);
 }

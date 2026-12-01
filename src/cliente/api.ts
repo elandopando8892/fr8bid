@@ -20,6 +20,7 @@ import { leerPropuestaPublicada } from "../dominio/propuesta.js";
 import { env } from "../bidware/config/env.js";
 import { bloqueoVersionEntrega, hoyMexico, primario, respaldosActivos } from "../dominio/recorrido.js";
 import { ESPERA_ENTRE_TANDAS_MS, esCuota, leerResultado, operacionTanda, planearTandas, requiereAtencion, type ResultadoEnvio } from "../dominio/tandas.js";
+import { nombreProveedorCorreoRfx, proveedorCorreoRfx } from "../dominio/correo-rfx.js";
 import type { Aviso, Detalle, EntregaLocal, ModeloComercial, Participacion, Recibo, ResumenEvento } from "../dominio/tipos.js";
 import { manejar, type Respuesta, type Servicio } from "../servidor/proxy.js";
 import type { RatewareSimulado } from "../simulado/rateware.js";
@@ -774,17 +775,17 @@ export class MesaApi {
   }
   // Aprobar = enviar con la versión (updated_at) que el Administrador vio. El
   // operation_id sale de los avisos y sus versiones: repetir no reenvía.
-  enviarAvisos(eventId: string, avisos: Aviso[]) {
+  enviarAvisos(eventId: string, avisos: Aviso[], proveedor = proveedorCorreoRfx) {
     return this.rw({
       action: "send_outreach_messages",
       rfx_event_id: eventId,
       ids: avisos.map((a) => a.id),
       expected_versions: avisos.map((a) => ({ id: a.id, updated_at: a.version })),
-      provider: "gmail",
+      provider: proveedor,
       channel: "email",
       confirmed: true,
       confirmation_action: "send_outreach_messages",
-      operation_id: operacionTanda(eventId, avisos)
+      operation_id: operacionTanda(eventId, avisos, proveedor)
     });
   }
 
@@ -827,7 +828,7 @@ export class MesaApi {
       o.alAvanzar?.({ ...avance });
       if (requiereAtencion(r, ids)) {
         avance.detenido = enCola
-          ? `Gmail llegó a su cuota diaria: ${enCola} quedan en cola, sin enviar. Vuelve a aprobarlas cuando Gmail renueve la cuota; no se reintentan solas.`
+          ? `${nombreProveedorCorreoRfx} alcanzó su cuota de envío. ${enCola} quedan en cola. Revisa y aprueba los pendientes cuando se restablezca el límite.`
           : "Una tanda no salió completa. Revisa los avisos antes de seguir.";
         return avance;
       }

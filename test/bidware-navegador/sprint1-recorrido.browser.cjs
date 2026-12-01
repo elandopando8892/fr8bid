@@ -160,11 +160,15 @@ async function run(browser, language) {
   await page.locator('thead input[type="checkbox"]').check();
   await page.getByRole('button',{name:language==='es'?'Aprobar y enviar (6)':'Approve and send (6)',exact:true}).first().click();
   assert(messages.every(m=>m.status==='drafted'), 'Opening approval must not send');
+  const expectedProvider = process.env.VITE_FR8BID_OUTREACH_PROVIDER === 'resend' ? 'resend' : 'gmail';
+  const confirmation = await page.getByRole('dialog').last().innerText();
+  assert(confirmation.includes(expectedProvider === 'gmail' ? 'Gmail' : 'Resend'));
   await Promise.all([
     page.waitForResponse(response => response.request().postDataJSON()?.action === 'send_outreach_messages'),
     page.getByRole('dialog').last().getByRole('button',{name:language==='es'?'Aprobar y enviar':'Approve and send',exact:true}).click(),
   ]);
   await page.waitForLoadState('networkidle');
+  assert.equal(calls.find(c => c.action === 'send_outreach_messages').provider, expectedProvider);
   const deliveryOperation=calls.find(c=>c.action==='send_outreach_messages').operation_id;
   await page.evaluate(async ({ids,op}) => { const q=await import('/src/bidware/features/outreach/outreach.service.ts'); const result=await q.sendOutreachMessages(ids,'email',op); if(result.sent!==0) throw Error('Delivery duplicated'); },{ids:messages.map(m=>m.id),op:deliveryOperation});
   assert(messages.every(m=>m.status==='sent')); results.push('simulated delivery initiated on Queue; repeat sends 0');

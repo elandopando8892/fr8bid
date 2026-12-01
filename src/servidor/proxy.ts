@@ -9,7 +9,7 @@
 // - tokens de liga fuera de las respuestas;
 // - sin respuesta = 504 «incierta», nunca reintento automático.
 
-import { detalle } from "../cliente/mapear.js";
+import { aviso, detalle } from "../cliente/mapear.js";
 import { coincideRetiroVisto, UUID_RATEWARE } from "../dominio/operacion.js";
 import { paginaTarifario } from "../mcp/tarifario.js";
 import { claveCampana, esPlantillaInvitacion } from "../dominio/invitacion.js";
@@ -18,7 +18,7 @@ import { bloqueoDesierta, bloqueoReabrirRuta } from "../dominio/acciones-mesa.js
 import { textoModelosAceptados } from "../dominio/modelo.js";
 import { huellaPropuesta, lanesParaRateware, propuestaDelEvento, rutasDelEvento, textoFaltan } from "../dominio/propuesta.js";
 import { parseAcceptedCommercialModels, teamDefinedCommercialModel } from "../dominio/modelosAceptados.js";
-import { activas, bloqueoVersionEntrega, candadosAdjudicacion, hoyMexico, primario, puedeAdjudicar } from "../dominio/recorrido.js";
+import { activas, avisoEnviable, bloqueoVersionEntrega, candadosAdjudicacion, hoyMexico, primario, puedeAdjudicar } from "../dominio/recorrido.js";
 import { revisionesVigentes } from "../dominio/revision.js";
 import { MAX_REGISTROS } from "../dominio/contactos.js";
 import { CAJAS_FAMILIA, POR_PAGINA } from "../dominio/segmento.js";
@@ -766,12 +766,13 @@ async function guardaAdjudicacion(body: Record<string, unknown>, autorizacion: s
   if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
   if (rubros.status !== 200) return { ...rubros, body: sinSecretos(rubros.body) };
   if (condiciones.status !== 200) return { ...condiciones, body: sinSecretos(condiciones.body) };
-  const d = detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico(), rubros: rubros.body?.rows || [], condiciones: condiciones.body?.rows || [] });
+  const hoy = op.hoy?.() ?? hoyMexico();
+  const d = detalle(lectura.body, [], null, { hoy, rubros: rubros.body?.rows || [], condiciones: condiciones.body?.rows || [] });
   for (const ruta of d.rutas) {
     const p = ruta.participaciones.find((x) => x.id === body.rfx_lane_vendor_id);
     if (!p) continue;
     const rol = body.award_role === "backup" ? "respaldo" : "primario";
-    const candados = candadosAdjudicacion(d, ruta, p, { rol: "admin", hoy: hoyMexico(), entrega: { estado: "sin_preparar", operationId: null, error: null } }, rol);
+    const candados = candadosAdjudicacion(d, ruta, p, { rol: "admin", hoy, entrega: { estado: "sin_preparar", operationId: null, error: null } }, rol);
     if (puedeAdjudicar(candados, body.confirma_sin_vigencia === true)) return null;
     return error(409, "CANDADO", "La adjudicación no cumple los candados.", { candados: candados.filter((c) => !c.ok) });
   }
@@ -1068,7 +1069,8 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
     if (ids.some((x) => !versiones.get(x))) return error(400, "FALTA_VERSION", "Cada aviso necesita la versión exacta aprobada.");
     if (body.confirmed !== true || body.confirmation_action !== "send_outreach_messages")
       return error(400, "SIN_CONFIRMAR", "Enviar requiere confirmación explícita.");
-    if (body.provider !== "gmail" || body.channel !== "email") return error(400, "CANAL", "Los avisos salen por Gmail.");
+    if ((body.provider !== "gmail" && body.provider !== "resend") || body.channel !== "email")
+      return error(400, "CANAL", "Indica un proveedor de correo admitido para los avisos.");
     if (ids.length > MAXIMO_POR_LLAMADA) return error(400, "TANDA_GRANDE", `Se envía en tandas de hasta ${MAXIMO_POR_LLAMADA} avisos.`);
   }
   let lectura: Respuesta;
@@ -1099,6 +1101,18 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
     const meta = m.metadata || {};
     if (meta.notice_type === "rfx_award_closeout" && op.sinAvisosDeAdjudicacion)
       return error(409, "EN_LA_MESA", "Los avisos de adjudicación se envían desde la página del evento.");
+    // Prior acceptance may only be replayed when its completed receipt can be
+    // verified below. Never forward a failed or inconsistent prior delivery.
+    const registrado = aviso(m);
+    if (registrado.estado === "incierto" && (m.status || m.delivery_status || m.send_result?.outcome || m.suppressed_at))
+      return error(409, "OUTREACH_RECEIPT_UNCERTAIN", "Conciliar el intento previo en Rateware antes de volver a enviar.", { incierta: true });
+    if (registrado.estado === "rebotado")
+      return error(409, "OUTREACH_BOUNCED", "El mensaje tiene un rebote registrado. Revisa la entrega antes de continuar.");
+    if ((registrado.reciboProveedor || registrado.envioPrevio || registrado.enviadoEn || registrado.entregaConfirmada) &&
+        (registrado.entregaContradictoria || !["sent", "delivered"].includes(m.status) ||
+          m.delivery_status === "failed" || m.delivery_status === "bounced")) {
+      return error(409, "OUTREACH_RECEIPT_UNCERTAIN", "Conciliar el intento previo en Rateware antes de volver a enviar.", { incierta: true });
+    }
     if (meta.notice_type !== "rfx_award_closeout") {
       // Invitaciones e intentos: solo a carriers con «Revisado» vigente (abajo).
       // La versión exacta la exige Rateware (expected_versions), y repetir la
@@ -1107,20 +1121,23 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
       continue;
     }
     if (!adjudicado) return error(409, "RFX_NOT_CLOSED_OUT", "Sin recibo de Rateware no hay aviso de adjudicación.");
-    if (String(m.updated_at) !== String(versiones.get(id)))
-      return error(409, "OUTREACH_VERSION_CONFLICT", "El texto cambió desde que lo viste. Revísalo otra vez.");
+
   }
-  if (!invitaciones.length) return null;
   // Un estado manual o el recibo de otra operación no acredita la tanda actual.
   const enviadas = [];
-  for (const mensaje of invitaciones) {
+  for (const id of ids) {
+    const mensaje = porId.get(id);
     const comprobante = mensaje.send_result;
     const estadoEnviado = ["sent", "delivered"].includes(String(mensaje.status || "").toLowerCase());
-    if (!estadoEnviado && !mensaje.provider_message_id && comprobante?.outcome !== "accepted") continue;
+    if (!estadoEnviado && !mensaje.provider_message_id && comprobante?.outcome !== "accepted") {
+      if (mensaje.metadata?.notice_type === "rfx_award_closeout" && String(mensaje.updated_at) !== String(versiones.get(id)))
+        return error(409, "OUTREACH_VERSION_CONFLICT", "El texto cambió desde que lo viste. Revísalo otra vez.");
+      continue;
+    }
     if (!estadoEnviado || mensaje.send_error || mensaje.delivery_error || mensaje.error ||
         !UUID_RECIBO.test(String(body.operation_id)) || comprobante?.operation_id !== String(body.operation_id).toLowerCase() ||
         comprobante.approval_contract !== "outreach-version-v1" || comprobante.approved_updated_at !== versiones.get(mensaje.id) ||
-        comprobante.stage !== "completed" || comprobante.channel !== "email" || comprobante.provider !== "gmail" ||
+        comprobante.stage !== "completed" || comprobante.channel !== "email" || comprobante.provider !== body.provider ||
         comprobante.outcome !== "accepted" || !UUID_RECIBO.test(String(mensaje.send_attempt_id)) ||
         comprobante.attempt_id !== mensaje.send_attempt_id || !mensaje.provider_message_id ||
         comprobante.provider_message_id !== mensaje.provider_message_id)
@@ -1135,8 +1152,24 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
     body.ids = ids.filter((x) => !fuera.has(x));
     if (Array.isArray(body.expected_versions)) body.expected_versions = (body.expected_versions as any[]).filter((v) => !fuera.has(v?.id));
     invitaciones.splice(0, invitaciones.length, ...invitaciones.filter((m) => !fuera.has(m.id)));
-    if (!invitaciones.length) return null;
   }
+  try {
+    const pendientes = body.ids as string[];
+    const detalles = await conLimite(Promise.all(pendientes.map(id =>
+      op.enviar("rateware-api", { action: "get_outreach_message", id, rfx_event_id: eventId }, autorizacion)
+    )), op.timeoutMs ?? 25000);
+    for (const [i, respuesta] of detalles.entries()) {
+      const id = pendientes[i];
+      const row = respuesta.body?.row;
+      if (respuesta.status !== 200 || !row || row.id !== id || row.rfx_event_id !== eventId || row.updated_at !== versiones.get(id))
+        return error(409, "OUTREACH_VERSION_CONFLICT", "Revisa el detalle vigente del mensaje antes de aprobar.");
+      if (!avisoEnviable(aviso(row)))
+        return error(409, "OUTREACH_RECEIPT_UNCERTAIN", "Conciliar el intento previo en Rateware antes de volver a enviar.", { incierta: true });
+    }
+  } catch {
+    return error(504, "SIN_RESPUESTA", "No se pudo comprobar el detalle del mensaje.");
+  }
+  if (!invitaciones.length) return null;
   const estado = detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico() }).evento.estado;
   if (estado !== "abierto")
     return error(409, "EVENTO_CERRADO", "El evento no está recibiendo ofertas (en borrador o cerrado): no se envían invitaciones ni intentos.");

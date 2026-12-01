@@ -4,6 +4,7 @@ import { useLang } from "@/i18n/language";
 import { tr, storedStatus } from "@/i18n/outreach-review";
 import { queueError } from "@/i18n/quote-queue";
 import { getOutreachMessage, outreachVendorName, type OutreachMessage } from "./outreach.service";
+import { isResendEmail } from "./delivery-diagnosis";
 import { DeliveryDiagnosis } from "./DeliveryDiagnosis";
 import { GmailReceiptPanel } from "./GmailReceiptPanel";
 import { WhatsappDeliveryPanel } from "./WhatsappDeliveryPanel";
@@ -52,7 +53,7 @@ export function MessageReviewDialog({ eventId, messageId, onClose, onReviewed }:
         {tr("subject")}: {row.subject || "—"}<br />
         {tr("status")}: {storedStatus(row.status)}</p>
       <DeliveryDiagnosis message={row} />
-      <GmailReceiptPanel message={row} eventId={eventId} />
+      {!isResendEmail(row) && <GmailReceiptPanel message={row} eventId={eventId} />}
       {whatsapp && <WhatsappDeliveryPanel key={`${eventId}:${row.id}`} message={row} eventId={eventId} />}
       {whatsapp && !preview && <InfoBanner>{tr("whatsappUnavailable")}</InfoBanner>}
       {preview && <>

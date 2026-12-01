@@ -1,5 +1,7 @@
+import { isResendEmail } from "./delivery-diagnosis";
 import type { ApprovedMessageVersion, WhatsappApproval } from "./send-batches";
-import { extra, deliveryText } from "@/i18n/outreach";
+import { proveedorCorreoRfx } from "../../../dominio/correo-rfx.js";
+import { extra, deliveryText, tr } from "@/i18n/outreach";
 import { callRatewareApi } from "@/lib/api-client";
 import { env } from "@/config/env";
 import { flowText } from "@/i18n/batch-flow";
@@ -271,7 +273,7 @@ export async function createOutreachCampaign(input: {
 export type DraftChannel = "email" | "whatsapp" | "whatsapp_group";
 
 export const DRAFT_CHANNELS: { key: DraftChannel; label: string }[] = [
-  { key: "email", label: "Correo (Gmail)" },
+  { key: "email", label: "Correo" },
   { key: "whatsapp", label: "WhatsApp directo" },
   { key: "whatsapp_group", label: "Grupos de WhatsApp (manual)" },
 ];
@@ -413,6 +415,14 @@ export const SEND_BATCH_LIMIT = 100;
  * Both are correlated high-risk actions: the SAME operation id must be reused
  * when retrying one attempt, or a retry sends twice.
  */
+export function queueEmailProvider(eventId?: string) {
+  return eventId ? proveedorCorreoRfx : "gmail";
+}
+
+export function queueEmailConfirmation(count: number, eventId?: string) {
+  return tr("text067", count, queueEmailProvider(eventId) === "resend" ? "Resend" : "Gmail");
+}
+
 export async function sendOutreachMessages(
   ids: string[],
   channel: "email" | "whatsapp",
@@ -426,7 +436,7 @@ export async function sendOutreachMessages(
     ...(eventId ? { rfx_event_id: eventId } : {}),
     ids,
     expected_versions: expectedVersions,
-    ...(channel === "email" ? { channel: "email", provider: "gmail" } : {}),
+    ...(channel === "email" ? { channel: "email", provider: queueEmailProvider(eventId) } : {}),
     confirmed: true,
     confirmation_action: action,
     operation_id: operationId,
@@ -496,6 +506,17 @@ function deliveryIssueOf(v: unknown): DeliveryIssue | null {
     http_status: v.http_status as number | null, reason_codes: [...v.reason_codes as string[]] };
 }
 
+// Preserve only a veto from the scoped detail, including when the list omits
+// the receipt. It cannot grant approval or import private provider payloads.
+function emailDeliveryBlocksApproval(m: OutreachMessage): boolean {
+  const result = isRecord(m.send_result) ? m.send_result : {};
+  const terminal = ["sent", "delivered", "read", "replied", "bounced", "delivery_unknown", "sending", "manual_sent", "suppressed", "archived"];
+  return m.channel === "email" && Boolean(m.reviewedEmailBlocked || m.sent_at || m.manual_sent_at ||
+    m.provider_message_id || m.suppressed_at || m.bounce_status || m.delivered_at || m.read_at ||
+    terminal.includes(String(m.status)) || terminal.includes(String(m.delivery_status)) ||
+    result.provider_message_id || result.outcome === "accepted" || result.outcome === "delivery_unknown");
+}
+
 const REVIEW_BINDING = ["status", "recipient_email", "recipient_phone", "channel", "failed_at", "send_started_at", "send_attempt_id", "send_completed_at", "delivery_error"] as const;
 
 /**
@@ -508,10 +529,19 @@ export function mergeReviewedOutreachMessage(current: OutreachMessage, reviewed?
     const value = current[key];
     if (typeof value !== "string" || !value || reviewed[key] !== value) return current;
   }
+  if (current.channel === "email" && emailDeliveryBlocksApproval(reviewed)) current = { ...current, reviewedEmailBlocked: true };
   if (REVIEW_BINDING.some((key) => (current[key] ?? null) !== (reviewed[key] ?? null))) return current;
   return { ...current, delivery_issue: deliveryIssueOf(reviewed.delivery_issue), delivery_issue_unavailable: reviewed.delivery_issue_unavailable === true,
     ...(current.channel === "whatsapp" ? { whatsapp_approval: reviewed.whatsapp_approval ? { ...reviewed.whatsapp_approval } : null,
       send_result: { ...(isRecord(current.send_result) ? current.send_result : {}), outcome: isRecord(reviewed.send_result) ? reviewed.send_result.outcome : null } } : {}) };
+}
+
+export function clearOutreachReviews(previous: Map<string, OutreachMessage>, ids?: string[]) {
+  const next = new Map(previous);
+  for (const id of ids ?? previous.keys()) {
+    if (!previous.get(id)?.reviewedEmailBlocked) next.delete(id);
+  }
+  return next;
 }
 
 /** Ephemeral review evidence only: no bodies or credentials. The signed approval
@@ -523,6 +553,7 @@ export const outreachReviewEvidence = (row: OutreachMessage): OutreachMessage =>
   delivery_issue_unavailable: row.delivery_issue_unavailable === true,
   send_started_at: row.send_started_at, send_attempt_id: row.send_attempt_id,
   channel: row.channel, recipient_phone: row.recipient_phone,
+  ...(emailDeliveryBlocksApproval(row) ? { reviewedEmailBlocked: true } : {}),
   ...(row.channel === "whatsapp" ? { whatsapp_approval: row.whatsapp_approval ? { ...row.whatsapp_approval } : null,
     send_result: { outcome: isRecord(row.send_result) ? row.send_result.outcome : null } } : {}),
 });
@@ -563,10 +594,17 @@ export function canApproveMessage(m: OutreachMessage): boolean {
       && approval.issued_at <= Date.now() && Date.now() < approval.expires_at
       && approval.expires_at - approval.issued_at === 900000);
   }
+  if (emailDeliveryBlocksApproval(m)) return false;
   if (queueStateOf(m).state === "ready") return true;
+  const result = isRecord(m.send_result) ? m.send_result : {};
+  const retryable = isResendEmail(m)
+    ? result.provider === "resend" && result.stage === "completed" && result.outcome === "failed" &&
+      Boolean(m.send_attempt_id && result.attempt_id === m.send_attempt_id) &&
+      (result.http_status === 429 || (result.http_status == null && /rate[ _-]?limit/i.test(String(result.error ?? m.delivery_error ?? ""))))
+    : /quota exceeded|userRateLimitExceeded|rateLimitExceeded/i.test(m.delivery_error || "") || isReviewedPrecondition(m);
   return m.channel === "email" && Boolean(m.recipient_email) && ["queued", "failed"].includes(String(m.status))
     && Boolean(m.failed_at && m.send_completed_at)
-    && (/quota exceeded|userRateLimitExceeded|rateLimitExceeded/i.test(m.delivery_error || "") || isReviewedPrecondition(m))
+    && retryable
     && !(Date.parse(String(m.next_action_at || "")) > Date.now());
 }
 

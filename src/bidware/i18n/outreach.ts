@@ -267,8 +267,8 @@ export const copy = {
     "en": "Error: {0}"
   },
   "text067": {
-    "es": "{0} por correo (Gmail, sales@heymarksman.com)",
-    "en": "{0} by email (Gmail, sales@heymarksman.com)"
+    "es": "{0} por correo ({1}, sales@heymarksman.com)",
+    "en": "{0} by email ({1}, sales@heymarksman.com)"
   },
   "text068": {
     "es": "{0} por WhatsApp",
