@@ -1093,6 +1093,24 @@ describe("envío por tandas y cuota de Gmail", () => {
       expect(s.bitacora.filter(item => item.accion === "outreach.send")).toHaveLength(0);
     });
 
+  it.each(["invitacion", "adjudicacion"])(
+    "conserva el veto por entrega incierta sin recibo para %s", async tipo => {
+      const { s, carriers, op, adm, eventId } = await eventoConTres();
+      s.revisar(eventId, carriers.A.id);
+      await op.prepararInvitaciones(eventId, [carriers.A.id], "RFX-PRBA");
+      const mensaje = s.mensajes.find(m => m.rfx_event_id === eventId)!;
+      if (tipo === "adjudicacion") {
+        mensaje.metadata = { ...mensaje.metadata, notice_type: "rfx_award_closeout" };
+        s.events.find(e => e.id === eventId)!.status = "awarded";
+      }
+      Object.assign(mensaje, { status: "delivery_unknown", delivery_status: "failed" });
+      expect(mensaje.provider_message_id).toBeFalsy();
+      const avisos = (await adm.detalle(eventId)).avisos;
+      expect(avisoEnviable(avisos[0])).toBe(false);
+      await expect(adm.enviarAvisos(eventId, avisos)).rejects.toMatchObject({ status: 409, code: "OUTREACH_RECEIPT_UNCERTAIN" });
+      expect(s.bitacora.filter(item => item.accion === "outreach.send")).toHaveLength(0);
+    });
+
   it("verifica que el recibo de Resend coincida con la aprobación y el proveedor", async () => {
     const { s, carriers, op, adm, eventId: id } = await eventoConTres();
     s.revisar(id, carriers.A.id);
@@ -1525,9 +1543,11 @@ describe("proxy de /api", () => {
       { id: "m-inv", rfx_event_id: "e1", rfx_lane_vendor_id: "lv1", status: "drafted", updated_at: "v1", metadata: {} },
       { id: "m-adj", rfx_event_id: "e1", rfx_lane_vendor_id: "lv1", status: "drafted", updated_at: "v2", text_body: "Bid Room: https://x/rfx-bid.html?token=abc123", metadata: { notice_type: "rfx_award_closeout", award_summary: { awarded: 1 } } }
     ];
+    let reciboDetalle: string | null = null;
     const enviar = async (_s: string, b: Record<string, unknown>) => {
       enviados.push(b);
       if (b.action === "list_rfx_detail") return { status: 200, body: { event: { id: "e1", status: estadoDelEvento, due_date: "2026-12-31" }, lanes: [{ id: "l1", invitations: [{ id: "lv1", vendor_id: "v1", invitation_status: "drafted" }] }] }, headers: {} };
+      if (b.action === "get_outreach_message") return { status: 200, body: { row: { ...mensajes.find(m => m.id === b.id), provider_message_id: reciboDetalle } }, headers: {} };
       if (b.action === "list_outreach_messages") return { status: 200, body: { rows: mensajes }, headers: {} };
       return { status: 200, body: { sent: 1 }, headers: {} };
     };
@@ -1550,6 +1570,10 @@ describe("proxy de /api", () => {
     estadoDelEvento = "awarded";
     expect((await manejar("rateware-api", enviarAviso("m-adj", "v1"), "Bearer x", op)).body.code).toBe("OUTREACH_VERSION_CONFLICT");
     expect(enviados.some((b) => b.action === "send_outreach_messages")).toBe(false);
+    reciboDetalle = "recibo-solo-en-detalle";
+    expect((await manejar("rateware-api", enviarAviso("m-adj", "v2"), "Bearer x", op)).body.code).toBe("OUTREACH_RECEIPT_UNCERTAIN");
+    expect(enviados.some(b => b.action === "send_outreach_messages")).toBe(false);
+    reciboDetalle = null;
     expect((await manejar("rateware-api", enviarAviso("m-adj", "v2"), "Bearer x", op)).status).toBe(200);
     expect(enviados.filter((b) => b.action === "send_outreach_messages")).toEqual([enviarAviso("m-adj", "v2")]);
     // Y la liga con token del texto del aviso no sale del proxy.

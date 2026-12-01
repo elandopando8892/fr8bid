@@ -493,6 +493,11 @@ export class RatewareSimulado {
           .map((r, i) => ({ ...r, rank: i + 1 }));
         return ok({ recommendations, warnings: [], evidence_mode: config.rfx_carrier_fit ? "bounded_rfx_fit" : "full_recommendation", model_status: "deterministic" });
       }
+      case "get_outreach_message": {
+        const event = this.evento(u, body.rfx_event_id);
+        const row = this.mensajes.find(m => m.rfx_event_id === event.id && m.id === body.id);
+        return ok({ row: row ? structuredClone(row) : null });
+      }
       case "list_outreach_messages": {
         const event = this.evento(u, body.rfx_event_id || body.event_id);
         // Como OUTREACH_MESSAGE_SELECT de rateware-api: cada mensaje con vendors(...).

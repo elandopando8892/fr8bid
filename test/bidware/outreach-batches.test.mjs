@@ -108,6 +108,9 @@ test("scoped detail vetoes approval when the email list omits provider evidence"
     {send_result:{provider_message_id:"receipt"}}, {provider_message_id:"receipt",status:"sent"}]) {
     const reviewed = api.outreachReviewEvidence({...current,...detail});
     assert.equal(api.canApproveMessage(api.mergeReviewedOutreachMessage(current, reviewed)), false);
+    const deselected = api.clearOutreachReviews(new Map([[current.id, reviewed]]), [current.id]);
+    const selectedAgain = api.clearOutreachReviews(deselected);
+    assert.equal(api.canApproveMessage(api.mergeReviewedOutreachMessage(current, selectedAgain.get(current.id))), false);
     for (const changed of [{updated_at:"new"}, {rfx_event_id:"other"}, {id:"other"}]) {
       assert.equal(api.canApproveMessage(api.mergeReviewedOutreachMessage({...current,...changed},reviewed)), true);
     }

@@ -162,6 +162,7 @@ describe("R1 · candados del proxy", () => {
       ...op(null), enviar: async (_s: string, b: Record<string, unknown>) => {
         vistos.push(b.action);
         if (b.action === "list_rfx_detail") return { status: 200, body: evento("awarded", []), headers: {} };
+        if (b.action === "get_outreach_message") return { status: 200, headers: {}, body: { row: { id: b.id, rfx_event_id: EV, updated_at: "v", status: "drafted" } } };
         if (b.action === "list_outreach_messages") return { status: 200, body: { rows: pagina(Number(b.offset || 0)) }, headers: {} };
         return { status: 200, body: { sent: 1 }, headers: {} };
       }
@@ -441,6 +442,7 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
       provider: "gmail", channel: "email", confirmed: true, confirmation_action: "send_outreach_messages", operation_id: OP };
     const enviar = async (_s: string, b: any) => {
       if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("open", [lv()], "2099-01-01") };
+      if (b.action === "get_outreach_message") return { status: 200, headers: {}, body: { row: { id: b.id, rfx_event_id: EV, updated_at: "v1", status: "drafted" } } };
       if (b.action === "list_outreach_messages") return { status: 200, headers: {}, body: { rows: [
         { id: "anterior", vendor_id: "v1", status: "sent", ...reciboGmail }, { id: "actual", vendor_id: "v1", status: "drafted" }
       ].map(m => ({ ...m, rfx_event_id: EV, rfx_lane_vendor_id: "lv-1", updated_at: "v1", metadata: {} })) } };
@@ -462,6 +464,7 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
       const enviar = async (_s: string, b: any) => {
         env.push(b.action);
         if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("open", [lv()], "2020-01-01") };
+        if (b.action === "get_outreach_message") return { status: 200, headers: {}, body: { row: { id: b.id, rfx_event_id: EV, updated_at: "v1", status: "drafted" } } };
         if (b.action === "list_outreach_messages") return { status: 200, headers: {}, body: { rows: [{ id: "m1", rfx_event_id: EV, updated_at: "v1", vendor_id: "v1", status, metadata: {}, ...prueba }] } };
         return { status: 200, headers: {}, body: { sent: 0, receipt: "guardado" } };
       };
@@ -489,6 +492,7 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
       const enviar = async (_s: string, b: any) => {
         env.push(b.action);
         if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("open", [lv()], due) };
+        if (b.action === "get_outreach_message") return { status: 200, headers: {}, body: { row: { id: b.id, rfx_event_id: EV, updated_at: "v1", status: "drafted" } } };
         if (b.action === "list_outreach_messages") return { status: 200, headers: {}, body: { rows: [{ id: "m1", rfx_event_id: EV, updated_at: "v1", vendor_id: "v1", rfx_lane_vendor_id: "lv-1", metadata: {}, ...mensaje }] } };
         return { status: 200, headers: {}, body: { sent: 1 } };
       };
@@ -508,6 +512,7 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
       const enviar = async (_s: string, b: any) => {
         env.push(b.action);
         if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("open", [lv(invitacion)], "2099-01-01") };
+        if (b.action === "get_outreach_message") return { status: 200, headers: {}, body: { row: { id: b.id, rfx_event_id: EV, updated_at: "v1", status: "drafted" } } };
         if (b.action === "list_outreach_messages") return { status: 200, headers: {}, body: { rows: [{ id: "m1", rfx_event_id: EV, updated_at: "v1", vendor_id: "v1", rfx_lane_vendor_id: "lv-1", status: "drafted", metadata: {}, ...mensaje }] } };
         if (b.action === "list_rfx_invitation_wave_reviews") return { status: 200, headers: {}, body: { rows: [{ vendor_id: "v1", reviewed: true, reviewed_at: "2026-11-27T12:00:00Z" }] } };
         return { status: 200, headers: {}, body: { sent: 1 } };
@@ -611,6 +616,7 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     const enviar = async (_s: string, b: any) => {
       env.push(JSON.parse(JSON.stringify(b)));
       if (b.action === "list_rfx_detail") return { status: 200, headers: {}, body: evento("open", [lv()], "2099-01-01") };
+      if (b.action === "get_outreach_message") return { status: 200, headers: {}, body: { row: { id: b.id, rfx_event_id: EV, updated_at: "v2", status: "drafted" } } };
       if (b.action === "list_outreach_messages") return { status: 200, headers: {}, body: { rows: [
         { id: "m1", rfx_event_id: EV, updated_at: "v1", vendor_id: "v1", rfx_lane_vendor_id: "lv-1", status: "sent", metadata: {}, ...reciboGmail },
         { id: "m2", rfx_event_id: EV, updated_at: "v2", vendor_id: "v1", rfx_lane_vendor_id: "lv-1", status: "drafted", metadata: {} }] } };

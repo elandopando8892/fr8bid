@@ -535,6 +535,14 @@ export function mergeReviewedOutreachMessage(current: OutreachMessage, reviewed?
       send_result: { ...(isRecord(current.send_result) ? current.send_result : {}), outcome: isRecord(reviewed.send_result) ? reviewed.send_result.outcome : null } } : {}) };
 }
 
+export function clearOutreachReviews(previous: Map<string, OutreachMessage>, ids?: string[]) {
+  const next = new Map(previous);
+  for (const id of ids ?? previous.keys()) {
+    if (!previous.get(id)?.reviewedEmailBlocked) next.delete(id);
+  }
+  return next;
+}
+
 /** Ephemeral review evidence only: no bodies or credentials. The signed approval
  * identifies content and expires; it cannot authenticate or bypass the send role. */
 export const outreachReviewEvidence = (row: OutreachMessage): OutreachMessage => ({

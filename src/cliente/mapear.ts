@@ -267,7 +267,7 @@ export function aviso(m: Fila, abiertos: Map<string, AperturaCorreo> = new Map()
     ...base,
     huella: huellaAviso(base),
     version: String(m.updated_at || ""),
-    estado: fallo ?? ESTADO_AVISO[String(m.status)] ?? "incierto",
+    estado: estados.includes("delivery_unknown") ? "incierto" : fallo ?? ESTADO_AVISO[String(m.status)] ?? "incierto",
     reciboProveedor: m.provider_message_id || m.send_result?.provider_message_id || null,
     envioPrevio: Boolean(m.manual_sent_at || m.send_result?.outcome === "accepted" ||
       ["sent", "delivered", "read", "replied", "manual_sent"].includes(m.status) ||

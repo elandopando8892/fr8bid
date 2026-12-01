@@ -1103,6 +1103,8 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
       return error(409, "EN_LA_MESA", "Los avisos de adjudicación se envían desde la página del evento.");
     // Prior acceptance may only be replayed when its completed receipt can be
     // verified below. Never forward a failed or inconsistent prior delivery.
+    if ([m.status, m.delivery_status].includes("delivery_unknown"))
+      return error(409, "OUTREACH_RECEIPT_UNCERTAIN", "Conciliar el intento previo en Rateware antes de volver a enviar.", { incierta: true });
     if (m.status === "bounced" || m.delivery_status === "bounced")
       return error(409, "OUTREACH_BOUNCED", "El mensaje tiene un rebote registrado. Revisa la entrega antes de continuar.");
     const registrado = aviso(m);
@@ -1147,6 +1149,24 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
     body.ids = ids.filter((x) => !fuera.has(x));
     if (Array.isArray(body.expected_versions)) body.expected_versions = (body.expected_versions as any[]).filter((v) => !fuera.has(v?.id));
     invitaciones.splice(0, invitaciones.length, ...invitaciones.filter((m) => !fuera.has(m.id)));
+  }
+  try {
+    const pendientes = body.ids as string[];
+    const detalles = await conLimite(Promise.all(pendientes.map(id =>
+      op.enviar("rateware-api", { action: "get_outreach_message", id, rfx_event_id: eventId }, autorizacion)
+    )), op.timeoutMs ?? 25000);
+    for (const [i, respuesta] of detalles.entries()) {
+      const id = pendientes[i];
+      const row = respuesta.body?.row;
+      if (respuesta.status !== 200 || !row || row.id !== id || row.rfx_event_id !== eventId || row.updated_at !== versiones.get(id))
+        return error(409, "OUTREACH_VERSION_CONFLICT", "Revisa el detalle vigente del mensaje antes de aprobar.");
+      const registro = aviso(row);
+      if (registro.envioPrevio || registro.reciboProveedor || registro.enviadoEn || registro.entregaConfirmada ||
+          registro.estado === "incierto" || registro.estado === "rebotado" || row.send_result?.outcome === "delivery_unknown")
+        return error(409, "OUTREACH_RECEIPT_UNCERTAIN", "Conciliar el intento previo en Rateware antes de volver a enviar.", { incierta: true });
+    }
+  } catch {
+    return error(504, "SIN_RESPUESTA", "No se pudo comprobar el detalle del mensaje.");
   }
   if (!invitaciones.length) return null;
   const estado = detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico() }).evento.estado;

@@ -17,6 +17,7 @@ import {
   markOutreachMessages,
   mergeReviewedOutreachMessage,
   outreachReviewEvidence,
+  clearOutreachReviews,
   MARK_OPTIONS,
   queueStateOf,
   QUEUE_PAGE_SIZE,
@@ -224,13 +225,13 @@ function DeliveryQueueContent() {
     change();
     setOffset(0);
     setSelected(new Map());
-    setReviewEvidence(new Map());
+    setReviewEvidence(prev => clearOutreachReviews(prev));
     setNotice(null);
   }
 
   function refresh() {
     setEvidenceRefresh(value => value + 1);
-    setReviewEvidence(new Map());
+    setReviewEvidence(prev => clearOutreachReviews(prev));
     facts.current = null;
     queue.reload();
     reviews.reload();
@@ -261,11 +262,7 @@ function DeliveryQueueContent() {
   }
 
   function forget(ids: string[]) {
-    setReviewEvidence((prev) => {
-      const next = new Map(prev);
-      for (const key of ids) next.delete(key);
-      return next;
-    });
+    setReviewEvidence(prev => clearOutreachReviews(prev, ids));
   }
   const readyEmail = chosen.filter((m) => m.channel === "email" && canApproveMessage(m));
   const readyWhatsapp = chosen.filter((m) => m.channel === "whatsapp" && canApproveMessage(m));
@@ -301,7 +298,7 @@ function DeliveryQueueContent() {
 
   function selectReady() {
     if (actionLocked.current) return;
-    setReviewEvidence(new Map());
+    setReviewEvidence(prev => clearOutreachReviews(prev));
     setSelected(new Map(readyDrafts.map((m) => [m.id, m])));
   }
 
@@ -584,7 +581,7 @@ function DeliveryQueueContent() {
           <button type="button" className="link" disabled={busy || !readyDrafts.length} onClick={selectReady}>
             {tr("text118")}{readyDrafts.length})
           </button>
-          <button type="button" className="link muted" disabled={busy || !selected.size} onClick={() => { setSelected(new Map()); setReviewEvidence(new Map()); }}>
+          <button type="button" className="link muted" disabled={busy || !selected.size} onClick={() => { setSelected(new Map()); setReviewEvidence(prev => clearOutreachReviews(prev)); }}>
             {tr("text119")}</button>
         </div>
 
