@@ -19,7 +19,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (bloqueo) return res.status(bloqueo.status).json(bloqueo.body);
 
   const modo = modoEscrituras(process.env.FR8BID_ESCRITURAS_REALES);
-  const op = { enviar: enviarAEdgeFunctions(base, anon), permitirEscrituras: modo === "si", soloBorradores: modo === "borradores", real: true };
+  const op = {
+    enviar: enviarAEdgeFunctions(base, anon),
+    permitirEscrituras: modo === "si",
+    soloBorradores: modo === "borradores",
+    pausarCorreoRfx: process.env.FR8BID_RFX_EMAIL_PAUSED === "si",
+    real: true
+  };
   // Los envíos de la Cola pasan por los candados de la página del evento (proxy.ts).
   if (fn === "rateware-api" && json && ENVIOS_CON_CANDADOS.has(String(json.action || ""))) {
     const r = await manejar("rateware-api", json, autorizacion, { ...op, sinAvisosDeAdjudicacion: true });

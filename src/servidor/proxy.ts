@@ -300,6 +300,7 @@ export interface OpcionesProxy {
   real?: boolean;
   hoy?: () => string;
   timeoutMs?: number;
+  pausarCorreoRfx?: boolean;
   // /api/funcion (Cola de Bidware): solo invitaciones e intentos; los avisos de
   // adjudicación salen únicamente desde la página del evento (regla 6).
   sinAvisosDeAdjudicacion?: boolean;
@@ -657,6 +658,8 @@ export async function manejar(
     if (bloqueo) return bloqueo;
   }
 
+  if (action === "send_outreach_messages" && op.pausarCorreoRfx)
+    return error(423, "OUTREACH_EMAIL_PAUSED", "El correo RFx está pausado. Consulta la Cola para conciliar los envíos pendientes.");
   const avisosYaEnviados: string[] = [];
   if (action === "generate_rfx_award_notices" || action === "send_outreach_messages") {
     const bloqueo = await guardaAvisos(action, body!, autorizacion, op, avisosYaEnviados);
