@@ -1076,6 +1076,23 @@ describe("envío por tandas y cuota de Gmail", () => {
     expect(s.bitacora.filter(item => item.accion === "outreach.send")).toHaveLength(0);
   });
 
+  it.each(["invitacion", "adjudicacion"].flatMap(tipo => ["status", "delivery_status"].map(campo => [tipo, campo])))(
+    "bloquea un rebote sin recibo para %s en %s", async (tipo, campo) => {
+      const { s, carriers, op, adm, eventId } = await eventoConTres();
+      s.revisar(eventId, carriers.A.id);
+      await op.prepararInvitaciones(eventId, [carriers.A.id], "RFX-PRBA");
+      const mensaje = s.mensajes.find(m => m.rfx_event_id === eventId)!;
+      if (tipo === "adjudicacion") {
+        mensaje.metadata = { ...mensaje.metadata, notice_type: "rfx_award_closeout" };
+        s.events.find(e => e.id === eventId)!.status = "awarded";
+      }
+      mensaje[campo] = "bounced";
+      expect(mensaje.provider_message_id).toBeFalsy();
+      const avisos = (await adm.detalle(eventId)).avisos;
+      await expect(adm.enviarAvisos(eventId, avisos)).rejects.toMatchObject({ status: 409, code: "OUTREACH_BOUNCED" });
+      expect(s.bitacora.filter(item => item.accion === "outreach.send")).toHaveLength(0);
+    });
+
   it("verifica que el recibo de Resend coincida con la aprobación y el proveedor", async () => {
     const { s, carriers, op, adm, eventId: id } = await eventoConTres();
     s.revisar(id, carriers.A.id);

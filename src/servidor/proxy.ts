@@ -1103,6 +1103,8 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
       return error(409, "EN_LA_MESA", "Los avisos de adjudicación se envían desde la página del evento.");
     // Prior acceptance may only be replayed when its completed receipt can be
     // verified below. Never forward a failed or inconsistent prior delivery.
+    if (m.status === "bounced" || m.delivery_status === "bounced")
+      return error(409, "OUTREACH_BOUNCED", "El mensaje tiene un rebote registrado. Revisa la entrega antes de continuar.");
     const registrado = aviso(m);
     if ((registrado.reciboProveedor || registrado.envioPrevio || registrado.enviadoEn || registrado.entregaConfirmada) &&
         (registrado.entregaContradictoria || !["sent", "delivered"].includes(m.status) ||

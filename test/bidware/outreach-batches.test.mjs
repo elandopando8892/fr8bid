@@ -99,3 +99,17 @@ for (const provider of ["gmail", "resend"]) {
     }}]);
   });
 }
+
+test("scoped detail vetoes approval when the email list omits provider evidence", () => {
+  const current = {id:"draft", rfx_event_id:"event", updated_at:"version", channel:"email",
+    status:"drafted", recipient_email:"carrier@example.invalid"};
+  assert.equal(api.canApproveMessage(current), true);
+  for (const detail of [{send_result:{outcome:"accepted"}}, {delivery_status:"delivered"},
+    {send_result:{provider_message_id:"receipt"}}, {provider_message_id:"receipt",status:"sent"}]) {
+    const reviewed = api.outreachReviewEvidence({...current,...detail});
+    assert.equal(api.canApproveMessage(api.mergeReviewedOutreachMessage(current, reviewed)), false);
+    for (const changed of [{updated_at:"new"}, {rfx_event_id:"other"}, {id:"other"}]) {
+      assert.equal(api.canApproveMessage(api.mergeReviewedOutreachMessage({...current,...changed},reviewed)), true);
+    }
+  }
+});

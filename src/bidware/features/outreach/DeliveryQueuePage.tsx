@@ -251,7 +251,13 @@ function DeliveryQueueContent() {
     const review = reviewMessage;
     if (!active.current || !allowed.current || !currentQueue || busy || actionLocked.current) return;
     if (!review || review.scope !== scope || review.id !== row.id || row.rfx_event_id !== id) return;
-    setReviewEvidence((prev) => new Map(prev).set(row.id, outreachReviewEvidence(row)));
+    setReviewEvidence((prev) => {
+      const previous = prev.get(row.id);
+      const evidence = outreachReviewEvidence(row);
+      if (previous?.reviewedEmailBlocked && previous.rfx_event_id === row.rfx_event_id &&
+          row.updated_at && previous.updated_at === row.updated_at) evidence.reviewedEmailBlocked = true;
+      return new Map(prev).set(row.id, evidence);
+    });
   }
 
   function forget(ids: string[]) {

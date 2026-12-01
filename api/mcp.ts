@@ -6,6 +6,7 @@ import { transporteApi, transporteEscritura } from "../src/mcp/transporte.js";
 import { secretoConfirmacion } from "../src/mcp/confirmacion.js";
 import { transporteContactos } from "../src/mcp/contactos.js";
 import { transporteListas } from "../src/mcp/listas.js";
+import { seleccionarProveedorCorreo } from "../src/dominio/correo-rfx.js";
 import { aprobadoresDe } from "../src/mcp/escrituras.js";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -37,6 +38,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const escrituras = sesion.rol === "viewer" ? undefined
     : { t: transporteEscritura(c.resource, sesion.token), tc: transporteContactos(c.resource, sesion.token), tl: transporteListas(c.resource, sesion.token),
       userId: sesion.userId, clientId: sesion.clientId, email: sesion.email, organizacionId: sesion.organizacionId,
+      proveedorCorreo: seleccionarProveedorCorreo(process.env.VITE_FR8BID_OUTREACH_PROVIDER),
       aprobadores: aprobadoresDe(process.env), secreto: secretoConfirmacion(process.env),
       secretoReapertura: process.env.FR8BID_RFX_REOPEN_APPROVAL_SECRET };
   const servidor = crearServidor(transporteApi(c.resource, sesion.token), sesion.rol, undefined, escrituras);

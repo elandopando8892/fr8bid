@@ -775,17 +775,17 @@ export class MesaApi {
   }
   // Aprobar = enviar con la versión (updated_at) que el Administrador vio. El
   // operation_id sale de los avisos y sus versiones: repetir no reenvía.
-  enviarAvisos(eventId: string, avisos: Aviso[]) {
+  enviarAvisos(eventId: string, avisos: Aviso[], proveedor = proveedorCorreoRfx) {
     return this.rw({
       action: "send_outreach_messages",
       rfx_event_id: eventId,
       ids: avisos.map((a) => a.id),
       expected_versions: avisos.map((a) => ({ id: a.id, updated_at: a.version })),
-      provider: proveedorCorreoRfx,
+      provider: proveedor,
       channel: "email",
       confirmed: true,
       confirmation_action: "send_outreach_messages",
-      operation_id: operacionTanda(eventId, avisos, proveedorCorreoRfx)
+      operation_id: operacionTanda(eventId, avisos, proveedor)
     });
   }
 

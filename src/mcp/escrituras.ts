@@ -257,6 +257,7 @@ export function respuestaValida(action: string, b: any, enviados: number): boole
 }
 
 export interface ContextoEscrituras {
+  proveedorCorreo?: "resend" | "gmail";
   organizacionId?: string | null;
   secretoReapertura?: string | null;
   userId: string;
@@ -607,7 +608,7 @@ export function crearEscrituras(t: Transporte, ctx: ContextoEscrituras) {
       if (!tanda.length) throw new Rechazo("NADA_POR_ENVIAR", sinCuerpo.length
         ? `${sinCuerpo.length} borrador(es) sin asunto, sin cuerpo visible o demasiado largos para mostrarse completos: no se puede mostrar el texto exacto. Revísalos en la Cola de Rateware.`
         : "No hay borradores de invitación listos de carriers revisados.");
-      const cuerpo = await cuerpoDe(m => m.enviarAvisos(d.evento.id, tanda));
+      const cuerpo = await cuerpoDe(m => m.enviarAvisos(d.evento.id, tanda, ctx.proveedorCorreo));
       return { act: "invitacion_envio", ev: d.evento.id, evento: resumenEvento(d), arg: { event_id: d.evento.id, fase: "envio" }, cuerpos: [cuerpo],
         foto: tanda.map(x => ({ id: x.id, version: x.version, estado: x.estado, crudo: estadoCrudo.get(x.id), revisado: revisada(x), contenido: huella(contenidoDe.get(x.id)) })),
         vista: { canal: `${cuerpo.provider === "resend" ? "Resend" : "Gmail"} desde ${REMITENTE}. Al confirmar SE ENVÍAN ${tanda.length} invitaciones con este texto exacto (versión aprobada).`,

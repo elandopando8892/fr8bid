@@ -505,6 +505,17 @@ function deliveryIssueOf(v: unknown): DeliveryIssue | null {
     http_status: v.http_status as number | null, reason_codes: [...v.reason_codes as string[]] };
 }
 
+// Preserve only a veto from the scoped detail, including when the list omits
+// the receipt. It cannot grant approval or import private provider payloads.
+function emailDeliveryBlocksApproval(m: OutreachMessage): boolean {
+  const result = isRecord(m.send_result) ? m.send_result : {};
+  const terminal = ["sent", "delivered", "read", "replied", "bounced", "delivery_unknown", "sending", "manual_sent", "suppressed", "archived"];
+  return m.channel === "email" && Boolean(m.reviewedEmailBlocked || m.sent_at || m.manual_sent_at ||
+    m.provider_message_id || m.suppressed_at || m.bounce_status || m.delivered_at || m.read_at ||
+    terminal.includes(String(m.status)) || terminal.includes(String(m.delivery_status)) ||
+    result.provider_message_id || result.outcome === "accepted" || result.outcome === "delivery_unknown");
+}
+
 const REVIEW_BINDING = ["status", "recipient_email", "recipient_phone", "channel", "failed_at", "send_started_at", "send_attempt_id", "send_completed_at", "delivery_error"] as const;
 
 /**
@@ -517,6 +528,7 @@ export function mergeReviewedOutreachMessage(current: OutreachMessage, reviewed?
     const value = current[key];
     if (typeof value !== "string" || !value || reviewed[key] !== value) return current;
   }
+  if (current.channel === "email" && emailDeliveryBlocksApproval(reviewed)) current = { ...current, reviewedEmailBlocked: true };
   if (REVIEW_BINDING.some((key) => (current[key] ?? null) !== (reviewed[key] ?? null))) return current;
   return { ...current, delivery_issue: deliveryIssueOf(reviewed.delivery_issue), delivery_issue_unavailable: reviewed.delivery_issue_unavailable === true,
     ...(current.channel === "whatsapp" ? { whatsapp_approval: reviewed.whatsapp_approval ? { ...reviewed.whatsapp_approval } : null,
@@ -532,6 +544,7 @@ export const outreachReviewEvidence = (row: OutreachMessage): OutreachMessage =>
   delivery_issue_unavailable: row.delivery_issue_unavailable === true,
   send_started_at: row.send_started_at, send_attempt_id: row.send_attempt_id,
   channel: row.channel, recipient_phone: row.recipient_phone,
+  ...(emailDeliveryBlocksApproval(row) ? { reviewedEmailBlocked: true } : {}),
   ...(row.channel === "whatsapp" ? { whatsapp_approval: row.whatsapp_approval ? { ...row.whatsapp_approval } : null,
     send_result: { outcome: isRecord(row.send_result) ? row.send_result.outcome : null } } : {}),
 });
@@ -572,8 +585,7 @@ export function canApproveMessage(m: OutreachMessage): boolean {
       && approval.issued_at <= Date.now() && Date.now() < approval.expires_at
       && approval.expires_at - approval.issued_at === 900000);
   }
-  if (m.channel === "email" && (["sent", "delivered", "read", "replied", "bounced"].includes(String(m.delivery_status)) ||
-      (isRecord(m.send_result) && (m.send_result.provider_message_id || m.send_result.outcome === "accepted")))) return false;
+  if (emailDeliveryBlocksApproval(m)) return false;
   if (queueStateOf(m).state === "ready") return true;
   return m.channel === "email" && Boolean(m.recipient_email) && ["queued", "failed"].includes(String(m.status))
     && Boolean(m.failed_at && m.send_completed_at)
