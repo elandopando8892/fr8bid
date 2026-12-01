@@ -18,7 +18,7 @@ import { bloqueoDesierta, bloqueoReabrirRuta } from "../dominio/acciones-mesa.js
 import { textoModelosAceptados } from "../dominio/modelo.js";
 import { huellaPropuesta, lanesParaRateware, propuestaDelEvento, rutasDelEvento, textoFaltan } from "../dominio/propuesta.js";
 import { parseAcceptedCommercialModels, teamDefinedCommercialModel } from "../dominio/modelosAceptados.js";
-import { activas, bloqueoVersionEntrega, candadosAdjudicacion, hoyMexico, primario, puedeAdjudicar } from "../dominio/recorrido.js";
+import { activas, avisoEnviable, bloqueoVersionEntrega, candadosAdjudicacion, hoyMexico, primario, puedeAdjudicar } from "../dominio/recorrido.js";
 import { revisionesVigentes } from "../dominio/revision.js";
 import { MAX_REGISTROS } from "../dominio/contactos.js";
 import { CAJAS_FAMILIA, POR_PAGINA } from "../dominio/segmento.js";
@@ -1103,11 +1103,11 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
       return error(409, "EN_LA_MESA", "Los avisos de adjudicación se envían desde la página del evento.");
     // Prior acceptance may only be replayed when its completed receipt can be
     // verified below. Never forward a failed or inconsistent prior delivery.
-    if ([m.status, m.delivery_status].includes("delivery_unknown"))
-      return error(409, "OUTREACH_RECEIPT_UNCERTAIN", "Conciliar el intento previo en Rateware antes de volver a enviar.", { incierta: true });
-    if (m.status === "bounced" || m.delivery_status === "bounced")
-      return error(409, "OUTREACH_BOUNCED", "El mensaje tiene un rebote registrado. Revisa la entrega antes de continuar.");
     const registrado = aviso(m);
+    if (registrado.estado === "incierto" && (m.status || m.delivery_status || m.send_result?.outcome || m.suppressed_at))
+      return error(409, "OUTREACH_RECEIPT_UNCERTAIN", "Conciliar el intento previo en Rateware antes de volver a enviar.", { incierta: true });
+    if (registrado.estado === "rebotado")
+      return error(409, "OUTREACH_BOUNCED", "El mensaje tiene un rebote registrado. Revisa la entrega antes de continuar.");
     if ((registrado.reciboProveedor || registrado.envioPrevio || registrado.enviadoEn || registrado.entregaConfirmada) &&
         (registrado.entregaContradictoria || !["sent", "delivered"].includes(m.status) ||
           m.delivery_status === "failed" || m.delivery_status === "bounced")) {
@@ -1160,9 +1160,7 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
       const row = respuesta.body?.row;
       if (respuesta.status !== 200 || !row || row.id !== id || row.rfx_event_id !== eventId || row.updated_at !== versiones.get(id))
         return error(409, "OUTREACH_VERSION_CONFLICT", "Revisa el detalle vigente del mensaje antes de aprobar.");
-      const registro = aviso(row);
-      if (registro.envioPrevio || registro.reciboProveedor || registro.enviadoEn || registro.entregaConfirmada ||
-          registro.estado === "incierto" || registro.estado === "rebotado" || row.send_result?.outcome === "delivery_unknown")
+      if (!avisoEnviable(aviso(row)))
         return error(409, "OUTREACH_RECEIPT_UNCERTAIN", "Conciliar el intento previo en Rateware antes de volver a enviar.", { incierta: true });
     }
   } catch {

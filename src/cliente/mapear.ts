@@ -70,12 +70,12 @@ function estadoEvento(e: Fila, hoy: string): EstadoEvento {
 }
 
 // Estados de outreach_messages (OUTREACH_MANUAL_STATUSES de rateware-api).
-// queued/sending/delivery_unknown no se reenvían: cuentan como inciertos.
+// queued permite reanudar una tanda pausada; sending sigue pendiente de conciliación.
 const ESTADO_AVISO: Record<string, EstadoAviso> = {
   drafted: "borrador",
   approved: "por_verificar",
   queued: "en_cola",
-  sending: "en_cola",
+  sending: "incierto",
   sent: "aceptado",
   delivered: "aceptado",
   read: "aceptado",
@@ -250,9 +250,11 @@ export function aviso(m: Fila, abiertos: Map<string, AperturaCorreo> = new Map()
   const meta: Fila = m.metadata && typeof m.metadata === "object" ? m.metadata : {};
   const base = { destinatario: String(m.recipient_email || ""), asunto: String(m.subject || ""), cuerpo: String(m.text_body || "") };
   const esAdjudicacion = meta.notice_type === "rfx_award_closeout";
-  const entregado = m.status === "delivered" || m.delivery_status === "delivered";
   const estados = [m.status, m.delivery_status];
-  const fallo = estados.includes("bounced") ? "rebotado" : estados.includes("failed") ? "fallido" : null;
+  const entregado = Boolean(m.delivered_at || m.read_at || estados.includes("delivered"));
+  const incierto = estados.includes("sending") || estados.includes("delivery_unknown") || m.send_result?.outcome === "delivery_unknown";
+  const bloqueado = m.suppressed_at || estados.includes("suppressed") || estados.includes("archived");
+  const fallo = m.bounce_status || estados.includes("bounced") ? "rebotado" : estados.includes("failed") ? "fallido" : null;
   const conteo: Fila = meta.award_summary || {};
   const resultado = !esAdjudicacion ? null : conteo.awarded ? "adjudicado" : conteo.backup ? "respaldo" : "no_adjudicado";
   const vendor: Fila = m.vendors && typeof m.vendors === "object" ? m.vendors : {};
@@ -267,9 +269,9 @@ export function aviso(m: Fila, abiertos: Map<string, AperturaCorreo> = new Map()
     ...base,
     huella: huellaAviso(base),
     version: String(m.updated_at || ""),
-    estado: estados.includes("delivery_unknown") ? "incierto" : fallo ?? ESTADO_AVISO[String(m.status)] ?? "incierto",
+    estado: incierto || bloqueado ? "incierto" : fallo ?? ESTADO_AVISO[String(m.status)] ?? "incierto",
     reciboProveedor: m.provider_message_id || m.send_result?.provider_message_id || null,
-    envioPrevio: Boolean(m.manual_sent_at || m.send_result?.outcome === "accepted" ||
+    envioPrevio: Boolean(m.delivered_at || m.read_at || m.manual_sent_at || m.send_result?.outcome === "accepted" ||
       ["sent", "delivered", "read", "replied", "manual_sent"].includes(m.status) ||
       ["sent", "delivered", "read", "replied"].includes(m.delivery_status)),
     proveedorCorreo: m.provider === "resend" || m.send_result?.provider === "resend" ? "resend" : "gmail",
