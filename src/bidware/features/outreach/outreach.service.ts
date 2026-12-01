@@ -1,6 +1,6 @@
 import type { ApprovedMessageVersion, WhatsappApproval } from "./send-batches";
 import { proveedorCorreoRfx } from "../../../dominio/correo-rfx.js";
-import { extra, deliveryText } from "@/i18n/outreach";
+import { extra, deliveryText, tr } from "@/i18n/outreach";
 import { callRatewareApi } from "@/lib/api-client";
 import { env } from "@/config/env";
 import { flowText } from "@/i18n/batch-flow";
@@ -414,6 +414,14 @@ export const SEND_BATCH_LIMIT = 100;
  * Both are correlated high-risk actions: the SAME operation id must be reused
  * when retrying one attempt, or a retry sends twice.
  */
+export function queueEmailProvider(eventId?: string) {
+  return eventId ? proveedorCorreoRfx : "gmail";
+}
+
+export function queueEmailConfirmation(count: number, eventId?: string) {
+  return tr("text067", count, queueEmailProvider(eventId) === "resend" ? "Resend" : "Gmail");
+}
+
 export async function sendOutreachMessages(
   ids: string[],
   channel: "email" | "whatsapp",
@@ -427,7 +435,7 @@ export async function sendOutreachMessages(
     ...(eventId ? { rfx_event_id: eventId } : {}),
     ids,
     expected_versions: expectedVersions,
-    ...(channel === "email" ? { channel: "email", provider: eventId ? proveedorCorreoRfx : "gmail" } : {}),
+    ...(channel === "email" ? { channel: "email", provider: queueEmailProvider(eventId) } : {}),
     confirmed: true,
     confirmation_action: action,
     operation_id: operationId,

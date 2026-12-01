@@ -250,6 +250,9 @@ export function aviso(m: Fila, abiertos: Map<string, AperturaCorreo> = new Map()
   const meta: Fila = m.metadata && typeof m.metadata === "object" ? m.metadata : {};
   const base = { destinatario: String(m.recipient_email || ""), asunto: String(m.subject || ""), cuerpo: String(m.text_body || "") };
   const esAdjudicacion = meta.notice_type === "rfx_award_closeout";
+  const entregado = m.status === "delivered" || m.delivery_status === "delivered";
+  const estados = [m.status, m.delivery_status];
+  const fallo = estados.includes("bounced") ? "rebotado" : estados.includes("failed") ? "fallido" : null;
   const conteo: Fila = meta.award_summary || {};
   const resultado = !esAdjudicacion ? null : conteo.awarded ? "adjudicado" : conteo.backup ? "respaldo" : "no_adjudicado";
   const vendor: Fila = m.vendors && typeof m.vendors === "object" ? m.vendors : {};
@@ -264,10 +267,11 @@ export function aviso(m: Fila, abiertos: Map<string, AperturaCorreo> = new Map()
     ...base,
     huella: huellaAviso(base),
     version: String(m.updated_at || ""),
-    estado: ESTADO_AVISO[String(m.status)] || "incierto",
+    estado: fallo ?? ESTADO_AVISO[String(m.status)] ?? "incierto",
     reciboProveedor: m.provider_message_id || null,
     proveedorCorreo: m.provider === "resend" ? "resend" : "gmail",
-    entregaConfirmada: m.status === "delivered" || m.delivery_status === "delivered",
+    entregaConfirmada: entregado && !fallo,
+    entregaContradictoria: entregado && Boolean(fallo),
     motivo: m.delivery_error || m.last_error || null,
     enviadoEn: m.sent_at || null,
     whatsapp: vendor.whatsapp_phone ? String(vendor.whatsapp_phone) : null,

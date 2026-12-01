@@ -145,6 +145,7 @@ export interface Aviso {
   reciboProveedor: string | null;
   proveedorCorreo?: "gmail" | "resend";
   entregaConfirmada?: boolean;
+  entregaContradictoria?: boolean;
   motivo: string | null; // delivery_error o last_error de Rateware
   enviadoEn: string | null; // sent_at
   // vendors(whatsapp_phone, whatsapp_do_not_contact) que list_outreach_messages

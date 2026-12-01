@@ -19,12 +19,13 @@ test('lost response stops and exposes uncertainty without retry',async()=>{const
 test('channels stay separate in a single serial sequence',async()=>{let n=0;const plan=planSendBatches([...rows(1),whatsappRow()],new Map(),()=>String(++n));assert.deepEqual(plan.map(b=>b.channel),['email','whatsapp']);const x=setup();x.options.batches=plan;await runSendBatches(x.options);assert.equal(x.calls.length,2);assert.deepEqual(x.waits,[60000]);});
 
 // Exercise the real service contract at its API boundary, including pagination.
-const service=await build({entryPoints:['src/bidware/features/outreach/outreach.service.ts'],bundle:true,write:false,format:'esm',platform:'node',plugins:[{name:'api-fixture',setup(b){
+const buildService = (provider) => build({define:{'import.meta.env.VITE_FR8BID_OUTREACH_PROVIDER':JSON.stringify(provider)},entryPoints:['src/bidware/features/outreach/outreach.service.ts'],bundle:true,write:false,format:'esm',platform:'node',plugins:[{name:'api-fixture',setup(b){
  b.onResolve({filter:/^@\/lib\/api-client$/},()=>({path:'api',namespace:'fixture'}));
  b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export const callRatewareApi=(a,p)=>globalThis.batchFixture(a,p);',loader:'js'}));
  b.onResolve({filter:/^@\/config\/env$/},()=>({path:'env',namespace:'env'}));
  b.onLoad({filter:/.*/,namespace:'env'},()=>({contents:'export const env={appOrigin:"http://127.0.0.1:3183"};',loader:'js'}));
 }}]});
+const service = await buildService('gmail');
 const api=await import('data:text/javascript;base64,'+Buffer.from(service.outputFiles[0].text).toString('base64'));
 test('reads all draft pages with the same event scope',async()=>{const calls=[];globalThis.batchFixture=async(a,p)=>{calls.push(p);const all=rows(601);return{rows:all.slice(p.offset,p.offset+p.limit),total:601,has_more:p.offset+p.limit<601};};const result=await api.listAllQueueDrafts('event-a','email');assert.equal(result.rows.length,601);assert.deepEqual(calls.map(c=>c.offset),[0,250,500]);assert.ok(calls.every(c=>c.rfx_event_id==='event-a'&&c.enforce_rfx_event_scope&&c.tracking_status==='drafted'));});
 test('page read failure and stale scope cannot approve a partial selection',async()=>{let calls=0;globalThis.batchFixture=async()=>{if(calls++)throw Error('page unavailable');return{rows:rows(250),total:500,has_more:true};};await assert.rejects(()=>api.listAllQueueDrafts('a','email'),/page unavailable/);let active=true;globalThis.batchFixture=async()=>{active=false;return{rows:rows(1),total:1};};await assert.rejects(()=>api.listAllQueueDrafts('a','email',()=>active),/scope changed/);});
@@ -78,3 +79,23 @@ test('both transports carry exact versions and keep channel-specific confirmatio
   {a:'send_whatsapp_outreach_messages',p:{ids:[row.id],expected_versions:whatsapp,confirmed:true,confirmation_action:'send_whatsapp_outreach_messages',operation_id:'other'}},
  ]);
 });
+
+for (const provider of ["gmail", "resend"]) {
+  test(`the RFx queue confirms and dispatches the same configured provider: ${provider}`, async () => {
+    const compiled = await buildService(provider);
+    const queue = await import("data:text/javascript;base64," + Buffer.from(compiled.outputFiles[0].text).toString("base64"));
+    const name = provider === "gmail" ? "Gmail" : "Resend";
+    assert.equal(queue.queueEmailConfirmation(1, "event"), `1 por correo (${name}, sales@heymarksman.com)`);
+    const selection = rows(1);
+    const batches = planSendBatches(selection, new Map(), () => "operation");
+    const calls = [];
+    globalThis.batchFixture = async (action, payload) => { calls.push({ action, payload }); return { sent: 1 }; };
+    await runSendBatches({ batches, intervalMinutes: 1, isCurrent: () => true,
+      send: (ids, channel, operation, versions) => queue.sendOutreachMessages(ids, channel, operation, versions, "event"),
+      wait: async () => {}, onProgress: () => {} });
+    assert.deepEqual(calls, [{action: "send_outreach_messages", payload: {
+      rfx_event_id: "event", ids: ["message-0"], expected_versions: [{ id: "message-0", updated_at: selection[0].updated_at }],
+      channel: "email", provider, confirmed: true, confirmation_action: "send_outreach_messages", operation_id: "operation",
+    }}]);
+  });
+}

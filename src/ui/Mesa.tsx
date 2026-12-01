@@ -2704,6 +2704,7 @@ function TarjetaAviso({ d, a, titulo, tipo, abierto = false, general = false, ct
           <p className="texto-aviso">{a.cuerpo}</p>
         </div>
       )}
+      {a.entregaContradictoria && <p role="alert">Revisar entrega: el registro contiene tanto una confirmación de entrega como un fallo.</p>}
       {a.reciboProveedor && <p className="tenue">{a.entregaConfirmada ? "Entregado" : a.estado === "aceptado" ? "El proveedor aceptó el mensaje" : "Referencia del proveedor"} · {a.proveedorCorreo === "resend" ? "Resend" : "Gmail"} · id {a.reciboProveedor}</p>}
       {conBoton && <Candados lista={candados} />}
       {conBoton && (

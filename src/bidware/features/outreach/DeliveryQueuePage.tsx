@@ -6,6 +6,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
 import { NEED_REASON } from "@/lib/roles";
 import {
+  queueEmailConfirmation,
   canDelete,
   canApproveMessage,
   canMark,
@@ -348,7 +349,7 @@ function DeliveryQueueContent() {
       return;
     }
     const parts = [
-      readyEmail.length ? tr("text067", readyEmail.length) : "",
+      readyEmail.length ? queueEmailConfirmation(readyEmail.length, id) : "",
       readyWhatsapp.length ? tr("text068", readyWhatsapp.length) : "",
     ].filter(Boolean);
     const skipped = chosen.length - sendable;

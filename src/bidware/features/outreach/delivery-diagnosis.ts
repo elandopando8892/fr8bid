@@ -5,11 +5,15 @@ export function deliveryDiagnosis(message: Message) {
   const issue = object(message.delivery_issue), result = object(message.send_result);
   const error = typeof issue.error === "string" ? issue.error : typeof message.delivery_error === "string" ? message.delivery_error : "";
   const codes = Array.isArray(issue.reason_codes) ? issue.reason_codes.filter((v): v is string => typeof v === "string") : [];
-  const http = Number.isInteger(issue.http_status) ? issue.http_status as number : null;
+  const resend = message.provider === "resend" || result.provider === "resend";
+  const statusCode = issue.http_status ?? (resend ? result.http_status : null);
+  const http = Number.isInteger(statusCode) ? statusCode as number : null;
   const signal = `${codes.join(" ")} ${error}`;
   let kind: DiagnosisKind = "none";
   if (message.channel === "email") {
-    if (message.provider_message_id) kind = "accepted";
+    if (resend && (message.delivery_status === "bounced" || message.status === "bounced" ||
+        (message.provider_message_id && (message.status === "failed" || message.delivery_status === "failed")))) kind = "failure";
+    else if (message.provider_message_id) kind = "accepted";
     else if (message.manual_sent_at || message.status === "manual_sent") kind = "manual";
     else if (["delivery_unknown", "sending"].includes(String(message.status)) || issue.status === "delivery_unknown") kind = "uncertain";
     else if (message.sent_at || ["sent", "delivered", "read"].includes(String(message.status))) kind = "recorded";
@@ -19,6 +23,8 @@ export function deliveryDiagnosis(message: Message) {
     else if (/precondition/i.test(signal)) kind = "precondition";
     else if (error || codes.length > 0 || (http !== null && http >= 400 && http <= 599) || message.status === "failed" || issue.status === "failed") kind = "failure";
   }
-  return { kind, error, codes, http, occurredAt: typeof issue.occurred_at === "string" ? issue.occurred_at : null,
-    historical: Boolean(issue.occurred_at) || result.stage === "manual_status", unavailable: Boolean(message.delivery_issue_unavailable) };
+  const step: "resend_check" | "resend_access" | `step_${DiagnosisKind}` = resend && (kind === "uncertain" || kind === "recorded") ? "resend_check"
+    : resend && (kind === "authorization" || kind === "precondition") ? "resend_access" : `step_${kind}` as const;
+  return { provider: resend ? "Resend" : "Gmail", step, kind, error, codes, http, occurredAt: typeof issue.occurred_at === "string" ? issue.occurred_at : null,
+    historical: Boolean(issue.occurred_at) || result.stage === "manual_status", unavailable: Boolean(message.delivery_issue_unavailable) } as const;
 }
