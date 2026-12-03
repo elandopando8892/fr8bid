@@ -301,6 +301,9 @@ export interface OpcionesProxy {
   hoy?: () => string;
   timeoutMs?: number;
   pausarCorreoRfx?: boolean;
+  // Proveedor de correo configurado en el servidor (VITE_FR8BID_OUTREACH_PROVIDER): el envío
+  // tiene que pedir el mismo que se le mostró al aprobar en la página, la Cola o el MCP.
+  proveedorCorreo?: "gmail" | "resend";
   // /api/funcion (Cola de Bidware): solo invitaciones e intentos; los avisos de
   // adjudicación salen únicamente desde la página del evento (regla 6).
   sinAvisosDeAdjudicacion?: boolean;
@@ -1074,6 +1077,8 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
       return error(400, "SIN_CONFIRMAR", "Enviar requiere confirmación explícita.");
     if ((body.provider !== "gmail" && body.provider !== "resend") || body.channel !== "email")
       return error(400, "CANAL", "Indica un proveedor de correo admitido para los avisos.");
+    if (op.proveedorCorreo && body.provider !== op.proveedorCorreo)
+      return error(409, "PROVEEDOR_DISTINTO", `Fr8Bid envía los avisos por ${op.proveedorCorreo === "resend" ? "Resend" : "Gmail"}. Recarga la página y vuelve a aprobar el envío.`);
     if (ids.length > MAXIMO_POR_LLAMADA) return error(400, "TANDA_GRANDE", `Se envía en tandas de hasta ${MAXIMO_POR_LLAMADA} avisos.`);
   }
   let lectura: Respuesta;

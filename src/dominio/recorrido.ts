@@ -165,6 +165,8 @@ export function candadosAdjudicacion(
     ...(p.estado === "excluida" ? [{ regla: "I3", ok: false, texto: "La participación está archivada" }] : []),
     { regla: "I3", ok: cerrado, texto: cerrado ? "Evento cerrado a ofertas" : "El evento debe estar cerrado a ofertas" },
     { regla: "I3", ok: Boolean(v), texto: v ? `Versión vigente v${v.numero}` : "Sin oferta vigente" },
+    // Sin moneda la entrega a Rateware se detiene (bloqueoVersionEntrega): se pide antes de adjudicar.
+    ...(v && !v.moneda ? [{ regla: "I3", ok: false, texto: "La oferta no tiene moneda: confírmala con el carrier antes de adjudicar" }] : []),
     // El modelo es opcional para el carrier (23-nov-2026): sin modelo propio y
     // sin un modelo único del evento, el equipo lo define antes de adjudicar.
     ...(v

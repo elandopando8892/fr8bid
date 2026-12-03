@@ -123,6 +123,8 @@ export interface Llamada {
   json: Record<string, unknown> | null;
   autorizacion: string | null;
   modo: ModoEscrituras;
+  // FR8BID_RFX_EMAIL_PAUSED=si: tampoco sale el correo de «Buscar mis invitaciones».
+  pausarCorreoRfx?: boolean;
 }
 
 export interface Rechazo {
@@ -165,6 +167,9 @@ export function revisar(l: Llamada): Rechazo | null {
         action
       );
   }
+
+  if (l.pausarCorreoRfx && ENVIA_CORREO(fn, action, body))
+    return rechazo(423, "OUTREACH_EMAIL_PAUSED", "El correo RFx está pausado: por ahora no se mandan ligas por correo.", action);
 
   if (fn === "rateware-api" && EN_LA_MESA.has(action))
     return rechazo(409, "EN_LA_MESA", "Adjudicar, entregar a Rateware y avisar a los carriers se hacen en la página del evento, con sus candados.", action);

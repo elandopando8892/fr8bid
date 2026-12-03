@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { candadosDeFuncion, enviarAEdgeFunctions, manejar, modoEscrituras, sinTokensDeInvitacion } from "../src/servidor/proxy.js";
+import { seleccionarProveedorCorreo } from "../src/dominio/correo-rfx.js";
 import { ENVIOS_CON_CANDADOS, FUNCIONES, esFuncion, esRespuestaProtegida, revisar, sinProtegidos, tableroPublico } from "../src/servidor/paso.js";
 
 // POST /api/funcion?fn=<función> → Edge Function de rateware-prod para los
@@ -15,7 +16,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const esJson = tipo.startsWith("application/json");
   const json = esJson && req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : esJson ? {} : null;
   const autorizacion = req.headers.authorization || null;
-  const bloqueo = revisar({ fn, json, autorizacion, modo: modoEscrituras(process.env.FR8BID_ESCRITURAS_REALES) });
+  const bloqueo = revisar({ fn, json, autorizacion, modo: modoEscrituras(process.env.FR8BID_ESCRITURAS_REALES), pausarCorreoRfx: process.env.FR8BID_RFX_EMAIL_PAUSED === "si" });
   if (bloqueo) return res.status(bloqueo.status).json(bloqueo.body);
 
   const modo = modoEscrituras(process.env.FR8BID_ESCRITURAS_REALES);
@@ -24,6 +25,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     permitirEscrituras: modo === "si",
     soloBorradores: modo === "borradores",
     pausarCorreoRfx: process.env.FR8BID_RFX_EMAIL_PAUSED === "si",
+    proveedorCorreo: seleccionarProveedorCorreo(process.env.VITE_FR8BID_OUTREACH_PROVIDER),
     real: true
   };
   // Los envíos de la Cola pasan por los candados de la página del evento (proxy.ts).

@@ -12,7 +12,7 @@ export function esProtegido(id: unknown): boolean {
 export function mencionaProtegido(x: unknown): boolean {
   if (typeof x === "string") return [...EVENTOS_PROTEGIDOS].some((id) => x.toLowerCase().includes(id));
   if (Array.isArray(x)) return x.some(mencionaProtegido);
-  if (x && typeof x === "object") return Object.entries(x).some(([k, v]) => esProtegido(k) || mencionaProtegido(v));
+  if (x && typeof x === "object") return Object.entries(x).some(([k, v]) => mencionaProtegido(k) || mencionaProtegido(v));
   return false;
 }
 

@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { enviarAEdgeFunctions, manejar, modoEscrituras } from "../src/servidor/proxy.js";
+import { seleccionarProveedorCorreo } from "../src/dominio/correo-rfx.js";
 
 // POST /api/rateware → rateware-api de rateware-prod con el token del usuario.
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -12,6 +13,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     permitirEscrituras: modoEscrituras(process.env.FR8BID_ESCRITURAS_REALES) === "si",
     soloBorradores: modoEscrituras(process.env.FR8BID_ESCRITURAS_REALES) === "borradores",
     pausarCorreoRfx: process.env.FR8BID_RFX_EMAIL_PAUSED === "si",
+    proveedorCorreo: seleccionarProveedorCorreo(process.env.VITE_FR8BID_OUTREACH_PROVIDER),
     real: true
   });
   for (const [k, v] of Object.entries(r.headers)) res.setHeader(k, v);
