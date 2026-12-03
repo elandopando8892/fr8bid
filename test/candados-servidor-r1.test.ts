@@ -308,6 +308,17 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     expect(acciones).toContain("send_outreach_messages");
   });
 
+  it.each([handler, ratewareHandler])("ninguna respuesta trae claves con el id de HDships", async (endpoint) => {
+    process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
+    process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
+    process.env.FR8BID_ESCRITURAS_REALES = "si";
+    const HD = "5894a5f1-f523-40b1-963e-445ab780b5f9";
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ origins: { [HD]: 4, [`lane-${HD}`]: 1, otro: 2 } }), { status: 200 }));
+    const r = await llamar({ action: "list_rfx_events" }, "rateware-api", endpoint);
+    expect(JSON.stringify(r.body)).not.toContain(HD);
+    expect(r.body.origins).toEqual({ otro: 2 });
+  });
+
   it("devuelve las filas del equipo sin tokens de liga", async () => {
     process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
     process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";

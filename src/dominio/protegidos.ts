@@ -16,6 +16,17 @@ export function mencionaProtegido(x: unknown): boolean {
   return false;
 }
 
+// En las respuestas: ninguna clave (a cualquier profundidad) que contenga un id protegido.
+export function sinClavesProtegidas(x: any): any {
+  if (Array.isArray(x)) return x.map(sinClavesProtegidas);
+  if (x && typeof x === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(x)) if (!mencionaProtegido(k)) out[k] = sinClavesProtegidas(v);
+    return out;
+  }
+  return x;
+}
+
 // PRIMA (RFx-1021-PRIMAPro): nunca se cierra ni se rechaza desde el chat, y desde
 // el 17-nov-2026 queda fuera de todo recordatorio y aviso (correo y WhatsApp), por
 // decisión del propietario. Se identifica por folio, en un solo lugar.
