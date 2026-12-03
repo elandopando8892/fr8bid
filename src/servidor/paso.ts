@@ -200,7 +200,7 @@ export function sinProtegidos(x: any): any {
       .map(sinProtegidos);
   if (x && typeof x === "object") {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(x)) if (!esProtegido(k)) out[k] = sinProtegidos(v);
+    for (const [k, v] of Object.entries(x)) if (!mencionaProtegido(k)) out[k] = sinProtegidos(v);
     return out;
   }
   return x;

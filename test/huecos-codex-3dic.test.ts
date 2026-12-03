@@ -33,3 +33,12 @@ describe("HDships también en las claves", () => {
     expect(mencionaProtegido({ "lane-otro": 1 })).toBe(false);
   });
 });
+
+import { sinProtegidos } from "../src/servidor/paso";
+
+describe("HDships tampoco sale en claves de las respuestas", () => {
+  it("quita claves que contienen el id protegido", () => {
+    const HD = "5894a5f1-f523-40b1-963e-445ab780b5f9";
+    expect(sinProtegidos({ precios: { [`lane-${HD}`]: 1, "lane-otro": 2 }, [HD]: 3 })).toEqual({ precios: { "lane-otro": 2 } });
+  });
+});
