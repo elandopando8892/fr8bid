@@ -244,6 +244,81 @@ describe("R1 · /api/funcion: envíos por los candados y sin tokens", () => {
     expect(upstream).toHaveBeenCalledTimes(1);
   });
 
+  it("con la pausa, «Buscar mis invitaciones» tampoco manda correo; la búsqueda sola sí pasa", async () => {
+    process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
+    process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
+    process.env.FR8BID_ESCRITURAS_REALES = "si";
+    process.env.FR8BID_RFX_EMAIL_PAUSED = "si";
+    const upstream = vi.fn(async () => new Response(JSON.stringify({ rows: [] })));
+    vi.stubGlobal("fetch", upstream);
+    for (const send_links of [true, "true", 1]) {
+      const r = await llamar({ action: "public_bid_room_find_invitations", email: "a@b.mx", send_links }, "rfx-bid-api");
+      expect(r).toMatchObject({ code: 423, body: { code: "OUTREACH_EMAIL_PAUSED" } });
+    }
+    expect(upstream).not.toHaveBeenCalled();
+    const busqueda = await llamar({ action: "public_bid_room_find_invitations", email: "a@b.mx" }, "rfx-bid-api");
+    expect(busqueda.code).toBe(200);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    // Sin pausa, el envío de ligas sigue como antes.
+    process.env.FR8BID_RFX_EMAIL_PAUSED = "";
+    const sinPausa = await llamar({ action: "public_bid_room_find_invitations", email: "a@b.mx", send_links: true }, "rfx-bid-api");
+    expect(sinPausa.code).toBe(200);
+    expect(revisar({ fn: "rfx-bid-api", json: { action: "public_bid_room_find_invitations", send_links: true }, autorizacion: null, modo: "si", pausarCorreoRfx: true })?.body.code).toBe("OUTREACH_EMAIL_PAUSED");
+  });
+
+  it.each([handler, ratewareHandler])("el envío nuevo usa el proveedor configurado; lo ya enviado se acredita con el original", async (endpoint) => {
+    process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
+    process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
+    process.env.FR8BID_ESCRITURAS_REALES = "si";
+    const recibo = {
+      send_attempt_id: "00000000-0000-4000-8000-000000000015", provider_message_id: "correo-fixture",
+      send_result: { operation_id: OP, approval_contract: "outreach-version-v1", approved_updated_at: "v1", stage: "completed",
+        channel: "email", provider: "gmail", outcome: "accepted", attempt_id: "00000000-0000-4000-8000-000000000015", provider_message_id: "correo-fixture" }
+    };
+    let mensaje: Record<string, unknown> = { status: "drafted" };
+    const acciones: string[] = [];
+    vi.stubGlobal("fetch", async (_u: string, init: any) => {
+      const b = JSON.parse(init.body);
+      acciones.push(b.action);
+      const r = (x: unknown) => new Response(JSON.stringify(x), { status: 200 });
+      if (b.action === "list_rfx_detail") return r(evento("open", [lv()], "2099-01-01"));
+      if (b.action === "get_outreach_message") return r({ row: { id: b.id, rfx_event_id: EV, updated_at: "v1", status: "drafted" } });
+      if (b.action === "list_outreach_messages") return r({ rows: [{ id: "m1", rfx_event_id: EV, rfx_lane_vendor_id: "lv-1", vendor_id: "v1", updated_at: "v1", metadata: {}, ...mensaje }] });
+      if (b.action === "list_rfx_invitation_wave_reviews") return r({ rows: [{ vendor_id: "v1", reviewed: true, reviewed_at: "2026-11-27T12:00:00Z" }] });
+      return r({ sent: 1 });
+    });
+    const envio = (provider: string) => llamar({
+      action: "send_outreach_messages", rfx_event_id: EV, ids: ["m1"], provider, channel: "email",
+      expected_versions: [{ id: "m1", updated_at: "v1" }],
+      confirmed: true, confirmation_action: "send_outreach_messages", operation_id: OP
+    }, "rateware-api", endpoint);
+    for (const [configurado, pedido] of [["resend", "gmail"], ["", "resend"], ["gmail", "resend"]]) {
+      process.env.VITE_FR8BID_OUTREACH_PROVIDER = configurado;
+      expect(await envio(pedido)).toMatchObject({ code: 409, body: { code: "PROVEEDOR_DISTINTO" } });
+    }
+    expect(acciones).not.toContain("send_outreach_messages");
+    // Reintento de una tanda que ya salió por Gmail después de cambiar a Resend: se acredita, no se reenvía.
+    process.env.VITE_FR8BID_OUTREACH_PROVIDER = "resend";
+    mensaje = { status: "sent", ...recibo };
+    expect(await envio("gmail")).toMatchObject({ code: 200, body: { duplicate: true, already_sent: ["m1"] } });
+    expect(acciones).not.toContain("send_outreach_messages");
+    // Con el proveedor configurado, el envío nuevo sale.
+    mensaje = { status: "drafted" };
+    expect((await envio("resend")).code).toBe(200);
+    expect(acciones).toContain("send_outreach_messages");
+  });
+
+  it.each([handler, ratewareHandler])("ninguna respuesta trae claves con el id de HDships", async (endpoint) => {
+    process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
+    process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
+    process.env.FR8BID_ESCRITURAS_REALES = "si";
+    const HD = "5894a5f1-f523-40b1-963e-445ab780b5f9";
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ origins: { [HD]: 4, [`lane-${HD}`]: 1, otro: 2 } }), { status: 200 }));
+    const r = await llamar({ action: "list_rfx_events" }, "rateware-api", endpoint);
+    expect(JSON.stringify(r.body)).not.toContain(HD);
+    expect(r.body.origins).toEqual({ otro: 2 });
+  });
+
   it("devuelve las filas del equipo sin tokens de liga", async () => {
     process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
     process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";

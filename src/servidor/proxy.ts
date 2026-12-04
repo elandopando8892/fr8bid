@@ -13,7 +13,7 @@ import { aviso, detalle } from "../cliente/mapear.js";
 import { coincideRetiroVisto, UUID_RATEWARE } from "../dominio/operacion.js";
 import { paginaTarifario } from "../mcp/tarifario.js";
 import { claveCampana, esPlantillaInvitacion } from "../dominio/invitacion.js";
-import { esProtegido, mencionaProtegido } from "../dominio/protegidos.js";
+import { esProtegido, mencionaProtegido, sinClavesProtegidas } from "../dominio/protegidos.js";
 import { bloqueoDesierta, bloqueoReabrirRuta } from "../dominio/acciones-mesa.js";
 import { textoModelosAceptados } from "../dominio/modelo.js";
 import { huellaPropuesta, lanesParaRateware, propuestaDelEvento, rutasDelEvento, textoFaltan } from "../dominio/propuesta.js";
@@ -288,7 +288,7 @@ function filtrarProtegidos(body: any): any {
   for (const k of ["rows", "events", "readings"]) {
     if (Array.isArray(body[k])) limpio = { ...limpio, [k]: body[k].filter((e: any) => !esProtegido(e?.id) && !esProtegido(e?.rfx_event_id)) };
   }
-  return limpio;
+  return sinClavesProtegidas(limpio);
 }
 
 export interface OpcionesProxy {
@@ -301,6 +301,9 @@ export interface OpcionesProxy {
   hoy?: () => string;
   timeoutMs?: number;
   pausarCorreoRfx?: boolean;
+  // Proveedor de correo configurado en el servidor (VITE_FR8BID_OUTREACH_PROVIDER): el envío
+  // tiene que pedir el mismo que se le mostró al aprobar en la página, la Cola o el MCP.
+  proveedorCorreo?: "gmail" | "resend";
   // /api/funcion (Cola de Bidware): solo invitaciones e intentos; los avisos de
   // adjudicación salen únicamente desde la página del evento (regla 6).
   sinAvisosDeAdjudicacion?: boolean;
@@ -1156,6 +1159,9 @@ async function guardaAvisos(action: string, body: Record<string, unknown>, autor
     if (Array.isArray(body.expected_versions)) body.expected_versions = (body.expected_versions as any[]).filter((v) => !fuera.has(v?.id));
     invitaciones.splice(0, invitaciones.length, ...invitaciones.filter((m) => !fuera.has(m.id)));
   }
+  // Lo ya enviado se acredita con el proveedor original (arriba); solo lo nuevo exige el configurado.
+  if (op.proveedorCorreo && body.provider !== op.proveedorCorreo)
+    return error(409, "PROVEEDOR_DISTINTO", `Fr8Bid envía los avisos por ${op.proveedorCorreo === "resend" ? "Resend" : "Gmail"}. Recarga la página y vuelve a aprobar el envío.`);
   try {
     const pendientes = body.ids as string[];
     const detalles = await conLimite(Promise.all(pendientes.map(id =>

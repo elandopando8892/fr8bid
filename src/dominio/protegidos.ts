@@ -12,8 +12,19 @@ export function esProtegido(id: unknown): boolean {
 export function mencionaProtegido(x: unknown): boolean {
   if (typeof x === "string") return [...EVENTOS_PROTEGIDOS].some((id) => x.toLowerCase().includes(id));
   if (Array.isArray(x)) return x.some(mencionaProtegido);
-  if (x && typeof x === "object") return Object.entries(x).some(([k, v]) => esProtegido(k) || mencionaProtegido(v));
+  if (x && typeof x === "object") return Object.entries(x).some(([k, v]) => mencionaProtegido(k) || mencionaProtegido(v));
   return false;
+}
+
+// En las respuestas: ninguna clave (a cualquier profundidad) que contenga un id protegido.
+export function sinClavesProtegidas(x: any): any {
+  if (Array.isArray(x)) return x.map(sinClavesProtegidas);
+  if (x && typeof x === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(x)) if (!mencionaProtegido(k)) out[k] = sinClavesProtegidas(v);
+    return out;
+  }
+  return x;
 }
 
 // PRIMA (RFx-1021-PRIMAPro): nunca se cierra ni se rechaza desde el chat, y desde
