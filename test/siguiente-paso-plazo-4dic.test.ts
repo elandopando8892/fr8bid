@@ -3,7 +3,9 @@
 import { describe, expect, it } from "vitest";
 import { recorrido, urgenciaDePlazo, type Contexto } from "../src/dominio/recorrido";
 import type { Detalle, ResumenEvento } from "../src/dominio/tipos";
-import { ACCION_CIERRA_HOY, ACCION_EXTENDER, botonFila, grupoDe, porUrgenciaEn, quePasa, siguiente } from "../src/ui/eventosVista";
+import { ACCION_CIERRA_HOY, ACCION_INSISTIR, botonFila, grupoDe, porUrgenciaEn, quePasa, siguiente } from "../src/ui/eventosVista";
+import { ACCION_SIN_OFERTAS, ACCION_VENCIDO_SIN_OFERTAS } from "../src/dominio/recorrido";
+import { tarjetaSinEvento } from "../src/ui/Hoy";
 
 const HOY = "2026-12-04";
 const ctx = (rol: Contexto["rol"] = "admin"): Contexto => ({ rol, hoy: HOY, entrega: { estado: "sin_preparar" } as Contexto["entrega"] });
@@ -34,10 +36,19 @@ describe("página del evento: el reloj manda", () => {
     expect(r.siguiente.clave).toBe("cierre");
     expect(r.siguiente.porque).toMatch(/cierra a ofertas/);
   });
-  it("vencido sin ofertas: extender o archivar", () => {
+  it("vencido sin ofertas: archivar desde Ofertas, sin prometer extender (no hay ese control en la página)", () => {
     const r = recorrido(detalle("2026-12-01", [part("a"), part("b")]), ctx());
-    expect(r.siguiente.accion).toBe("El plazo venció sin ofertas");
+    expect(r.siguiente.accion).toBe(ACCION_VENCIDO_SIN_OFERTAS);
     expect(r.siguiente.clave).toBe("ofertas");
+    expect(r.siguiente.porque).toMatch(/Archívalo/);
+    expect(r.siguiente.porque).not.toMatch(/extiend/i);
+  });
+  it("cierra hoy sin ofertas: insistir desde Seguimiento", () => {
+    const r = recorrido(detalle(HOY, [part("a"), part("b")]), ctx());
+    expect(r.siguiente.accion).toBe("Cierra hoy sin ofertas");
+    expect(r.siguiente.clave).toBe("ofertas");
+    expect(r.siguiente.porque).toMatch(/Seguimiento/);
+    expect(r.siguiente.porque).not.toMatch(/extiend/i);
   });
   it("con plazo futuro no cambia nada", () => {
     const r = recorrido(detalle("2026-12-20", [conOferta("a"), part("b")]), ctx());
@@ -57,9 +68,11 @@ describe("Hoy y Eventos: mismo criterio", () => {
     expect(botonFila(e, HOY)).toBe("Revisar 31 ofertas");
     expect(quePasa(e, f, HOY)).toBe("31 ofertas de 344 invitaciones · cierra hoy.");
   });
-  it("sin ofertas el botón es extender; vencido con ofertas es cerrar", () => {
-    expect(siguiente(ev({ ofertas: 0 }), HOY).accion).toBe(ACCION_EXTENDER);
-    expect(botonFila(ev({ ofertas: 0 }), HOY)).toBe("Extender plazo");
+  it("sin ofertas: hoy se insiste, vencido se archiva (acciones que la página ofrece); vencido con ofertas es cerrar", () => {
+    expect(siguiente(ev({ ofertas: 0 }), HOY).accion).toBe(ACCION_INSISTIR);
+    expect(botonFila(ev({ ofertas: 0 }), HOY)).toBe("Insistir");
+    expect(siguiente(ev({ ofertas: 0, plazo: "2026-12-01" }), HOY).accion).toBe(ACCION_SIN_OFERTAS);
+    expect(botonFila(ev({ ofertas: 0, plazo: "2026-12-01" }), HOY)).toBe("Archivar");
     expect(siguiente(ev({ ofertas: 2, plazo: "2026-12-01" }), HOY).accion).toBe("Cerrar a ofertas");
     expect(quePasa(ev({ ofertas: 2, plazo: "2026-12-01" }), f, HOY)).toBe("2 ofertas de 4 invitaciones · el plazo venció el 2026-12-01.");
   });
@@ -80,5 +93,16 @@ describe("el riel cuenta carriers, no ofertas por ruta", () => {
     const dos = (id: string) => [conOferta(id), conOferta(id)].map((x, i) => ({ ...x, id: `${x.id}-${i}` }));
     const d = { ...detalle("2026-12-20", []), rutas: [{ id: "r1", numero: 1, equipo: "Dry Van", participaciones: [dos("a")[0], part("b")] }, { id: "r2", numero: 2, equipo: "Dry Van", participaciones: [dos("a")[1], part("b", { id: "p-b2" })] }] } as unknown as Detalle;
     expect(recorrido(d, ctx()).pasos.find((x) => x.clave === "ofertas")?.detalle).toBe("1 de 2 respondieron");
+  });
+});
+
+describe("Hoy no dice «nada pendiente» antes de leer la bandeja", () => {
+  const ok = (tipos: string[]) => ({ tipo: "ok", datos: { respuestas: tipos.map((tipo) => ({ tipo })), hayMas: false } }) as unknown as Parameters<typeof tarjetaSinEvento>[0];
+  it("cargando, fallo, con respuestas y vacía", () => {
+    expect(tarjetaSinEvento({ tipo: "cargando" }, true)).toBe("cargando");
+    expect(tarjetaSinEvento({ tipo: "error", mensaje: "x" } as unknown as Parameters<typeof tarjetaSinEvento>[0], true)).toBe("tranquilo_sin_bandeja");
+    expect(tarjetaSinEvento(ok(["oferta", "fallo"]), true)).toBe("respuestas");
+    expect(tarjetaSinEvento(ok(["fallo"]), true)).toBe("tranquilo");
+    expect(tarjetaSinEvento({ tipo: "cargando" }, false)).toBe("tranquilo");
   });
 });

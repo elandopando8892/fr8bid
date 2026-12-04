@@ -4,7 +4,7 @@ import { ACCION_SIN_OFERTAS, hoyMexico, urgenciaDePlazo } from "../dominio/recor
 import type { ResumenEvento } from "../dominio/tipos";
 import { Desactualizado, EstadoVista, fecha, ir, Liga, plural, Prueba } from "./comun";
 import { useEventosCompartidos } from "./Eventos";
-import { ACCION_CIERRA_HOY, ACCION_EXTENDER, cuantasRutas, folioCorto, grupoDe, nombreEvento, porUrgenciaEn, resumenRutas, shipperAparte, siguiente } from "./eventosVista";
+import { ACCION_CIERRA_HOY, ACCION_INSISTIR, cuantasRutas, folioCorto, grupoDe, nombreEvento, porUrgenciaEn, resumenRutas, shipperAparte, siguiente } from "./eventosVista";
 import * as I from "./Iconos";
 import { useSesion } from "./sesion";
 import { useBandeja } from "./Respuestas";
@@ -56,6 +56,16 @@ const contarBandeja = (carga: CargaBandeja) => {
   return { leidas, sinLeer: carga.datos.respuestas.length - leidas, hayMas: carga.datos.hayMas };
 };
 
+// Sin evento por decidir, la tarjeta grande depende de la bandeja: mientras se
+// lee no se afirma «nada pendiente», y si falla se dice (revisión escéptica 4-dic).
+export type TarjetaSinEvento = "cargando" | "respuestas" | "tranquilo" | "tranquilo_sin_bandeja";
+export function tarjetaSinEvento(carga: CargaBandeja, leeBandeja: boolean): TarjetaSinEvento {
+  if (!leeBandeja) return "tranquilo";
+  if (carga.tipo === "cargando") return "cargando";
+  if (carga.tipo !== "ok") return "tranquilo_sin_bandeja";
+  return contarBandeja(carga).leidas > 0 ? "respuestas" : "tranquilo";
+}
+
 function RespuestasPorAtender({ carga }: { carga: CargaBandeja }) {
   if (carga.tipo !== "ok") return null;
   const { respuestas, hayMas } = carga.datos;
@@ -91,9 +101,10 @@ const detalleRutas = (e: ResumenEvento) => {
 function porQue(e: ResumenEvento, hoy: string): string {
   const s = siguiente(e, hoy).accion;
   const urgencia = urgenciaDePlazo(e.estado, e.plazo, hoy);
-  if (s === ACCION_CIERRA_HOY) return `Cierra hoy con ${plural(e.ofertas, "oferta")}. Compara por ruta y cierra a ofertas para adjudicar, o extiende el plazo si faltan carriers.`;
-  if (s === ACCION_EXTENDER) return urgencia === "hoy" ? "Cierra hoy y no ha llegado ninguna oferta. Insiste a los invitados o extiende el plazo." : `El plazo venció el ${fecha(e.plazo)} sin ofertas. Extiende el plazo o archívalo.`;
-  if (s === "Cerrar a ofertas" && urgencia === "vencido") return `El plazo venció el ${fecha(e.plazo)} con ${plural(e.ofertas, "oferta")}. Ciérralo a ofertas para adjudicar o extiende el plazo.`;
+  if (s === ACCION_CIERRA_HOY) return `Cierra hoy con ${plural(e.ofertas, "oferta")}. Compara por ruta y cierra a ofertas para adjudicar.`;
+  if (s === ACCION_INSISTIR) return "Cierra hoy y no ha llegado ninguna oferta. Insiste a los invitados desde Seguimiento.";
+  if (s === ACCION_SIN_OFERTAS && urgencia === "vencido") return `El plazo venció el ${fecha(e.plazo)} sin ofertas. Archívalo para sacarlo de tu lista.`;
+  if (s === "Cerrar a ofertas" && urgencia === "vencido") return `El plazo venció el ${fecha(e.plazo)} con ${plural(e.ofertas, "oferta")}. Ciérralo a ofertas para adjudicar.`;
   if (s === ACCION_SIN_OFERTAS) return "Cerró sin ofertas: no hay nada que adjudicar ni entregar. Archívalo para sacarlo de tu lista.";
   if (s === "Adjudicar y entregar") return `Cerrado a ofertas con ${plural(e.ofertas, "oferta")}. Elige primario y respaldo por ruta y entrégalo a Rateware.`;
   if (s === "Cerrar a ofertas") return `Ya llegaron todas las ofertas (${e.ofertas} de ${e.participaciones} invitaciones por ruta). Puedes cerrar antes del plazo.`;
@@ -111,6 +122,7 @@ export function Hoy() {
   const tuyos = eventos.filter((e) => grupoDe(e, hoy, esAdmin) === "te_toca").sort(porUrgenciaEn(hoy));
   const bandeja = useBandeja(rol !== "viewer");
   const respuestas = contarBandeja(bandeja.carga);
+  const sinEvento = tarjetaSinEvento(bandeja.carga, rol !== "viewer");
   const enCarriers = eventos.filter((e) => grupoDe(e, hoy, esAdmin) === "carriers").sort((a, b) => (a.plazo || "9999").localeCompare(b.plazo || "9999"));
   const viejos = eventos.filter((e) => grupoDe(e, hoy, esAdmin) === "borradores_viejos").length;
   const pruebas = eventos.filter((e) => e.prueba).length;
@@ -148,7 +160,11 @@ export function Hoy() {
                 </button>
               </div>
             </div>
-          ) : respuestas.leidas > 0 ? (
+          ) : sinEvento === "cargando" ? (
+            <div className="tarjeta siguiente-paso tranquilo" role="status">
+              <p className="tenue">Revisando si hay respuestas de carriers por atender…</p>
+            </div>
+          ) : sinEvento === "respuestas" ? (
             <div className="tarjeta siguiente-paso oscuro">
               <p className="ceja">Respuestas · Siguiente paso</p>
               <h2>Atiende {respuestas.hayMas ? "más de " : ""}{plural(respuestas.leidas, "respuesta")} de carriers</h2>
@@ -161,6 +177,9 @@ export function Hoy() {
             <div className="tarjeta siguiente-paso tranquilo">
               <h2 className="fila-icono"><I.Check size={20} />{esAdmin ? "Ningún evento espera una decisión tuya" : "Nada pendiente para tu rol"}</h2>
               <p className="tenue">{enCarriers.length ? `${plural(enCarriers.length, "evento")} ${enCarriers.length === 1 ? "espera" : "esperan"} ofertas de los carriers.` : "No hay eventos abiertos."}</p>
+              {sinEvento === "tranquilo_sin_bandeja" && (
+                <p className="tenue">No se pudo leer la bandeja de respuestas. <Liga a="/respuestas">Ábrela en Respuestas</Liga> para revisarla.</p>
+              )}
               {puedeCrear && (
                 <div>
                   <Liga a="/rfx/new" className="btn-primario grande">

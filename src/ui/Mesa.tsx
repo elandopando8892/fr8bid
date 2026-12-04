@@ -26,7 +26,8 @@ import {
   type Candado,
   type ClavePaso,
   type Contexto,
-  ACCION_SIN_OFERTAS
+  ACCION_SIN_OFERTAS,
+  ACCION_VENCIDO_SIN_OFERTAS
 } from "../dominio/recorrido";
 import { audienciaInvitacion, estadoRevision, MOTIVO_OMISION, resumenOmisiones } from "../dominio/revision";
 import { hojaComparativo, nombreArchivo } from "../dominio/exportar";
@@ -169,7 +170,7 @@ export function Mesa({ id }: { id: string }) {
   const audiencia = audienciaInvitacion(d);
   const sumarCarriers = d.evento.estado === "abierto" && (rutasSinProfundidad(d).length > 0 || audiencia.aptas.length + audiencia.omitidas.length > 0);
   const verInvitacion = actual === "carriers" || (actual === "ofertas" && sumarCarriers);
-  const sinOfertasPorArchivar = actual === "ofertas" && r.siguiente.accion === ACCION_SIN_OFERTAS && ctx.rol === "admin";
+  const sinOfertasPorArchivar = actual === "ofertas" && (r.siguiente.accion === ACCION_SIN_OFERTAS || r.siguiente.accion === ACCION_VENCIDO_SIN_OFERTAS) && ctx.rol === "admin";
 
   const accion = async <T,>(f: () => Promise<T>, ok?: string | ((r: T) => string)) => {
     setAvisoMsg(null);

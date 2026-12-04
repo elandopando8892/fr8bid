@@ -6,9 +6,10 @@ import type { EstadoEvento, ResumenEvento } from "../dominio/tipos";
 export type Siguiente = { accion: string; quien: "Administrador" | "Carriers" | "—" };
 
 // Abierto con el plazo hoy o vencido (4-dic): le toca al Administrador revisar
-// y cerrar, o extender si no llegó nada. Mismo criterio que la página del evento.
+// y cerrar; sin ofertas, insistir hoy o archivar si ya venció. Solo acciones que
+// la página del evento ofrece. Mismo criterio que la página del evento.
 export const ACCION_CIERRA_HOY = "Revisar antes del cierre";
-export const ACCION_EXTENDER = "Extender el plazo";
+export const ACCION_INSISTIR = "Insistir antes del cierre";
 
 // Igual que la página del evento: abierto con todas las ofertas dentro ya no
 // espera a los carriers, le toca al Administrador cerrar. Sin «hoy» no se mira el plazo.
@@ -18,7 +19,7 @@ export function siguiente(e: ResumenEvento, hoy?: string): Siguiente {
       return { accion: "Publicar e invitar", quien: "Administrador" };
     case "abierto": {
       const urgencia = urgenciaDePlazo(e.estado, e.plazo, hoy);
-      if (urgencia) return { accion: !e.ofertas ? ACCION_EXTENDER : urgencia === "hoy" ? ACCION_CIERRA_HOY : "Cerrar a ofertas", quien: "Administrador" };
+      if (urgencia) return { accion: e.ofertas ? (urgencia === "hoy" ? ACCION_CIERRA_HOY : "Cerrar a ofertas") : urgencia === "hoy" ? ACCION_INSISTIR : ACCION_SIN_OFERTAS, quien: "Administrador" };
       return e.participaciones > 0 && e.ofertas >= e.participaciones ? { accion: "Cerrar a ofertas", quien: "Administrador" } : { accion: "Esperar ofertas", quien: "Carriers" };
     }
     case "cerrado":
@@ -46,7 +47,7 @@ export const borradorVencido = (e: ResumenEvento, hoy: string) => e.estado === "
 // cada grupo, el plazo más cercano; al adjudicar, el que cerró más reciente
 // (sus ofertas siguen vigentes; uno cerrado hace meses no tapa al de esta
 // semana, recorrido como Administrador 24-nov-2026).
-const PRIORIDAD: Record<string, number> = { "Adjudicar y entregar": 0, [ACCION_CIERRA_HOY]: 0.5, "Cerrar a ofertas": 1, [ACCION_EXTENDER]: 1.2, [ACCION_SIN_OFERTAS]: 1.5, "Avisar a los carriers": 2, "Publicar e invitar": 3 };
+const PRIORIDAD: Record<string, number> = { "Adjudicar y entregar": 0, [ACCION_CIERRA_HOY]: 0.5, "Cerrar a ofertas": 1, [ACCION_INSISTIR]: 1.2, [ACCION_SIN_OFERTAS]: 1.5, "Avisar a los carriers": 2, "Publicar e invitar": 3 };
 export function porUrgencia(a: ResumenEvento, b: ResumenEvento) {
   return porUrgenciaEn()(a, b);
 }
@@ -139,8 +140,8 @@ export function botonFila(e: ResumenEvento, hoy?: string): string {
   switch (siguiente(e, hoy).accion) {
     case ACCION_CIERRA_HOY:
       return `Revisar ${e.ofertas.toLocaleString("es-MX")} ${e.ofertas === 1 ? "oferta" : "ofertas"}`;
-    case ACCION_EXTENDER:
-      return "Extender plazo";
+    case ACCION_INSISTIR:
+      return "Insistir";
     case "Publicar e invitar":
       return "Invitar";
     case "Cerrar a ofertas":

@@ -425,13 +425,15 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
     siguiente.quien = "Administrador";
     siguiente.teToca = ctx.rol === "admin";
     siguiente.urgente = true;
+    // Solo acciones que la página ofrece: cerrar (Ofertas), insistir
+    // (Seguimiento) o archivar (Ofertas, junto a la comparación). Extender el plazo no está en la página.
     siguiente.clave = n ? "cierre" : "ofertas";
     siguiente.accion = urgencia === "hoy"
       ? n ? `Cierra hoy: revisa ${cuenta(n, "oferta")}` : "Cierra hoy sin ofertas"
-      : n ? `El plazo venció: revisa ${cuenta(n, "oferta")}` : "El plazo venció sin ofertas";
+      : n ? `El plazo venció: revisa ${cuenta(n, "oferta")}` : ACCION_VENCIDO_SIN_OFERTAS;
     siguiente.porque = n
-      ? "Compara por ruta y cierra a ofertas para adjudicar, o extiende el plazo si faltan carriers."
-      : urgencia === "hoy" ? "Insiste a los invitados o extiende el plazo antes de que cierre." : "Extiende el plazo o archiva el evento.";
+      ? "Compara por ruta y cierra a ofertas para adjudicar."
+      : urgencia === "hoy" ? "Insiste a los invitados desde Seguimiento antes de que cierre." : "Archívalo para sacarlo de tus listas; rutas y borradores se quedan como están.";
   }
   return { pasos, actual, siguiente, entregaConfirmada: confirmada };
 }
@@ -446,6 +448,8 @@ export function urgenciaDePlazo(estado: string, plazo: string | null | undefined
 
 // Mismo texto en Hoy, Eventos y la página del evento.
 export const ACCION_SIN_OFERTAS = "Archivar el evento";
+// Abierto, plazo vencido y nada llegó: la página del evento muestra «Archivar» en Ofertas.
+export const ACCION_VENCIDO_SIN_OFERTAS = "El plazo venció sin ofertas";
 
 function siguientePaso(actual: Paso | null, rol: Rol): Recorrido["siguiente"] {
   if (!actual) return { accion: "Recorrido completo", quien: "Nadie", teToca: false };
