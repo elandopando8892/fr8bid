@@ -787,8 +787,7 @@ button.pill:hover { filter: brightness(0.96); }
 /* P5 (4-dic): la moneda va en el encabezado, pero el lector de pantalla la oye en cada importe. */
 .solo-lector { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
-/* Ajustes del evento bajo el título: plazo, nota interna y archivar (4-dic). */
+/* Ajustes del evento bajo el título: plazo y archivar (4-dic). */
 .ajustes-evento { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .ajuste-evento { margin-top: 10px; max-width: 520px; }
 .ajuste-evento input[type="date"] { max-width: 220px; }
-.nota-evento { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 0; font-size: 13px; color: var(--grey); white-space: pre-line; }
