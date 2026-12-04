@@ -19,6 +19,8 @@ antes de congelar Bidware. No tocan producción: todo es sintético.
 prueba como si fuera la función de Supabase. `FR8BID_TRAZA=1` muestra las llamadas y
 `FR8BID_FOTO=nombre` toma una captura cuando falla un paso.
 
+En diciembre (4-dic-2026) se retiraron 23 pruebas que fallaban igual en `main` por selectores y piezas que ya no existen (Operate/Close, roles retirados, exportaciones quitadas). Ninguna corre en CI; `npm run test:bidware` no las usa.
+
 ## Pruebas propias de Fr8Bid
 
 - `cotizacion-rapida.browser.cjs` (25-nov): el Bid Room en un teléfono, con la hoja por ruta, «Enviar y seguir»,
