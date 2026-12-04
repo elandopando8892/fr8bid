@@ -33,7 +33,7 @@ import {
 import { audienciaInvitacion, estadoRevision, MOTIVO_OMISION, resumenOmisiones } from "../dominio/revision";
 import { hojaComparativo, nombreArchivo } from "../dominio/exportar";
 import { cambiosComerciales, describirModelo, modeloDeCaptura, MODELOS, nombreModelo, porcentajeModelo, tarifaVenta, textoModelosAceptados } from "../dominio/modelo";
-import { SIN_OFERTAS, bloqueoCerrarSinAdjudicar, bloqueoDesierta, bloqueoReabrirRuta, bloqueoReRevision, bloqueoRespondio, bloqueoRevision, candidatasCaptura, marcablesRespondio, rutasSinDecidir, sinActividad } from "../dominio/acciones-mesa";
+import { SIN_OFERTAS, bloqueoCambioPlazo, bloqueoCerrarSinAdjudicar, bloqueoDesierta, bloqueoReabrirRuta, bloqueoReRevision, bloqueoRespondio, bloqueoRevision, candidatasCaptura, marcablesRespondio, rutasSinDecidir, sinActividad } from "../dominio/acciones-mesa";
 import { eventoSinAvisos } from "../dominio/protegidos.js";
 import { candidatosRecordatorio, carriersPorEscribir, claveIntento, esperaRespuesta, etiquetaSeguimiento, intentosPorPreparar, intentosWhatsapp, preguntaAlCarrier, PROFUNDIDAD_MINIMA, recordatorio, rutasSinProfundidad, seguimiento, siguienteIntento, textoIntento, type EstadoSeguimiento } from "../dominio/seguimiento";
 import { crearXlsx } from "../dominio/xlsx";
@@ -248,6 +248,7 @@ export function Mesa({ id }: { id: string }) {
           <p className="tenue">
             {[shipperAparte(d.evento), [...new Set(d.rutas.map((x) => x.equipo))].join(", ") || null, plural(d.rutas.length, "ruta"), `plazo ${fecha(d.evento.cierre?.plazoOriginal ?? d.evento.plazo)}`].filter(Boolean).join(" · ")}
           </p>
+          <AjustesEvento d={d} ctx={ctx} accion={accion} archivar={s.modo === "rateware" && actual !== "evento" && !sinOfertasPorArchivar} />
         </div>
         <div className="etiquetas">
           {d.evento.prueba && <Prueba />}
@@ -340,6 +341,68 @@ export function Mesa({ id }: { id: string }) {
 // pantalla heredada «Detalle completo», ya retirada). Archivar lo saca de las listas activas y no cierra ni avisa nada.
 // Borrar es definitivo y solo para un borrador sin actividad; Rateware lo vuelve
 // a revisar y lo borra en un solo paso.
+// Ajustes del evento a la mano en cualquier paso (4-dic, Jose: «no puedo
+// modificar la fecha que cierra un evento»): cambiar el plazo y archivar. Solo el
+// Administrador; el servidor repite cada candado.
+function diaSiguiente(dia: string): string {
+  const f = new Date(`${dia}T12:00:00Z`);
+  f.setUTCDate(f.getUTCDate() + 1);
+  return f.toISOString().slice(0, 10);
+}
+
+function AjustesEvento({ d, ctx, accion, archivar }: Pick<Props, "d" | "ctx" | "accion"> & { archivar: boolean }) {
+  const s = useSesion();
+  const [abierto, setAbierto] = useState(false);
+  const plazoActual = d.evento.plazo ? d.evento.plazo.slice(0, 10) : null;
+  const minimo = diaSiguiente(plazoActual && plazoActual > ctx.hoy ? plazoActual : ctx.hoy);
+  const [nueva, setNueva] = useState(minimo);
+  useEffect(() => { setNueva(minimo); }, [d.evento.id, minimo]);
+  if (ctx.rol !== "admin") return null;
+  // Si el plazo no se puede mover (cerrado, adjudicado, archivado, protegido…), el botón no aparece.
+  const plazoPosible = !bloqueoCambioPlazo(d, "9999-12-31", ctx.hoy);
+  const motivoPlazo = bloqueoCambioPlazo(d, nueva, ctx.hoy);
+  const verArchivar = archivar && !["archivado", "adjudicado"].includes(d.evento.estado);
+  if (!plazoPosible && !verArchivar) return null;
+  return (
+    <>
+      <div className="ajustes-evento">
+        {plazoPosible && (
+          <button className={`btn-chico${abierto ? " activo" : ""}`} onClick={() => setAbierto(!abierto)} aria-expanded={abierto}>
+            <I.Reloj size={13} />Cambiar plazo
+          </button>
+        )}
+        {verArchivar && (
+          <Confirmar
+            etiqueta="Archivar"
+            clase="btn-chico"
+            icono={<I.Bandeja size={13} />}
+            advertencia={<>Saca «{nombreEvento(d.evento)}» de las listas activas. Rutas, ofertas y borradores se quedan como están; no cierra el evento ni avisa a nadie. Se puede restaurar. {ADVERTENCIA_REAL(s, d)}</>}
+            onConfirmar={() => accion(() => s.api.archivar(d.evento.id), "Evento archivado.")}
+          />
+        )}
+      </div>
+      {abierto && plazoPosible && (
+        <div className="tarjeta ajuste-evento" role="group" aria-label="Cambiar plazo">
+          <label className="campo">
+            <span>Plazo nuevo (hora de México, cierra a las 23:59)</span>
+            <input type="date" value={nueva} min={minimo} onChange={(e) => setNueva(e.target.value)} />
+          </label>
+          <p className="tenue">Plazo actual: {plazoActual ? fecha(plazoActual) : "sin plazo"}. Solo se mueve hacia adelante; para cerrar antes usa «Cerrar a ofertas» en Ofertas. No avisa a nadie.</p>
+          {motivoPlazo && nueva && <p className="tenue">{motivoPlazo}</p>}
+          <Confirmar
+            etiqueta={`Mover plazo al ${fecha(nueva)}`}
+            icono={<I.Reloj size={15} />}
+            deshabilitado={!!motivoPlazo}
+            firma={JSON.stringify([d.evento.id, plazoActual, nueva])}
+            advertencia={<>El plazo de «{nombreEvento(d.evento)}» pasa {plazoActual ? `del ${fecha(plazoActual)} ` : ""}al {fecha(nueva)}. Si alguien lo cambió mientras tanto, no se aplica. No envía nada a los carriers. {ADVERTENCIA_REAL(s, d)}</>}
+            onConfirmar={() => { setAbierto(false); return accion(() => s.api.cambiarPlazo(d.evento.id, nueva, plazoActual), `Plazo movido al ${fecha(nueva)}.`); }}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
 function AccionesEvento({ d, accion }: Pick<Props, "d" | "accion">) {
   const s = useSesion();
   const navegar = useNavigate();

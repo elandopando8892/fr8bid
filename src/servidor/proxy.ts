@@ -14,7 +14,7 @@ import { coincideRetiroVisto, UUID_RATEWARE } from "../dominio/operacion.js";
 import { paginaTarifario } from "../mcp/tarifario.js";
 import { claveCampana, esPlantillaInvitacion } from "../dominio/invitacion.js";
 import { esProtegido, mencionaProtegido, sinClavesProtegidas } from "../dominio/protegidos.js";
-import { bloqueoDesierta, bloqueoReabrirRuta } from "../dominio/acciones-mesa.js";
+import { bloqueoCambioPlazo, bloqueoDesierta, bloqueoReabrirRuta } from "../dominio/acciones-mesa.js";
 import { textoModelosAceptados } from "../dominio/modelo.js";
 import { huellaPropuesta, lanesParaRateware, propuestaDelEvento, rutasDelEvento, textoFaltan } from "../dominio/propuesta.js";
 import { parseAcceptedCommercialModels, teamDefinedCommercialModel } from "../dominio/modelosAceptados.js";
@@ -555,6 +555,10 @@ export async function manejar(
     if (!body?.event_id) return error(400, "FALTA_EVENTO", "Extender el plazo necesita event_id.");
     if (!patch || Object.keys(patch).join(",") !== "due_date" || !("expected_due_date" in body!))
       return error(400, "SOLO_PLAZO", "Solo se extiende el plazo y con el plazo leído (expected_due_date).");
+    // La misma regla que la página: solo abierto o en borrador y hacia adelante
+    // (bloqueoCambioPlazo). Uno cerrado se reabre con la reapertura atómica.
+    const bloqueo = await guardaPlazo(body!, String(patch.due_date ?? ""), autorizacion, op);
+    if (bloqueo) return bloqueo;
   }
 
   if (action === "reopen_rfx_event_if_unchanged" &&
@@ -935,6 +939,26 @@ async function guardaRuta(body: Record<string, unknown>, autorizacion: string | 
   const adjudicada = fila.invitations.some((v: any) => v?.award_role);
   if (adjudicada) return error(409, "RUTA_ADJUDICADA", "La ruta ya tiene primario o respaldo; quita la adjudicación antes de corregirla.");
   return null;
+}
+
+// Mover el plazo (extend_rfx_due_date_if_unchanged) con la misma regla que la
+// página del evento: abierto o en borrador y hacia adelante. El MCP ya la cumple.
+async function guardaPlazo(body: Record<string, unknown>, nueva: string, autorizacion: string | null, op: OpcionesProxy): Promise<Respuesta | null> {
+  const lectura = await leerDetalle(body.event_id, autorizacion, op);
+  if (lectura === "sin_respuesta") return error(504, "SIN_RESPUESTA", "No se pudo comprobar el evento. No se movió el plazo.");
+  if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
+  // Falla cerrado: el evento leído es este y su estado crudo es abierto o borrador
+  // (el mapeo convierte un estado desconocido en «borrador»).
+  const ev = lectura.body?.event;
+  if (!ev || String(ev.id ?? "").toLowerCase() !== String(body.event_id).toLowerCase() || !["open", "draft"].includes(ev.status))
+    return error(409, "PLAZO_NO_CAMBIA", "Solo se mueve el plazo de un evento abierto o en borrador.");
+  // Falla cerrado: sin rutas e invitaciones completas no se puede descartar una adjudicación.
+  const rutas = lectura.body?.lanes;
+  if (!Array.isArray(rutas) || rutas.some((r: any) => !r || !Array.isArray(r.invitations)))
+    return error(409, "PLAZO_NO_CAMBIA", "No se pudo leer el evento completo. No se movió el plazo.");
+  const hoy = op.hoy?.() ?? hoyMexico();
+  const motivo = bloqueoCambioPlazo(detalle(lectura.body, [], null, { hoy }), nueva, hoy);
+  return motivo ? error(409, "PLAZO_NO_CAMBIA", motivo) : null;
 }
 
 async function guardaRestaurar(body: Record<string, unknown>, patch: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy): Promise<Respuesta | null> {

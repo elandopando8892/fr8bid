@@ -676,6 +676,17 @@ export class MesaApi {
     return this.rw({ action: "update_rfx_event", event_id: eventId, patch: { due_date: diaAnterior(this.hoy()), notes } });
   }
 
+  // Mover el plazo hacia adelante (evento abierto o en borrador).
+  // Rateware lo aplica solo si el plazo sigue siendo el que se leyó (409 PLAZO_CAMBIO).
+  cambiarPlazo(eventId: string, nueva: string, plazoLeido: string | null) {
+    return this.rw({
+      action: "extend_rfx_due_date_if_unchanged",
+      event_id: eventId,
+      patch: { due_date: nueva },
+      expected_due_date: plazoLeido ? plazoLeido.slice(0, 10) : null
+    });
+  }
+
   async adjudicar(a: DecisionAdjudicacion) {
     const rol = a.rol === "primario" ? "primary" : "backup";
     const r = await this.rw({

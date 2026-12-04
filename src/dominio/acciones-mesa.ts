@@ -106,6 +106,33 @@ export function bloqueoPlazo(d: Detalle, nueva: string, hoy: string): string | n
   return null;
 }
 
+// AAAA-MM-DD que existe en el calendario (nada de 2026-02-30 ni 2026-99-99).
+function fechaReal(dia: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return false;
+  const f = new Date(`${dia}T12:00:00Z`);
+  return !Number.isNaN(f.getTime()) && f.toISOString().slice(0, 10) === dia;
+}
+
+// Cambiar el plazo desde la página del evento (Administrador): solo hacia
+// adelante y solo con el evento abierto o en borrador. Así no hay adjudicación
+// posible (adjudicar exige el evento cerrado, y cerrar mueve el plazo: Rateware ya
+// no lo aplicaría). Reabrir uno cerrado sigue en el chat de Fr8Bid, que usa la
+// reapertura atómica de Rateware.
+export function bloqueoCambioPlazo(d: Detalle, nueva: string, hoy: string): string | null {
+  if (bloqueoEvento(d)) return bloqueoEvento(d);
+  if (d.evento.estado === "cerrado") return "El evento ya cerró a ofertas: por ahora se reabre desde el chat de Fr8Bid.";
+  if (!editable(d)) return "El evento ya está adjudicado o archivado: su plazo ya no cambia.";
+  // Aunque Rateware lo marque abierto: con primario, respaldo, rutas desiertas o
+  // entrega no se mueve (adjudicar exige cerrarlo antes).
+  if (d.recibo || d.rutas.some((r) => r.desiertaMotivo || r.participaciones.some((p) => p.rol)))
+    return "El evento ya tiene adjudicaciones o rutas desiertas: su plazo ya no cambia.";
+  if (!fechaReal(nueva)) return "Elige la fecha nueva.";
+  if (nueva <= hoy) return "La fecha nueva debe ser posterior a hoy. Para cerrar hoy usa «Cerrar a ofertas».";
+  const actual = d.evento.plazo ? d.evento.plazo.slice(0, 10) : null;
+  if (actual && nueva <= actual) return `La fecha nueva debe ser posterior al plazo actual (${actual}). Para cerrar antes usa «Cerrar a ofertas».`;
+  return null;
+}
+
 // Un evento sin actividad: ninguna invitación salió (todas siguen
 // preseleccionadas, que es «shortlisted» o «drafted» en Rateware), sin ofertas
 // ni adjudicaciones. La misma regla que usa Rateware para dejar borrarlo.
