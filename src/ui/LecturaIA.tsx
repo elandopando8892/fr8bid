@@ -56,6 +56,11 @@ const fecha = (en: string) => new Date(en).toLocaleString("es-MX", { dateStyle: 
 
 // Oferta del equipo en Rateware, posterior al correo, con el importe editado o el de un intento previo.
 type Importe = { tarifa: number; moneda: string };
+// Lo que este navegador recuerda de una ruta: el historial y el último intento (formato anterior), sin repetir.
+function intentosDe(guardada: { intentos?: Record<string, Importe>; historialIntentos?: Record<string, Importe[]> }, rutaId: string): Importe[] {
+  const ultimo = guardada.intentos?.[rutaId];
+  return [...(guardada.historialIntentos?.[rutaId] ?? []), ...(ultimo ? [ultimo] : [])].reduce<Importe[]>((todos, x) => sumarIntento(todos, x), []);
+}
 // Todos los importes que se intentaron guardar: si se pierden dos respuestas distintas, ninguna se olvida.
 function sumarIntento(previos: Importe | Importe[] | undefined, nuevo: Importe): Importe[] {
   const lista = ([] as Importe[]).concat(previos ?? []);
@@ -100,7 +105,7 @@ function aFilas(d: Detalle, l: Lectura, carrierId: string, previa: LecturaGuarda
       dudas: o.dudas,
       guardada: ya,
       capturasVistas: [],
-      intentosPrevios: [...(previa?.historialIntentos?.[ruta.id] ?? []), ...(previa?.intentos?.[ruta.id] ? [previa.intentos[ruta.id]] : [])].reduce<Importe[]>((todos, x) => sumarIntento(todos, x), []),
+      intentosPrevios: previa ? intentosDe(previa, ruta.id) : [],
       duplicadoAceptado: null
     }];
   });
@@ -445,7 +450,7 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
     const base: LecturaGuardada = previa[correoId] ?? (revisando?.correoId === correoId ? revisando : null) ?? { correoId, carrierId, carrier, en: new Date().toISOString(), leidoEn: new Date().toISOString(), lectura: null, fallo: null, revisado: false };
     const cambio: Partial<LecturaGuardada> =
       "intento" in que
-        ? { intentos: { ...(base.intentos ?? {}), [rutaId]: que.intento }, historialIntentos: { ...(base.historialIntentos ?? {}), [rutaId]: sumarIntento([...(base.historialIntentos?.[rutaId] ?? []), ...(base.intentos?.[rutaId] ? [base.intentos[rutaId]] : [])], que.intento) } }
+        ? { intentos: { ...(base.intentos ?? {}), [rutaId]: que.intento }, historialIntentos: { ...(base.historialIntentos ?? {}), [rutaId]: sumarIntento(intentosDe(base, rutaId), que.intento) } }
         : { rutasGuardadas: [...new Set([...(base.rutasGuardadas ?? []), rutaId])] };
     const todas = { ...previa, [correoId]: { ...base, ...cambio } };
     guardarLecturas(d.evento.id, todas);
