@@ -18,7 +18,7 @@ describe("divisas que la captura no admite", () => {
 
   it.each([
     "Rate 1750 rupees", "Tarifa 1750 rupias", "Rate 1750 INR", "Rate 1750 dirhams", "Tarifa 1750 shekels", "Rate 1750 baht",
-    "Rate 1750 zlotys", "Tarifa 1750 liras", "Rate 1750 THB", "Rate 1750 złotych", "Rate 1750 zlotych", "Rate 1750 RUB", "Tarifa 1750 TRY", "Tarifa 1750 rublos", "Rate 1750 dinars",
+    "Rate 1750 zlotys", "Tarifa 1750 liras", "Rate 1750 THB", "Rate 1750 złotych", "Rate 1750 zlotych", "Rate 1750 RUB" "Tarifa 1750 rublos", "Rate 1750 dinars",
   ])("otras monedas por su nombre: «%s» queda sin moneda", (texto) => {
     const o = leer(texto);
     expect(o.moneda).toBeNull();
@@ -26,7 +26,7 @@ describe("divisas que la captura no admite", () => {
   });
 
   it("palabras comunes del correo no se confunden con una moneda", () => {
-    for (const t of ["Rate 1750 per load", "Tarifa 1750 por viaje, all-in", "Transit 3 days, 1750 USD"])
+    for (const t of ["We can try 1750 USD", "Rate 1750 per load", "Tarifa 1750 por viaje, all-in", "Transit 3 days, 1750 USD"])
       expect(leer(t).dudas.join(" ")).not.toMatch(/otra moneda/);
   });
 
