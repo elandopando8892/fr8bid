@@ -15,7 +15,7 @@ import type { EntradaCatalogo } from "../dominio/condiciones-r1.js";
 import { MAX_PAGINAS, POR_PAGINA, claveSegmento, consultaSegmento, leerHistorialSegmento, segmentoDeRuta, type HistorialSegmento, type Segmento } from "../dominio/segmento.js";
 import { campanaDelEvento, campanasDelEventoCompletas, campanaFr8bid, elegirPlantilla, plantillasDelEvento } from "../dominio/invitacion.js";
 import { operacionEntrega } from "../dominio/operacion.js";
-import { notasConCierre } from "../dominio/cierre.js";
+import { notasConCierre, notasConNota } from "../dominio/cierre.js";
 import { leerPropuestaPublicada } from "../dominio/propuesta.js";
 import { env } from "../bidware/config/env.js";
 import { bloqueoVersionEntrega, hoyMexico, primario, respaldosActivos } from "../dominio/recorrido.js";
@@ -672,8 +672,32 @@ export class MesaApi {
   async cerrarAOfertas(eventId: string) {
     const actual = await this.rw({ action: "list_rfx_detail", event_id: eventId });
     const e = actual?.event || {};
-    const notes = notasConCierre(e.notes, this.hoy(), e.due_date || null);
+    // Ya cerrado (plazo antes de hoy): se conserva la marca; reabierto: se reemplaza.
+    const sigueCerrado = !!e.due_date && String(e.due_date).slice(0, 10) < this.hoy();
+    const notes = notasConCierre(e.notes, this.hoy(), e.due_date || null, sigueCerrado);
     return this.rw({ action: "update_rfx_event", event_id: eventId, patch: { due_date: diaAnterior(this.hoy()), notes } });
+  }
+
+  // Mover el plazo hacia adelante, también para reabrir uno cerrado a ofertas.
+  // Rateware lo aplica solo si el plazo sigue siendo el que se leyó (409 PLAZO_CAMBIO).
+  cambiarPlazo(eventId: string, nueva: string, plazoLeido: string | null) {
+    return this.rw({
+      action: "extend_rfx_due_date_if_unchanged",
+      event_id: eventId,
+      patch: { due_date: nueva },
+      expected_due_date: plazoLeido ? plazoLeido.slice(0, 10) : null
+    });
+  }
+
+  // Nota interna del evento: el texto del equipo más la marca de cierre que ya
+  // hubiera. El servidor la guarda solo si las notas siguen como se leyeron.
+  guardarNota(eventId: string, texto: string, notasLeidas: string | null) {
+    return this.rw({
+      action: "update_rfx_event",
+      event_id: eventId,
+      patch: { notes: notasConNota(notasLeidas, texto) },
+      expected_notes: notasLeidas ?? null
+    });
   }
 
   async adjudicar(a: DecisionAdjudicacion) {

@@ -321,7 +321,9 @@ export function detalle(
       plazo: e.due_date || null,
       prueba: esPrueba(e.name),
       // Si en Rateware se reabrió con otro plazo, la marca vieja no aplica.
-      cierre: ["cerrado", "adjudicado", "archivado"].includes(estadoEvento(e, hoy)) ? leerCierre(e.notes) : null
+      cierre: ["cerrado", "adjudicado", "archivado"].includes(estadoEvento(e, hoy)) ? leerCierre(e.notes) : null,
+      cerradoPorPlazo: ESTADO_EVENTO[e.status] === "abierto" && estadoEvento(e, hoy) === "cerrado",
+      notas: e.notes == null ? null : String(e.notes)
     },
     rutas: (crudo.lanes || []).map((l: Fila) => ruta(l, extra.rubros || [], extra.condiciones || [], aceptados)).sort((a: Ruta, b: Ruta) => a.numero - b.numero),
     avisos: mensajes.filter((m) => !m.channel || m.channel === "email" || m.channel === "gmail").map((m) => aviso(m, abiertos)),

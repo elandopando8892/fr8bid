@@ -106,6 +106,35 @@ export function bloqueoPlazo(d: Detalle, nueva: string, hoy: string): string | n
   return null;
 }
 
+// Cambiar el plazo desde la página del evento (Administrador): solo hacia
+// adelante. Un evento cerrado a ofertas por plazo se reabre igual, mientras no
+// tenga primario, respaldo, rutas desiertas ni entrega: así lo adjudicado no
+// cambia sin otra decisión. Uno que Rateware cerró no se reabre desde aquí.
+export function bloqueoCambioPlazo(d: Detalle, nueva: string, hoy: string): string | null {
+  if (bloqueoEvento(d)) return bloqueoEvento(d);
+  const e = d.evento.estado;
+  if (e === "cerrado" && !d.evento.cerradoPorPlazo) return "Rateware ya cerró este evento; no se reabre desde aquí.";
+  if (e !== "abierto" && e !== "borrador" && e !== "cerrado") return "El evento ya está adjudicado o archivado: su plazo ya no cambia.";
+  if (e === "cerrado") {
+    if (d.recibo) return "El evento ya se entregó a Rateware: no se reabre.";
+    if (d.rutas.some((r) => r.participaciones.some((p) => p.rol))) return "Ya hay primario o respaldo elegido: quítalos antes de reabrir, para que nada adjudicado cambie.";
+    if (d.rutas.some((r) => r.desiertaMotivo)) return "Hay rutas declaradas desiertas: reábrelas antes de mover el plazo.";
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(nueva)) return "Elige la fecha nueva.";
+  if (nueva <= hoy) return "La fecha nueva debe ser posterior a hoy. Para cerrar hoy usa «Cerrar a ofertas».";
+  const actual = d.evento.plazo ? d.evento.plazo.slice(0, 10) : null;
+  if (actual && nueva <= actual) return `La fecha nueva debe ser posterior al plazo actual (${actual}). Para cerrar antes usa «Cerrar a ofertas».`;
+  return null;
+}
+
+// La nota interna del evento: la ve solo el equipo. Mientras el evento sigue
+// en juego (borrador, abierto o cerrado a ofertas); adjudicado o archivado ya no.
+export function bloqueoNota(d: Detalle): string | null {
+  if (bloqueoEvento(d)) return bloqueoEvento(d);
+  if (!["borrador", "abierto", "cerrado"].includes(d.evento.estado)) return "El evento ya está adjudicado o archivado: su nota ya no cambia.";
+  return null;
+}
+
 // Un evento sin actividad: ninguna invitación salió (todas siguen
 // preseleccionadas, que es «shortlisted» o «drafted» en Rateware), sin ofertas
 // ni adjudicaciones. La misma regla que usa Rateware para dejar borrarlo.

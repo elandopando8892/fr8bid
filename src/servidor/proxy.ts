@@ -14,7 +14,8 @@ import { coincideRetiroVisto, UUID_RATEWARE } from "../dominio/operacion.js";
 import { paginaTarifario } from "../mcp/tarifario.js";
 import { claveCampana, esPlantillaInvitacion } from "../dominio/invitacion.js";
 import { esProtegido, mencionaProtegido, sinClavesProtegidas } from "../dominio/protegidos.js";
-import { bloqueoDesierta, bloqueoReabrirRuta } from "../dominio/acciones-mesa.js";
+import { bloqueoCambioPlazo, bloqueoDesierta, bloqueoNota, bloqueoReabrirRuta } from "../dominio/acciones-mesa.js";
+import { MAX_NOTA, marcaCierre, notaInterna, traeMarca } from "../dominio/cierre.js";
 import { textoModelosAceptados } from "../dominio/modelo.js";
 import { huellaPropuesta, lanesParaRateware, propuestaDelEvento, rutasDelEvento, textoFaltan } from "../dominio/propuesta.js";
 import { parseAcceptedCommercialModels, teamDefinedCommercialModel } from "../dominio/modelosAceptados.js";
@@ -542,6 +543,13 @@ export async function manejar(
       // Y en la misma escritura: si otra sesión lo publicó o archivó entretanto, Rateware no aplica el cambio.
       body!.expected_status = "draft";
     }
+    // Nota interna sola (sin plazo, que es «Cerrar a ofertas»): con las notas leídas
+    // y sin tocar la marca de cierre que deja Fr8Bid.
+    if ("notes" in patch && !("due_date" in patch)) {
+      const bloqueo = await guardaNota(body!, patch, autorizacion, op);
+      if (bloqueo) return bloqueo;
+    }
+    if (body) delete body.expected_notes;
     // Los modelos que acepta el evento: solo la lista de claves o null (todos).
     // Rateware decide si todavía se pueden cambiar (bloqueo, adjudicaciones, estado).
     if ("accepted_commercial_models" in patch && "code" in parseAcceptedCommercialModels(patch.accepted_commercial_models)) {
@@ -555,6 +563,10 @@ export async function manejar(
     if (!body?.event_id) return error(400, "FALTA_EVENTO", "Extender el plazo necesita event_id.");
     if (!patch || Object.keys(patch).join(",") !== "due_date" || !("expected_due_date" in body!))
       return error(400, "SOLO_PLAZO", "Solo se extiende el plazo y con el plazo leído (expected_due_date).");
+    // Reabrir uno cerrado a ofertas por plazo: Rateware solo mira estado y plazo;
+    // aquí además nada adjudicado, desierto ni entregado (bloqueoCambioPlazo).
+    const bloqueo = await guardaPlazo(body!, String(patch.due_date ?? ""), autorizacion, op);
+    if (bloqueo) return bloqueo;
   }
 
   if (action === "reopen_rfx_event_if_unchanged" &&
@@ -934,6 +946,40 @@ async function guardaRuta(body: Record<string, unknown>, autorizacion: string | 
   if (!Array.isArray(fila.invitations)) return error(504, "SIN_RESPUESTA", "No se pudo comprobar la ruta. No se corrigió nada.");
   const adjudicada = fila.invitations.some((v: any) => v?.award_role);
   if (adjudicada) return error(409, "RUTA_ADJUDICADA", "La ruta ya tiene primario o respaldo; quita la adjudicación antes de corregirla.");
+  return null;
+}
+
+// Mover el plazo (extend_rfx_due_date_if_unchanged) con la misma regla que la
+// página del evento: hacia adelante y sin adjudicaciones, desiertas ni entrega.
+async function guardaPlazo(body: Record<string, unknown>, nueva: string, autorizacion: string | null, op: OpcionesProxy): Promise<Respuesta | null> {
+  const lectura = await leerDetalle(body.event_id, autorizacion, op);
+  if (lectura === "sin_respuesta") return error(504, "SIN_RESPUESTA", "No se pudo comprobar el evento. No se movió el plazo.");
+  if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
+  const hoy = op.hoy?.() ?? hoyMexico();
+  const motivo = bloqueoCambioPlazo(detalle(lectura.body, [], null, { hoy }), nueva, hoy);
+  return motivo ? error(409, "PLAZO_NO_CAMBIA", motivo) : null;
+}
+
+// Nota interna: solo el texto del equipo cambia. Se guarda si las notas siguen
+// como se leyeron (expected_notes) y la marca de cierre queda igual.
+async function guardaNota(body: Record<string, unknown>, patch: Record<string, unknown>, autorizacion: string | null, op: OpcionesProxy): Promise<Respuesta | null> {
+  if (Object.keys(patch).join(",") !== "notes") return error(400, "SOLO_NOTA", "La nota del evento se guarda sola.");
+  const nuevas = patch.notes;
+  if (nuevas !== null && (typeof nuevas !== "string" || nuevas.length > MAX_NOTA + 200)) return error(400, "NOTA_INVALIDA", `La nota tiene hasta ${MAX_NOTA} caracteres.`);
+  if (!("expected_notes" in body) || (body.expected_notes !== null && typeof body.expected_notes !== "string"))
+    return error(400, "FALTA_NOTA_LEIDA", "Guardar la nota necesita las notas que se leyeron (expected_notes).");
+  const lectura = await leerDetalle(body.event_id ?? body.id, autorizacion, op);
+  if (lectura === "sin_respuesta") return error(504, "SIN_RESPUESTA", "No se pudo comprobar el evento. No se guardó la nota.");
+  if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
+  const d = detalle(lectura.body, [], null, { hoy: op.hoy?.() ?? hoyMexico() });
+  const motivo = bloqueoNota(d);
+  if (motivo) return error(409, "NOTA_NO_EDITABLE", motivo);
+  const frescas = lectura.body?.event?.notes ?? null;
+  if (String(frescas ?? "").trim() !== String(body.expected_notes ?? "").trim())
+    return error(409, "NOTA_CAMBIO", "Alguien cambió la nota del evento mientras la editabas. Actualiza y vuelve a escribirla.");
+  const lineas = String(nuevas ?? "").split("\n").filter((l) => traeMarca(l)).length;
+  if (lineas > 1 || marcaCierre(nuevas) !== marcaCierre(frescas) || notaInterna(nuevas).length > MAX_NOTA)
+    return error(400, "MARCA_CIERRE", "La marca de cierre del evento la pone Fr8Bid: no se escribe ni se quita a mano.");
   return null;
 }
 

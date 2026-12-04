@@ -193,6 +193,11 @@ export interface Evento {
   // Cerrar a ofertas mueve due_date a ayer; Fr8Bid deja el plazo original en
   // las notas del evento para no perderlo.
   cierre?: { el: string; plazoOriginal: string | null } | null;
+  // Abierto en Rateware pero con el plazo vencido: se reabre moviendo el plazo.
+  // Falso si Rateware lo cerró (eso solo se reabre con la reapertura aprobada).
+  cerradoPorPlazo?: boolean;
+  // Notas del evento tal como están en Rateware (nota interna + marca de cierre).
+  notas?: string | null;
 }
 
 export interface Detalle {
