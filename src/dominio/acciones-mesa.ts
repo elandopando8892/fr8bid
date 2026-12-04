@@ -122,6 +122,10 @@ export function bloqueoCambioPlazo(d: Detalle, nueva: string, hoy: string): stri
   if (bloqueoEvento(d)) return bloqueoEvento(d);
   if (d.evento.estado === "cerrado") return "El evento ya cerró a ofertas: por ahora se reabre desde el chat de Fr8Bid.";
   if (!editable(d)) return "El evento ya está adjudicado o archivado: su plazo ya no cambia.";
+  // Aunque Rateware lo marque abierto: con primario, respaldo, rutas desiertas o
+  // entrega no se mueve (adjudicar exige cerrarlo antes).
+  if (d.recibo || d.rutas.some((r) => r.desiertaMotivo || r.participaciones.some((p) => p.rol)))
+    return "El evento ya tiene adjudicaciones o rutas desiertas: su plazo ya no cambia.";
   if (!fechaReal(nueva)) return "Elige la fecha nueva.";
   if (nueva <= hoy) return "La fecha nueva debe ser posterior a hoy. Para cerrar hoy usa «Cerrar a ofertas».";
   const actual = d.evento.plazo ? d.evento.plazo.slice(0, 10) : null;

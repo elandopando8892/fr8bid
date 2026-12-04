@@ -45,6 +45,11 @@ describe("cambiar el plazo desde la página del evento", () => {
       det({ status: "awarded" }),
       det({ status: "archived" }),
       det({ status: "nuevo_estado" }),
+      det({ status: "OPEN", due_date: "2026-12-01" }),
+      det({ status: " open ", due_date: "2026-12-01" }),
+      det({}, inv({ award_role: "primary" })),
+      det({}, inv({ award_role: "backup" })),
+      { ...det({}), lanes: [{ id: "l1", origin: "Monterrey", destination: "Laredo", no_award_reason: "Sin cobertura", no_award_at: "2026-12-02T00:00:00Z", invitations: [inv()] }] },
       det({ status: undefined }),
       det({ id: "33333333-3333-4333-8333-333333333333" }),
       { lanes: [] }

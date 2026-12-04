@@ -950,7 +950,7 @@ async function guardaPlazo(body: Record<string, unknown>, nueva: string, autoriz
   // Falla cerrado: el evento leído es este y su estado crudo es abierto o borrador
   // (el mapeo convierte un estado desconocido en «borrador»).
   const ev = lectura.body?.event;
-  if (!ev || String(ev.id ?? "").toLowerCase() !== String(body.event_id).toLowerCase() || !["open", "draft"].includes(String(ev.status ?? "").trim().toLowerCase()))
+  if (!ev || String(ev.id ?? "").toLowerCase() !== String(body.event_id).toLowerCase() || !["open", "draft"].includes(ev.status))
     return error(409, "PLAZO_NO_CAMBIA", "Solo se mueve el plazo de un evento abierto o en borrador.");
   const hoy = op.hoy?.() ?? hoyMexico();
   const motivo = bloqueoCambioPlazo(detalle(lectura.body, [], null, { hoy }), nueva, hoy);
