@@ -28,8 +28,9 @@ export interface LecturaGuardada {
   // Rutas que ya entraron como oferta desde este correo: un reintento o reabrir el borrador no las repite.
   rutasGuardadas?: string[];
   // Importe enviado por ruta antes de saber si entró: si la respuesta se pierde, sirve para reconocerla.
-  // Cada ruta recuerda todos los importes que se intentaron guardar sin confirmar (antes solo el último).
-  intentos?: Record<string, { tarifa: number; moneda: string } | { tarifa: number; moneda: string }[]>;
+  intentos?: Record<string, { tarifa: number; moneda: string }>;
+  // Todos los importes que se intentaron guardar por ruta; `intentos` conserva solo el último (formato anterior).
+  historialIntentos?: Record<string, { tarifa: number; moneda: string }[]>;
 }
 
 export interface Pendiente {

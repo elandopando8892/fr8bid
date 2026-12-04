@@ -153,6 +153,24 @@ describe("borrador abierto desde la bandeja", () => {
     expect(boton(/Guardar 1 oferta/)).toBeTruthy();
   });
 
+  it("con dos respuestas perdidas, al reabrir se reconoce también el primer importe enviado", async () => {
+    sesion.api.capturarOferta = vi.fn(async () => { throw new Error("504"); });
+    await render("msgoferta1");
+    await clic(/Guardar 2 ofertas/);
+    await clic("Sí, confirmar");
+    const previa = cargarLecturas(EV).msgoferta1;
+    // La persona corrigió r1 a 1150 y se volvió a perder: el historial guarda ambos, `intentos` solo el último.
+    almacen.set(`fr8bid-lecturas-ia-${EV}`, JSON.stringify({ msgoferta1: { ...previa,
+      intentos: { r1: { tarifa: 1150, moneda: "USD" } },
+      historialIntentos: { r1: [{ tarifa: 1100, moneda: "USD" }, { tarifa: 1150, moneda: "USD" }] } } }));
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    // En Rateware entró el primero (1100), no el último.
+    detalle = detalleBase({ p1: [capturada(1100)] });
+    await render("msgoferta1");
+    expect(container.textContent).toContain("Rateware ya tiene una oferta de");
+  });
+
   it("otra oferta del mismo importe no se da por guardada: queda a decisión de quien revisa", async () => {
     detalle = detalleBase({ p1: [capturada(1100)], p2: [capturada(1200, "2026-11-24T09:00:00Z")] });
     await render("msgoferta1");

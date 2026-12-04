@@ -100,7 +100,7 @@ function aFilas(d: Detalle, l: Lectura, carrierId: string, previa: LecturaGuarda
       dudas: o.dudas,
       guardada: ya,
       capturasVistas: [],
-      intentosPrevios: ([] as Importe[]).concat(previa?.intentos?.[ruta.id] ?? []),
+      intentosPrevios: [...(previa?.historialIntentos?.[ruta.id] ?? []), ...(previa?.intentos?.[ruta.id] ? [previa.intentos[ruta.id]] : [])].reduce<Importe[]>((todos, x) => sumarIntento(todos, x), []),
       duplicadoAceptado: null
     }];
   });
@@ -445,7 +445,7 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
     const base: LecturaGuardada = previa[correoId] ?? (revisando?.correoId === correoId ? revisando : null) ?? { correoId, carrierId, carrier, en: new Date().toISOString(), leidoEn: new Date().toISOString(), lectura: null, fallo: null, revisado: false };
     const cambio: Partial<LecturaGuardada> =
       "intento" in que
-        ? { intentos: { ...(base.intentos ?? {}), [rutaId]: sumarIntento(base.intentos?.[rutaId], que.intento) } }
+        ? { intentos: { ...(base.intentos ?? {}), [rutaId]: que.intento }, historialIntentos: { ...(base.historialIntentos ?? {}), [rutaId]: sumarIntento([...(base.historialIntentos?.[rutaId] ?? []), ...(base.intentos?.[rutaId] ? [base.intentos[rutaId]] : [])], que.intento) } }
         : { rutasGuardadas: [...new Set([...(base.rutasGuardadas ?? []), rutaId])] };
     const todas = { ...previa, [correoId]: { ...base, ...cambio } };
     guardarLecturas(d.evento.id, todas);
