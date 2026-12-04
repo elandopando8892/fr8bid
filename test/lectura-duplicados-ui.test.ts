@@ -130,3 +130,32 @@ it("tras una respuesta perdida, editar el importe no oculta que el intento anter
   expect(casilla().checked).toBe(false);
   expect(api.capturarOferta).toHaveBeenCalledTimes(1);
 });
+
+it("si se pierden dos respuestas con importes distintos, la fila recuerda los dos", async () => {
+  api.capturarOferta.mockRejectedValue(new Error("respuesta perdida"));
+  const d = (tarifaGuardada: number | null) => detalle({
+    event: { id: "evento", status: "open", name: "PRUEBA CONTROLADA" },
+    lanes: [{ id: "r1", lane_number: 1, invitations: [{
+      id: "p1", vendor_id: "v1", vendors: { vendor_name: "Carrier de prueba" }, invitation_status: tarifaGuardada === null ? "invited" : "quoted",
+      ...(tarifaGuardada === null ? {} : { bid_rate: tarifaGuardada, bid_currency: "MXN", responded_at: "2026-01-02T12:00:00Z" }),
+    }] }],
+  }, []);
+  const pintar = (detalleActual: ReturnType<typeof d>) => act(async () => root.render(createElement(LecturaIA, {
+    d: detalleActual, accion: async (f) => { try { await f(); } catch { /* el aviso de error es de la página */ } }, advertenciaReal: "",
+  })));
+  const tarifa = () => Array.from(panel.querySelectorAll("label")).find((l) => l.textContent === "Tarifa all-in")!.querySelector("input")!;
+  await pintar(d(null));
+  await act(async () => boton(/^Revisar$/).click());
+  elegir(moneda(), "MXN");
+  await act(async () => boton(/^Guardar 1 oferta como nueva versión$/).click());
+  await act(async () => boton(/^Sí, confirmar$/).click());
+  act(() => { tarifa().value = "18"; Simulate.change(tarifa()); });
+  await act(async () => boton(/^Guardar 1 oferta como nueva versión$/).click());
+  await act(async () => boton(/^Sí, confirmar$/).click());
+  expect(api.capturarOferta).toHaveBeenCalledTimes(2);
+  // En Rateware quedó la primera (17.50), no la última: la fila no la olvida.
+  act(() => { tarifa().value = "19"; Simulate.change(tarifa()); });
+  await pintar(d(17.5));
+  expect(panel.querySelector('[role="note"]')?.textContent).toContain("17.50 MXN");
+  expect(casilla().checked).toBe(false);
+});

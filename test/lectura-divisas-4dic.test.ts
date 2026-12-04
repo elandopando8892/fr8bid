@@ -9,7 +9,7 @@ const leer = (texto: string, moneda = "USD") =>
 describe("divisas que la captura no admite", () => {
   it.each([
     "Tarifa 1750 EUR", "Rate 1750 euros", "Rate 1750 GBP", "Rate 1750 pounds sterling", "Tarifa 1750 libras esterlinas",
-    "1750 Swiss francs", "Rate 1750 CHF", "Tarifa 1750 quetzales",
+    "1750 Swiss francs", "Rate 1750 CHF", "Tarifa 1750 quetzales", "Tarifa 1750 €", "Tarifa €1750", "Rate £ 1750", "Rate 1750£",
   ])("«%s» pide confirmar con el carrier y no precarga USD", (texto) => {
     const o = leer(texto);
     expect(o.moneda).toBeNull();

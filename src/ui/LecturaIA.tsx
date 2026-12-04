@@ -33,7 +33,7 @@ interface Fila {
   // Rateware ya tiene una oferta igual capturada por el equipo después del correo: puede ser esta (respuesta
   // perdida, otra persona u otro equipo) o una independiente. Lo decide quien revisa; no se marca sola.
   capturasVistas: OfertaVersion[];
-  intentoPrevio?: Importe;
+  intentosPrevios: Importe[];
   duplicadoAceptado: string | null;
 }
 
@@ -56,6 +56,11 @@ const fecha = (en: string) => new Date(en).toLocaleString("es-MX", { dateStyle: 
 
 // Oferta del equipo en Rateware, posterior al correo, con el importe editado o el de un intento previo.
 type Importe = { tarifa: number; moneda: string };
+// Todos los importes que se intentaron guardar: si se pierden dos respuestas distintas, ninguna se olvida.
+function sumarIntento(previos: Importe | Importe[] | undefined, nuevo: Importe): Importe[] {
+  const lista = ([] as Importe[]).concat(previos ?? []);
+  return lista.some((x) => x.tarifa === nuevo.tarifa && x.moneda === nuevo.moneda) ? lista : [...lista, nuevo];
+}
 const claveVersion = (v: OfertaVersion) => JSON.stringify([v.numero, v.creadaEn, v.huella]);
 
 // El detalle real puede traer solo la oferta vigente. Conservamos las capturas que este borrador ya vio.
@@ -95,7 +100,7 @@ function aFilas(d: Detalle, l: Lectura, carrierId: string, previa: LecturaGuarda
       dudas: o.dudas,
       guardada: ya,
       capturasVistas: [],
-      intentoPrevio: previa?.intentos?.[ruta.id],
+      intentosPrevios: ([] as Importe[]).concat(previa?.intentos?.[ruta.id] ?? []),
       duplicadoAceptado: null
     }];
   });
@@ -440,7 +445,7 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
     const base: LecturaGuardada = previa[correoId] ?? (revisando?.correoId === correoId ? revisando : null) ?? { correoId, carrierId, carrier, en: new Date().toISOString(), leidoEn: new Date().toISOString(), lectura: null, fallo: null, revisado: false };
     const cambio: Partial<LecturaGuardada> =
       "intento" in que
-        ? { intentos: { ...(base.intentos ?? {}), [rutaId]: que.intento } }
+        ? { intentos: { ...(base.intentos ?? {}), [rutaId]: sumarIntento(base.intentos?.[rutaId], que.intento) } }
         : { rutasGuardadas: [...new Set([...(base.rutasGuardadas ?? []), rutaId])] };
     const todas = { ...previa, [correoId]: { ...base, ...cambio } };
     guardarLecturas(d.evento.id, todas);
@@ -453,7 +458,7 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
   const revisadas = filas.map((fila) => {
     const f = conCapturasVistas(fila, d, desde);
     const importes = importe(f.tarifa, f.moneda);
-    if (f.intentoPrevio) importes.push(f.intentoPrevio);
+    importes.push(...f.intentosPrevios);
     const duplicado = f.capturasVistas.filter((v) => importes.some((i) => i.tarifa === v.tarifaAllIn && i.moneda === v.moneda)).at(-1);
     const clave = duplicado ? claveVersion(duplicado) : null;
     return { ...f, duplicado, clave, incluir: f.incluir && (!clave || clave === f.duplicadoAceptado) };
@@ -579,7 +584,7 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
                       recordar(f.ruta.id, { intento });
                       // También en la fila abierta: si la respuesta se pierde y luego editas el importe, el intento
                       // anterior sigue contando para avisar de un duplicado.
-                      setFilas((xs) => xs.map((x) => (x.ruta.id === f.ruta.id ? { ...x, intentoPrevio: intento } : x)));
+                      setFilas((xs) => xs.map((x) => (x.ruta.id === f.ruta.id ? { ...x, intentosPrevios: sumarIntento(x.intentosPrevios, intento) } : x)));
                       await s.api.capturarOferta({
                         eventId: d.evento.id,
                         participacionId: f.p!.id,
