@@ -52,7 +52,10 @@ describe("cambiar el plazo desde la página del evento", () => {
       { ...det({}), lanes: [{ id: "l1", origin: "Monterrey", destination: "Laredo", no_award_reason: "Sin cobertura", no_award_at: "2026-12-02T00:00:00Z", invitations: [inv()] }] },
       det({ status: undefined }),
       det({ id: "33333333-3333-4333-8333-333333333333" }),
-      { lanes: [] }
+      { lanes: [] },
+      { event: det({}).event },
+      { event: det({}).event, lanes: null },
+      { event: det({}).event, lanes: [{ id: "l1", origin: "Monterrey", destination: "Laredo" }] }
     ]) {
       expect(await correr(plazo("2026-12-20", "2026-12-01"), d)).toMatchObject({ status: 409, code: "PLAZO_NO_CAMBIA", escrito: undefined });
     }

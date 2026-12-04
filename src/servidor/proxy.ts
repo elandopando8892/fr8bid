@@ -952,6 +952,10 @@ async function guardaPlazo(body: Record<string, unknown>, nueva: string, autoriz
   const ev = lectura.body?.event;
   if (!ev || String(ev.id ?? "").toLowerCase() !== String(body.event_id).toLowerCase() || !["open", "draft"].includes(ev.status))
     return error(409, "PLAZO_NO_CAMBIA", "Solo se mueve el plazo de un evento abierto o en borrador.");
+  // Falla cerrado: sin rutas e invitaciones completas no se puede descartar una adjudicación.
+  const rutas = lectura.body?.lanes;
+  if (!Array.isArray(rutas) || rutas.some((r: any) => !r || !Array.isArray(r.invitations)))
+    return error(409, "PLAZO_NO_CAMBIA", "No se pudo leer el evento completo. No se movió el plazo.");
   const hoy = op.hoy?.() ?? hoyMexico();
   const motivo = bloqueoCambioPlazo(detalle(lectura.body, [], null, { hoy }), nueva, hoy);
   return motivo ? error(409, "PLAZO_NO_CAMBIA", motivo) : null;
