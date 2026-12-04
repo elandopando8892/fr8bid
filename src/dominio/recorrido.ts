@@ -445,6 +445,13 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
     siguiente.porque = n
       ? "Compara por ruta y cierra a ofertas para adjudicar."
       : "Mira en Seguimiento a quién todavía se le puede insistir; si nadie va a cotizar, archívalo aquí.";
+  } else if (urgencia && todas.length === 0) {
+    // Cierra hoy y nadie está elegido: elegir carriers es el paso (el Administrador
+    // también puede), y se dice que cierra hoy, igual que Hoy y Eventos.
+    siguiente.urgente = true;
+    siguiente.teToca = ctx.rol !== "viewer";
+    siguiente.accion = ACCION_HOY_ELEGIR;
+    siguiente.porque = "Nadie está invitado todavía.";
   } else if (urgencia && respondieron.length === 0 && porInvitar > 0) {
     // Cierra hoy sin ofertas y aún hay carriers por invitar: invitar sigue
     // siendo el paso, pero se dice que cierra hoy, igual que Hoy y Eventos.
@@ -468,6 +475,7 @@ export function urgenciaDePlazo(estado: string, plazo: string | null | undefined
 export const ACCION_SIN_OFERTAS = "Archivar el evento";
 // Abierto, cierra hoy y nada llegó: Seguimiento abierto y «Archivar» a la mano.
 export const ACCION_HOY_SIN_OFERTAS = "Cierra hoy sin ofertas";
+export const ACCION_HOY_ELEGIR = "Cierra hoy sin ofertas: elige carriers";
 export const ACCION_HOY_POR_INVITAR = "Cierra hoy sin ofertas: envía las invitaciones";
 
 function siguientePaso(actual: Paso | null, rol: Rol): Recorrido["siguiente"] {

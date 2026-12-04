@@ -12,7 +12,8 @@ export const ACCION_CIERRA_HOY = "Revisar antes del cierre";
 // El resumen no sabe quién declinó ni a quién se puede insistir: la fila solo
 // lleva a revisar; la página del evento dice qué se puede hacer.
 export const ACCION_INSISTIR = "Cierra hoy sin ofertas";
-export const ACCION_INVITAR_URGENTE = "Invitar antes del cierre";
+// Sin nadie elegido: la página pide elegir carriers (Operador o Administrador).
+export const ACCION_INVITAR_URGENTE = "Elegir carriers antes del cierre";
 
 // Igual que la página del evento: abierto con todas las ofertas dentro ya no
 // espera a los carriers, le toca al Administrador cerrar. Sin «hoy» no se mira el plazo.

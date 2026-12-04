@@ -5,7 +5,7 @@ import { recorrido, urgenciaDePlazo, type Contexto } from "../src/dominio/recorr
 import { resumenes } from "../src/cliente/mapear";
 import type { Detalle, ResumenEvento } from "../src/dominio/tipos";
 import { ACCION_CIERRA_HOY, ACCION_INSISTIR, ACCION_INVITAR_URGENTE, botonFila, grupoDe, porUrgenciaEn, quePasa, siguiente } from "../src/ui/eventosVista";
-import { ACCION_SIN_OFERTAS, ACCION_HOY_SIN_OFERTAS, ACCION_HOY_POR_INVITAR } from "../src/dominio/recorrido";
+import { ACCION_SIN_OFERTAS, ACCION_HOY_SIN_OFERTAS, ACCION_HOY_POR_INVITAR, ACCION_HOY_ELEGIR } from "../src/dominio/recorrido";
 import { tarjetaSinEvento } from "../src/ui/Hoy";
 
 const HOY = "2026-12-04";
@@ -69,6 +69,14 @@ describe("página del evento: el reloj manda", () => {
     // Hoy y Eventos dicen «Cierra hoy sin ofertas»; la página dice lo mismo y qué hacer.
     expect(r.siguiente.accion).toBe(ACCION_HOY_POR_INVITAR);
     expect(r.siguiente.accion.startsWith(ACCION_INSISTIR)).toBe(true);
+  });
+  it("cierra hoy sin nadie elegido: elegir carriers, urgente y le toca al Administrador (como dicen Hoy y Eventos)", () => {
+    const r = recorrido(detalle(HOY, []), ctx());
+    expect(r.siguiente.urgente).toBe(true);
+    expect(r.siguiente.teToca).toBe(true);
+    expect(r.siguiente.accion).toBe(ACCION_HOY_ELEGIR);
+    expect(siguiente(ev({ participaciones: 0 }), HOY)).toEqual({ accion: ACCION_INVITAR_URGENTE, quien: "Administrador" });
+    expect(botonFila(ev({ participaciones: 0 }), HOY)).toBe("Elegir carriers");
   });
   it("con plazo futuro no cambia nada", () => {
     const r = recorrido(detalle("2026-12-20", [conOferta("a"), part("b")]), ctx());
