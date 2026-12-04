@@ -774,3 +774,11 @@ button.pill:hover { filter: brightness(0.96); }
   .ficha { flex: none; }
 }
 .panel-lateral:focus { outline: none; }
+
+/* Concepto A en las demás etapas (4-dic) */
+.tabla-rutas .btn-texto.fila-icono { display: inline-flex; align-items: center; gap: 6px; padding: 0; }
+.tabla-rutas .btn-texto svg { transition: transform .15s ease; color: var(--muted2); }
+.tabla-rutas .btn-texto svg.girado { transform: rotate(180deg); }
+.tabla-entrega td span + span::before { content: " · "; color: var(--muted2); }
+.respaldo-opcional > summary { cursor: pointer; list-style: revert; }
+.respaldo-opcional[open] > summary { margin-bottom: 8px; }
