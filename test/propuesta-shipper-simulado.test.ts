@@ -85,6 +85,17 @@ describe("propuesta al shipper contra el simulado", () => {
     });
   }
 
+  it("sin moneda declarada por el carrier primario no se publica (como la entrega) y la página lo dice en español", async () => {
+    // [Sintético] Oferta vieja: la moneda salió de la ruta, el carrier no la declaró.
+    sim.laneVendors.find((x) => x.id === A)!.bid_currency = null;
+    const p = propuestaDelEvento(await admin.detalle(eventId));
+    const e = await admin.publicarPropuesta(eventId, "2026-11-20", huellaPropuesta(p), null).catch((x) => x);
+    expect(e.status).toBe(409);
+    expect(e.code).toBe("RFX_PROPOSAL_BID_CURRENCY_UNCONFIRMED");
+    expect(e.message).toMatch(/no ha confirmado la moneda/);
+    expect(sim.propuestas).toHaveLength(0);
+  });
+
   it("con aceptación parcial (2 rutas, el shipper acepta 1 por su contrato) se renueva la vigencia: la aceptada sigue aceptada y la otra pendiente", async () => {
     // Segunda ruta adjudicada al mismo carrier.
     const l1 = sim.lanes.find((l) => l.rfx_event_id === eventId)!;

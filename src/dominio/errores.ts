@@ -18,6 +18,7 @@ const MENSAJES: Record<string, (cuerpo: Cuerpo) => string> = {
   RFX_PROPOSAL_EVENT_NOT_READY: () => "Un evento en borrador o archivado no publica propuesta.",
   RFX_PROPOSAL_LANE_NOT_AWARDED: () => "Cada ruta de la propuesta necesita primario. Recarga la página: algo cambió en la adjudicación.",
   RFX_PROPOSAL_HAS_ACCEPTANCE: () => "El shipper ya aceptó rutas que cambiarían: esas rutas no se cambian. Habla con él.",
+  RFX_PROPOSAL_BID_CURRENCY_UNCONFIRMED: () => "El carrier primario de una ruta no ha confirmado la moneda de su oferta. Captúrala con su moneda y revalida la adjudicación antes de publicar la propuesta.",
   RFX_PROPOSAL_STALE: () => "La adjudicación, las rutas o la propuesta publicada cambiaron mientras revisabas. Vuelve a cargar la página y revisa la propuesta antes de publicar.",
   RFX_PROPOSAL_LANE_INVALID: () => "Una ruta de la propuesta no es de este evento o no tiene tarifa de venta.",
   RFX_PROPOSAL_LANE_DUPLICATE: () => "Una ruta aparece dos veces en la propuesta.",
