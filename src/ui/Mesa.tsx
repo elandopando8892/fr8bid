@@ -290,7 +290,7 @@ export function Mesa({ id }: { id: string }) {
                   // Seguimiento dice a quién se puede insistir: se abre aunque haya otra pestaña a la vista.
                   // Sin nadie a quién insistir (todos declinaron), Respuestas por correo.
                   const aFicha = r.siguiente.accion === ACCION_HOY_SIN_OFERTAS;
-                  if (aFicha) setPestana(fichaCierraHoy(sinResponder));
+                  if (aFicha) setPestana(fichaCierraHoy(seguimiento(d, ctx.hoy).map((x) => x.estado)));
                   if (!aFicha) requestAnimationFrame(() => document.getElementById("paso-actual")?.scrollIntoView({ block: "start", behavior: "smooth" }));
                 }}>Ir al paso <I.Flecha size={15} /></button>
               </div>

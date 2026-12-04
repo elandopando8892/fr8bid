@@ -2,6 +2,7 @@
 // le toca, en qué grupo cae y cómo se nombra sin repetir ocho rutas.
 import { ACCION_SIN_OFERTAS, urgenciaDePlazo } from "../dominio/recorrido";
 import type { EstadoEvento, ResumenEvento } from "../dominio/tipos";
+import type { EstadoSeguimiento } from "../dominio/seguimiento";
 
 export type Siguiente = { accion: string; quien: "Administrador" | "Carriers" | "—" };
 
@@ -185,6 +186,8 @@ export function avisoSiguiente(
   return "tarjeta";
 }
 
-// «Cierra hoy sin ofertas» abre Seguimiento si hay a quién insistir; si no
-// (todos declinaron), Respuestas por correo.
-export const fichaCierraHoy = (sinResponder: number) => (sinResponder > 0 ? "seguimiento" : "respuestas");
+// «Cierra hoy sin ofertas» abre Seguimiento si ahí hay algo que hacer (sin
+// responder, rebote o respondió sin tarifa); si todos declinaron u ofertaron,
+// Respuestas por correo.
+export const fichaCierraHoy = (estados: readonly EstadoSeguimiento[]) =>
+  estados.some((e) => e !== "declino" && e !== "oferto") ? "seguimiento" : "respuestas";

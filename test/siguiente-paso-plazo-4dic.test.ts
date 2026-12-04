@@ -7,6 +7,7 @@ import type { Detalle, ResumenEvento } from "../src/dominio/tipos";
 import { ACCION_CIERRA_HOY, ACCION_INSISTIR, ACCION_INVITAR_URGENTE, avisoSiguiente, botonFila, fichaCierraHoy, grupoDe, porUrgenciaEn, quePasa, siguiente } from "../src/ui/eventosVista";
 import { ACCION_SIN_OFERTAS, ACCION_HOY_SIN_OFERTAS, ACCION_HOY_POR_INVITAR, ACCION_HOY_ELEGIR, ACCION_HOY_REVISAR } from "../src/dominio/recorrido";
 import { tarjetaSinEvento } from "../src/ui/Hoy";
+import { seguimiento } from "../src/dominio/seguimiento";
 
 const HOY = "2026-12-04";
 const ctx = (rol: Contexto["rol"] = "admin"): Contexto => ({ rol, hoy: HOY, entrega: { estado: "sin_preparar" } as Contexto["entrega"] });
@@ -177,7 +178,14 @@ describe("página del evento: lo urgente no se calla", () => {
     expect(avisoSiguiente(r, true, ACCION_HOY_SIN_OFERTAS)).toBe("tarjeta");
   });
   it("todos declinaron: el botón abre Respuestas por correo, no Seguimiento", () => {
-    expect(fichaCierraHoy(0)).toBe("respuestas");
-    expect(fichaCierraHoy(2)).toBe("seguimiento");
+    const declinaron = detalle(HOY, [part("a", { estado: "declino" }), part("b", { estado: "declino" })]);
+    expect(fichaCierraHoy(seguimiento(declinaron, HOY).map((x) => x.estado))).toBe("respuestas");
+    const esperan = detalle(HOY, [part("a"), part("b", { estado: "declino" })]);
+    expect(fichaCierraHoy(seguimiento(esperan, HOY).map((x) => x.estado))).toBe("seguimiento");
+  });
+  it("rebote o respuesta sin tarifa también llevan a Seguimiento (ahí se atienden)", () => {
+    expect(fichaCierraHoy(["rebote", "declino"])).toBe("seguimiento");
+    expect(fichaCierraHoy(["respondio"])).toBe("seguimiento");
+    expect(fichaCierraHoy([])).toBe("respuestas");
   });
 });
