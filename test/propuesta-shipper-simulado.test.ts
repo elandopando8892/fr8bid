@@ -85,6 +85,28 @@ describe("propuesta al shipper contra el simulado", () => {
     });
   }
 
+  it("si la moneda del primario deja de estar declarada entre la lectura y la escritura, Rateware no publica", async () => {
+    const p = propuestaDelEvento(await admin.detalle(eventId));
+    expect(p.faltan).toEqual([]);
+    // [Sintético] El cambio llega después de la lectura fresca del proxy: la revisión vio la moneda declarada.
+    const r = await manejar(
+      "rateware-api",
+      { action: "publish_rfx_shipper_proposal", event_id: eventId, valid_through: "2026-11-20", proposal_fingerprint: huellaPropuesta(p), base_proposal_id: null, confirmed: true, confirmation_action: "publish_rfx_shipper_proposal" },
+      "Bearer sim:admin",
+      {
+        permitirEscrituras: true,
+        hoy: () => sim.hoy(),
+        enviar: (s, b, auth) => {
+          if (b.action === "publish_rfx_shipper_proposal") sim.laneVendors.find((x) => x.id === A)!.bid_currency = null;
+          return sim.llamar(s, b, auth);
+        }
+      }
+    );
+    expect(r.status).toBe(409);
+    expect(r.body?.code).toBe("RFX_PROPOSAL_BID_CURRENCY_UNCONFIRMED");
+    expect(sim.propuestas).toHaveLength(0);
+  });
+
   it("con aceptación parcial (2 rutas, el shipper acepta 1 por su contrato) se renueva la vigencia: la aceptada sigue aceptada y la otra pendiente", async () => {
     // Segunda ruta adjudicada al mismo carrier.
     const l1 = sim.lanes.find((l) => l.rfx_event_id === eventId)!;
