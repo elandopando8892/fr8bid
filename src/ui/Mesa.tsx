@@ -144,7 +144,9 @@ export function Mesa({ id }: { id: string }) {
     void leer();
   }, [leer]);
 
-  const ctx: Contexto = useMemo(() => ({ rol: s.rol, hoy: hoyMexico(), entrega }), [s.rol, entrega]);
+  // La fecha se vuelve a leer con cada carga («Actualizar»): pasada la medianoche
+  // el plazo de hoy cambia y con él lo urgente.
+  const ctx: Contexto = useMemo(() => ({ rol: s.rol, hoy: hoyMexico(), entrega }), [s.rol, entrega, carga]);
   const r = carga.tipo === "ok" ? recorrido(carga.datos, ctx) : null;
   const claveActual = r ? (r.actual?.clave ?? "fin") : null;
   // Cuando el recorrido avanza (se cerró, se adjudicó, llegó el recibo…), la
@@ -205,7 +207,8 @@ export function Mesa({ id }: { id: string }) {
   // Pestañas de apoyo: solo las que aplican a la etapa a la vista. Contactos ya no
   // se abre solo (listaba cada carrier del evento dentro de la página).
   const quitarRespuesta = () => setParametros((p) => { const next = new URLSearchParams(p); next.delete("respuesta"); return next; }, { replace: true });
-  const sinResponder = d.evento.estado === "abierto" ? seguimiento(d, ctx.hoy).filter((x) => esperaRespuesta(x.estado)).length : 0;
+  // La ficha cuenta lo que hay que atender en Seguimiento: sin respuesta, rebotes y respuestas sin tarifa.
+  const sinResponder = d.evento.estado === "abierto" ? seguimiento(d, ctx.hoy).filter((x) => x.estado !== "declino" && x.estado !== "oferto").length : 0;
   const pestanas: PestanaEvento[] = [
     // Montada siempre: lee sola los correos nuevos y da el número de la ficha.
     ...(actual === "ofertas" ? [{ clave: "respuestas", titulo: "Respuestas por correo", cuenta: porRevisar, siempre: true, contenido: <LecturaIA d={d} accion={accion} advertenciaReal={ADVERTENCIA_REAL(s, d)} abrir={respuesta} alAbrir={quitarRespuesta} alContar={setPorRevisar} /> }] : []),
