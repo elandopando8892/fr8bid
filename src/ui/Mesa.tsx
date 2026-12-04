@@ -282,7 +282,7 @@ export function Mesa({ id }: { id: string }) {
             </div>
           ) : (
             <div className="siguiente">
-              {r.actual ? (
+              {r.actual || r.siguiente.urgente ? (
                 <span className="fila-icono">
                   <I.Reloj size={16} />
                   <span>{r.siguiente.quien === "Carriers" ? "Esperando a los carriers" : r.siguiente.quien === "Sistema" ? "Esperando a Loads" : `Le toca al ${r.siguiente.quien}`}: <b>{r.siguiente.accion}</b></span>

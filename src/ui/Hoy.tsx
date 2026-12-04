@@ -106,7 +106,7 @@ function porQue(e: ResumenEvento, hoy: string): string {
   const urgencia = urgenciaDePlazo(e.estado, e.plazo, hoy);
   if (s === ACCION_CIERRA_HOY) return `Cierra hoy con ${plural(e.ofertas, "oferta")}. Compara por ruta y cierra a ofertas para adjudicar.`;
   if (s === ACCION_INVITAR_URGENTE) return urgencia === "hoy" ? "Cierra hoy y no hay ningún carrier invitado. Invita a los revisados desde la página del evento." : `El plazo venció el ${fecha(e.plazo)} sin carriers invitados. Invítalos o archívalo.`;
-  if (s === ACCION_INSISTIR) return "Cierra hoy y no ha llegado ninguna oferta. Mira en Seguimiento a quién se le puede insistir, o archívalo.";
+  if (s === ACCION_INSISTIR) return "Cierra hoy y no ha llegado ninguna oferta. Abre el evento para ver qué falta: invitar, insistir o archivar.";
   if (s === ACCION_SIN_OFERTAS && urgencia === "vencido") return `El plazo venció el ${fecha(e.plazo)} sin ofertas. Archívalo para sacarlo de tu lista.`;
   if (s === "Cerrar a ofertas" && urgencia === "vencido") return `El plazo venció el ${fecha(e.plazo)} con ${plural(e.ofertas, "oferta")}. Ciérralo a ofertas para adjudicar.`;
   if (s === ACCION_SIN_OFERTAS) return "Cerró sin ofertas: no hay nada que adjudicar ni entregar. Archívalo para sacarlo de tu lista.";
