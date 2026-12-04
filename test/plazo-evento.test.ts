@@ -56,6 +56,9 @@ describe("cambiar el plazo desde la página del evento", () => {
   it("solo hacia adelante y después de hoy", async () => {
     expect(await correr(plazo(HOY, "2026-12-10"), det({}))).toMatchObject({ status: 409, escrito: undefined });
     expect(await correr(plazo("2026-12-08", "2026-12-10"), det({}))).toMatchObject({ status: 409, escrito: undefined });
+    for (const mala of ["2026-99-99", "2027-02-29", "2026-12-32", "2026-12-1"])
+      expect(await correr(plazo(mala, "2026-12-10"), det({}))).toMatchObject({ status: 409, escrito: undefined });
+    expect(await correr(plazo("2028-02-29", "2026-12-10"), det({}))).toMatchObject({ status: 200 });
   });
 
   it("la página usa la misma regla que el servidor", () => {
