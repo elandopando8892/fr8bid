@@ -2,9 +2,10 @@
 // Mapposa y O-I cerraban ese día y la página pedía «Enviar las invitaciones» o «Esperar ofertas».
 import { describe, expect, it } from "vitest";
 import { recorrido, urgenciaDePlazo, type Contexto } from "../src/dominio/recorrido";
+import { resumenes } from "../src/cliente/mapear";
 import type { Detalle, ResumenEvento } from "../src/dominio/tipos";
 import { ACCION_CIERRA_HOY, ACCION_INSISTIR, ACCION_INVITAR_URGENTE, botonFila, grupoDe, porUrgenciaEn, quePasa, siguiente } from "../src/ui/eventosVista";
-import { ACCION_SIN_OFERTAS, ACCION_HOY_SIN_OFERTAS, ACCION_VENCIDO_SIN_OFERTAS } from "../src/dominio/recorrido";
+import { ACCION_SIN_OFERTAS, ACCION_HOY_SIN_OFERTAS } from "../src/dominio/recorrido";
 import { tarjetaSinEvento } from "../src/ui/Hoy";
 
 const HOY = "2026-12-04";
@@ -17,9 +18,9 @@ const ev = (x: Partial<ResumenEvento>): ResumenEvento => ({ id: "e", folio: "RFx
 const f = (iso: string | null) => iso ?? "—";
 
 describe("urgencia del plazo", () => {
-  it("solo los abiertos con plazo hoy o vencido", () => {
+  it("solo los abiertos con plazo hoy (el vencido ya llega como cerrado)", () => {
     expect(urgenciaDePlazo("abierto", "2026-12-04T23:59:00Z", HOY)).toBe("hoy");
-    expect(urgenciaDePlazo("abierto", "2026-12-01", HOY)).toBe("vencido");
+    expect(urgenciaDePlazo("abierto", "2026-12-01", HOY)).toBeNull();
     expect(urgenciaDePlazo("abierto", "2026-12-05", HOY)).toBeNull();
     expect(urgenciaDePlazo("cerrado", "2026-12-01", HOY)).toBeNull();
     expect(urgenciaDePlazo("abierto", null, HOY)).toBeNull();
@@ -36,19 +37,22 @@ describe("página del evento: el reloj manda", () => {
     expect(r.siguiente.clave).toBe("cierre");
     expect(r.siguiente.porque).toMatch(/cierra a ofertas/);
   });
-  it("vencido sin ofertas: archivar desde Ofertas, sin prometer extender (no hay ese control en la página)", () => {
-    const r = recorrido(detalle("2026-12-01", [part("a"), part("b")]), ctx());
-    expect(r.siguiente.accion).toBe(ACCION_VENCIDO_SIN_OFERTAS);
-    expect(r.siguiente.clave).toBe("ofertas");
-    expect(r.siguiente.porque).toMatch(/Archívalo/);
-    expect(r.siguiente.porque).not.toMatch(/extiend/i);
+  it("con datos reales, un abierto con plazo pasado llega cerrado y sigue el flujo de siempre", () => {
+    const fila = { id: "x", rfx_id: "RFx-S", name: "[Sintético] Vencido", customer: "[Sintético]", status: "open", due_date: "2026-12-01", bid_count: 0, invitation_count: 3 };
+    const [vencido] = resumenes({ rows: [fila] }, HOY);
+    expect(vencido.estado).toBe("cerrado");
+    expect(siguiente(vencido, HOY).accion).toBe(ACCION_SIN_OFERTAS);
+    const [hoy] = resumenes({ rows: [{ ...fila, due_date: HOY }] }, HOY);
+    expect(hoy.estado).toBe("abierto");
+    expect(siguiente(hoy, HOY).accion).toBe(ACCION_INSISTIR);
   });
-  it("cierra hoy sin ofertas: insistir desde Seguimiento", () => {
+  it("cierra hoy sin ofertas: Seguimiento y archivar, sin prometer extender (no hay ese control)", () => {
     const r = recorrido(detalle(HOY, [part("a"), part("b")]), ctx());
     expect(r.siguiente.accion).toBe("Cierra hoy sin ofertas");
     expect(r.siguiente.clave).toBe("ofertas");
     expect(r.siguiente.porque).toMatch(/Seguimiento/);
     expect(r.siguiente.porque).toMatch(/archívalo/);
+    expect(r.siguiente.porque).not.toMatch(/extiend/i);
     expect(r.siguiente.porque).not.toMatch(/extiend/i);
   });
   it("todos declinaron y cierra hoy: paso urgente visible, Seguimiento y archivar (no promete insistir)", () => {
@@ -80,13 +84,10 @@ describe("Hoy y Eventos: mismo criterio", () => {
     expect(botonFila(e, HOY)).toBe("Revisar 31 ofertas");
     expect(quePasa(e, f, HOY)).toBe("31 ofertas de 344 invitaciones · cierra hoy.");
   });
-  it("sin ofertas: hoy se insiste, vencido se archiva (acciones que la página ofrece); vencido con ofertas es cerrar", () => {
+  it("cierra hoy sin ofertas: la fila dice el hecho y solo lleva a revisar", () => {
     expect(siguiente(ev({ ofertas: 0 }), HOY).accion).toBe(ACCION_INSISTIR);
+    expect(ACCION_INSISTIR).toBe("Cierra hoy sin ofertas");
     expect(botonFila(ev({ ofertas: 0 }), HOY)).toBe("Revisar");
-    expect(siguiente(ev({ ofertas: 0, plazo: "2026-12-01" }), HOY).accion).toBe(ACCION_SIN_OFERTAS);
-    expect(botonFila(ev({ ofertas: 0, plazo: "2026-12-01" }), HOY)).toBe("Archivar");
-    expect(siguiente(ev({ ofertas: 2, plazo: "2026-12-01" }), HOY).accion).toBe("Cerrar a ofertas");
-    expect(quePasa(ev({ ofertas: 2, plazo: "2026-12-01" }), f, HOY)).toBe("2 ofertas de 4 invitaciones · el plazo venció el 2026-12-01.");
   });
   it("sin invitaciones ni ofertas sigue tocando invitar, aunque cierre hoy", () => {
     const sinInvitar = ev({ participaciones: 0 });

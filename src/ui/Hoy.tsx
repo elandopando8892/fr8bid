@@ -103,12 +103,9 @@ const detalleRutas = (e: ResumenEvento) => {
 
 function porQue(e: ResumenEvento, hoy: string): string {
   const s = siguiente(e, hoy).accion;
-  const urgencia = urgenciaDePlazo(e.estado, e.plazo, hoy);
   if (s === ACCION_CIERRA_HOY) return `Cierra hoy con ${plural(e.ofertas, "oferta")}. Compara por ruta y cierra a ofertas para adjudicar.`;
-  if (s === ACCION_INVITAR_URGENTE) return urgencia === "hoy" ? "Cierra hoy y no hay ningún carrier invitado. Invita a los revisados desde la página del evento." : `El plazo venció el ${fecha(e.plazo)} sin carriers invitados. Invítalos o archívalo.`;
+  if (s === ACCION_INVITAR_URGENTE) return "Cierra hoy y no hay ningún carrier invitado. Invita a los revisados desde la página del evento.";
   if (s === ACCION_INSISTIR) return "Cierra hoy y no ha llegado ninguna oferta. Abre el evento para ver qué falta: invitar, insistir o archivar.";
-  if (s === ACCION_SIN_OFERTAS && urgencia === "vencido") return `El plazo venció el ${fecha(e.plazo)} sin ofertas. Archívalo para sacarlo de tu lista.`;
-  if (s === "Cerrar a ofertas" && urgencia === "vencido") return `El plazo venció el ${fecha(e.plazo)} con ${plural(e.ofertas, "oferta")}. Ciérralo a ofertas para adjudicar.`;
   if (s === ACCION_SIN_OFERTAS) return "Cerró sin ofertas: no hay nada que adjudicar ni entregar. Archívalo para sacarlo de tu lista.";
   if (s === "Adjudicar y entregar") return `Cerrado a ofertas con ${plural(e.ofertas, "oferta")}. Elige primario y respaldo por ruta y entrégalo a Rateware.`;
   if (s === "Cerrar a ofertas") return `Ya llegaron todas las ofertas (${e.ofertas} de ${e.participaciones} invitaciones por ruta). Puedes cerrar antes del plazo.`;

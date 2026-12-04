@@ -5,13 +5,13 @@ import type { EstadoEvento, ResumenEvento } from "../dominio/tipos";
 
 export type Siguiente = { accion: string; quien: "Administrador" | "Carriers" | "—" };
 
-// Abierto con el plazo hoy o vencido (4-dic): le toca al Administrador revisar
+// Abierto con el plazo hoy (4-dic): le toca al Administrador revisar
 // y cerrar; sin ofertas, revisar seguimiento hoy o archivar si ya venció. Solo acciones que
 // la página del evento ofrece. Mismo criterio que la página del evento.
 export const ACCION_CIERRA_HOY = "Revisar antes del cierre";
 // El resumen no sabe quién declinó ni a quién se puede insistir: la fila solo
 // lleva a revisar; la página del evento dice qué se puede hacer.
-export const ACCION_INSISTIR = "Revisar el evento sin ofertas";
+export const ACCION_INSISTIR = "Cierra hoy sin ofertas";
 export const ACCION_INVITAR_URGENTE = "Invitar antes del cierre";
 
 // Igual que la página del evento: abierto con todas las ofertas dentro ya no
@@ -120,7 +120,7 @@ export function cuantasRutas(e: ResumenEvento): number {
 // Fila de Eventos (rediseño 25-nov): una frase de qué pasa y un solo botón.
 export function quePasa(e: ResumenEvento, fecha: (iso: string | null) => string, hoy?: string): string {
   const urgencia = urgenciaDePlazo(e.estado, e.plazo, hoy);
-  const cierra = urgencia === "hoy" ? "cierra hoy" : urgencia === "vencido" ? `el plazo venció el ${fecha(e.plazo)}` : `cierra ${fecha(e.plazo)}`;
+  const cierra = urgencia ? "cierra hoy" : `cierra ${fecha(e.plazo)}`;
   const ofertas = `${e.ofertas.toLocaleString("es-MX")} ${e.ofertas === 1 ? "oferta" : "ofertas"}`;
   switch (e.estado) {
     case "borrador":

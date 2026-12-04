@@ -417,7 +417,8 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
   // lo que sigue es archivarlo, igual que dicen Hoy y Eventos.
   if (actual?.clave === "adjudicar" && respondieron.length === 0) siguiente.accion = ACCION_SIN_OFERTAS;
   // El reloj manda (4-dic, comparación con Fr8Link): abierto con el plazo hoy o
-  // vencido, lo urgente es decidir antes del cierre, no invitar ni esperar.
+  // (abierto con plazo pasado ya llega como «cerrado» desde el mapeador), lo
+  // urgente es decidir antes del cierre, no invitar ni esperar.
   // Mapposa y O-I cerraban ese día y la página pedía «Enviar las invitaciones».
   // Sin nadie invitado y sin ofertas, lo urgente sigue siendo invitar: no hay a
   // quién insistir y Seguimiento estaría vacío.
@@ -431,30 +432,25 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
     // Solo acciones que la página ofrece: cerrar (Ofertas), insistir
     // (Seguimiento) o archivar (Ofertas, junto a la comparación). Extender el plazo no está en la página.
     siguiente.clave = n ? "cierre" : "ofertas";
-    siguiente.accion = urgencia === "hoy"
-      ? n ? `Cierra hoy: revisa ${cuenta(n, "oferta")}` : ACCION_HOY_SIN_OFERTAS
-      : n ? `El plazo venció: revisa ${cuenta(n, "oferta")}` : ACCION_VENCIDO_SIN_OFERTAS;
+    siguiente.accion = n ? `Cierra hoy: revisa ${cuenta(n, "oferta")}` : ACCION_HOY_SIN_OFERTAS;
     siguiente.porque = n
       ? "Compara por ruta y cierra a ofertas para adjudicar."
-      : urgencia === "hoy"
-        ? "Mira en Seguimiento a quién todavía se le puede insistir; si nadie va a cotizar, archívalo aquí."
-        : "Archívalo para sacarlo de tus listas; rutas y borradores se quedan como están.";
+      : "Mira en Seguimiento a quién todavía se le puede insistir; si nadie va a cotizar, archívalo aquí.";
   }
   return { pasos, actual, siguiente, entregaConfirmada: confirmada };
 }
 
-// Abierto con el plazo hoy («hoy») o ya pasado («vencido»). Mismo criterio en
+// Abierto con el plazo hoy. El plazo pasado no cuenta: mapear.ts ya entrega ese
+// evento como «cerrado» (la liga no acepta versiones). Mismo criterio en
 // Hoy, Eventos y la página del evento. Las fechas son AAAA-MM-DD de Ciudad de México.
-export function urgenciaDePlazo(estado: string, plazo: string | null | undefined, hoy: string | undefined): "hoy" | "vencido" | null {
+export function urgenciaDePlazo(estado: string, plazo: string | null | undefined, hoy: string | undefined): "hoy" | null {
   if (estado !== "abierto" || !plazo || !hoy) return null;
   const dia = plazo.slice(0, 10);
-  return dia === hoy ? "hoy" : dia < hoy ? "vencido" : null;
+  return dia === hoy ? "hoy" : null;
 }
 
 // Mismo texto en Hoy, Eventos y la página del evento.
 export const ACCION_SIN_OFERTAS = "Archivar el evento";
-// Abierto, plazo vencido y nada llegó: la página del evento muestra «Archivar» en Ofertas.
-export const ACCION_VENCIDO_SIN_OFERTAS = "El plazo venció sin ofertas";
 // Abierto, cierra hoy y nada llegó: Seguimiento abierto y «Archivar» a la mano.
 export const ACCION_HOY_SIN_OFERTAS = "Cierra hoy sin ofertas";
 
