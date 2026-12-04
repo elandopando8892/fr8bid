@@ -422,23 +422,23 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
   // Sin nadie invitado y sin ofertas, lo urgente sigue siendo invitar: no hay a
   // quién insistir y Seguimiento estaría vacío.
   const urgencia = urgenciaDePlazo(evento.estado, evento.plazo, ctx.hoy);
-  if (urgencia && (respondieron.length > 0 || invitadas > 0)) {
+  // Si aún hay carriers por invitar, invitar sigue siendo el paso (y cubre más).
+  if (urgencia && (respondieron.length > 0 || (invitadas > 0 && porInvitar === 0))) {
     const n = respondieron.length;
-    // ¿Queda alguien a quien insistir? Si todos los invitados declinaron, Seguimiento
-    // ya no les prepara intentos: lo realizable es archivar.
-    const pendientes = carriers(todas.filter((p) => p.estado !== "preseleccionada" && p.estado !== "declino" && !versionVigente(p)));
     siguiente.quien = "Administrador";
     siguiente.teToca = ctx.rol === "admin";
     siguiente.urgente = true;
     // Solo acciones que la página ofrece: cerrar (Ofertas), insistir
     // (Seguimiento) o archivar (Ofertas, junto a la comparación). Extender el plazo no está en la página.
     siguiente.clave = n ? "cierre" : "ofertas";
-    siguiente.accion = !n && !pendientes ? ACCION_TODOS_DECLINARON : urgencia === "hoy"
+    siguiente.accion = urgencia === "hoy"
       ? n ? `Cierra hoy: revisa ${cuenta(n, "oferta")}` : ACCION_HOY_SIN_OFERTAS
       : n ? `El plazo venció: revisa ${cuenta(n, "oferta")}` : ACCION_VENCIDO_SIN_OFERTAS;
     siguiente.porque = n
       ? "Compara por ruta y cierra a ofertas para adjudicar."
-      : urgencia === "hoy" && pendientes ? "Insiste a los invitados desde Seguimiento antes de que cierre." : "Archívalo para sacarlo de tus listas; rutas y borradores se quedan como están.";
+      : urgencia === "hoy"
+        ? "Mira en Seguimiento a quién todavía se le puede insistir; si nadie va a cotizar, archívalo aquí."
+        : "Archívalo para sacarlo de tus listas; rutas y borradores se quedan como están.";
   }
   return { pasos, actual, siguiente, entregaConfirmada: confirmada };
 }
@@ -455,9 +455,7 @@ export function urgenciaDePlazo(estado: string, plazo: string | null | undefined
 export const ACCION_SIN_OFERTAS = "Archivar el evento";
 // Abierto, plazo vencido y nada llegó: la página del evento muestra «Archivar» en Ofertas.
 export const ACCION_VENCIDO_SIN_OFERTAS = "El plazo venció sin ofertas";
-// Abierto con el plazo encima, sin ofertas y sin nadie por contestar: archivar.
-export const ACCION_TODOS_DECLINARON = "Todos los invitados declinaron";
-// Abierto, cierra hoy y nada llegó: insistir desde la pestaña Seguimiento.
+// Abierto, cierra hoy y nada llegó: Seguimiento abierto y «Archivar» a la mano.
 export const ACCION_HOY_SIN_OFERTAS = "Cierra hoy sin ofertas";
 
 function siguientePaso(actual: Paso | null, rol: Rol): Recorrido["siguiente"] {

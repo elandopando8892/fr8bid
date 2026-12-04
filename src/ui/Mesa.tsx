@@ -28,7 +28,6 @@ import {
   type Contexto,
   ACCION_SIN_OFERTAS,
   ACCION_HOY_SIN_OFERTAS,
-  ACCION_TODOS_DECLINARON,
   ACCION_VENCIDO_SIN_OFERTAS
 } from "../dominio/recorrido";
 import { audienciaInvitacion, estadoRevision, MOTIVO_OMISION, resumenOmisiones } from "../dominio/revision";
@@ -174,7 +173,7 @@ export function Mesa({ id }: { id: string }) {
   const audiencia = audienciaInvitacion(d);
   const sumarCarriers = d.evento.estado === "abierto" && (rutasSinProfundidad(d).length > 0 || audiencia.aptas.length + audiencia.omitidas.length > 0);
   const verInvitacion = actual === "carriers" || (actual === "ofertas" && sumarCarriers);
-  const sinOfertasPorArchivar = actual === "ofertas" && [ACCION_SIN_OFERTAS, ACCION_VENCIDO_SIN_OFERTAS, ACCION_TODOS_DECLINARON].includes(r.siguiente.accion) && ctx.rol === "admin";
+  const sinOfertasPorArchivar = actual === "ofertas" && [ACCION_SIN_OFERTAS, ACCION_VENCIDO_SIN_OFERTAS, ACCION_HOY_SIN_OFERTAS].includes(r.siguiente.accion) && ctx.rol === "admin";
 
   const accion = async <T,>(f: () => Promise<T>, ok?: string | ((r: T) => string)) => {
     setAvisoMsg(null);
@@ -275,7 +274,7 @@ export function Mesa({ id }: { id: string }) {
               <div>
                 <button className="btn-primario" onClick={() => {
                   if (destino !== actual) setVista(destino);
-                  // Insistir vive en Seguimiento: se abre aunque haya otra pestaña a la vista.
+                  // Seguimiento dice a quién se puede insistir: se abre aunque haya otra pestaña a la vista.
                   if (r.siguiente.accion === ACCION_HOY_SIN_OFERTAS) setPestana("seguimiento");
                   requestAnimationFrame(() => document.getElementById("paso-actual")?.scrollIntoView({ block: "start", behavior: "smooth" }));
                 }}>Ir al paso <I.Flecha size={15} /></button>

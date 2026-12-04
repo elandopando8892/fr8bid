@@ -6,10 +6,12 @@ import type { EstadoEvento, ResumenEvento } from "../dominio/tipos";
 export type Siguiente = { accion: string; quien: "Administrador" | "Carriers" | "—" };
 
 // Abierto con el plazo hoy o vencido (4-dic): le toca al Administrador revisar
-// y cerrar; sin ofertas, insistir hoy o archivar si ya venció. Solo acciones que
+// y cerrar; sin ofertas, revisar seguimiento hoy o archivar si ya venció. Solo acciones que
 // la página del evento ofrece. Mismo criterio que la página del evento.
 export const ACCION_CIERRA_HOY = "Revisar antes del cierre";
-export const ACCION_INSISTIR = "Insistir antes del cierre";
+// El resumen no sabe quién declinó ni a quién se puede insistir: la fila solo
+// lleva a revisar; la página del evento dice qué se puede hacer.
+export const ACCION_INSISTIR = "Revisar el evento sin ofertas";
 export const ACCION_INVITAR_URGENTE = "Invitar antes del cierre";
 
 // Igual que la página del evento: abierto con todas las ofertas dentro ya no
@@ -144,7 +146,7 @@ export function botonFila(e: ResumenEvento, hoy?: string): string {
     case ACCION_CIERRA_HOY:
       return `Revisar ${e.ofertas.toLocaleString("es-MX")} ${e.ofertas === 1 ? "oferta" : "ofertas"}`;
     case ACCION_INSISTIR:
-      return "Insistir";
+      return "Revisar";
     case "Publicar e invitar":
     case ACCION_INVITAR_URGENTE:
       return "Invitar";
