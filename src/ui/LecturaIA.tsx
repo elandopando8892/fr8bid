@@ -112,7 +112,7 @@ function aFilas(d: Detalle, l: Lectura, carrierId: string, previa: LecturaGuarda
 }
 
 // abrir: correo que llega de la bandeja (?respuesta=…); alAbrir lo quita de la dirección una vez atendido.
-export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }: { d: Detalle; accion: Accion; advertenciaReal: string; abrir?: string | null; alAbrir?: () => void }) {
+export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir, alContar }: { d: Detalle; accion: Accion; advertenciaReal: string; abrir?: string | null; alAbrir?: () => void; alContar?: (porRevisar: number) => void }) {
   const s = useSesion();
   const [abierto, setAbierto] = useState(false);
   const [carrierId, setCarrierId] = useState("");
@@ -143,6 +143,9 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
   const carriers = new Map<string, string>();
   for (const r of d.rutas) for (const p of r.participaciones) if (capturable(r, p)) carriers.set(p.carrierId, p.carrier);
   const puedeLeer = s.rol !== "viewer" && ["abierto", "cerrado"].includes(d.evento.estado);
+  // La página del evento muestra este número en la ficha «Respuestas» (4-dic).
+  const cuantasPorRevisar = puedeLeer ? lecturasPorRevisar(leidas, carriers).length : 0;
+  useEffect(() => { alContar?.(cuantasPorRevisar); }, [cuantasPorRevisar]);
 
   // Deja la respuesta lista para todo el equipo. Si el servidor no contesta, queda pendiente en este
   // navegador y se reintenta al volver a abrir el evento. false = el servidor no la tiene (la leyó

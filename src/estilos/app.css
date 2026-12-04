@@ -726,3 +726,50 @@ button.pill:hover { filter: brightness(0.96); }
 /* El botón de la fila dice cuántas ofertas revisar: cabe en una línea. */
 .lista-eventos .fila-evento-accion a { white-space: nowrap; padding-inline: 14px; }
 @media (min-width: 1101px) { .lista-eventos:not(.lista-respuestas) .fila-evento { grid-template-columns: minmax(0, 2fr) 150px minmax(0, 1.4fr) minmax(150px, max-content); } }
+
+
+/* ───── 4-dic, concepto A «un paso, una pantalla» ─────
+   La página del evento deja una sola decisión a la vista: pasos compactos,
+   fichas con número que abren un panel lateral y una ruta a la vez. */
+.riel.compacto { padding: 10px 14px; }
+.riel.compacto ol { gap: 4px; }
+.riel.compacto .paso > button { padding: 4px 6px; gap: 6px; }
+.riel.compacto .marca-paso { width: 26px; height: 26px; font-size: 12px; }
+.riel.compacto .paso b { font-size: 13px; font-weight: 600; }
+.riel.compacto .paso:not(.visto) b { color: var(--muted); font-weight: 500; }
+.riel.compacto .paso small { display: none; }
+.riel.compacto .paso.visto small { display: block; }
+.pestanas-evento { margin: 0; display: block; }
+.fichas-evento { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.ficha { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.ficha:hover { border-color: var(--grey); }
+.ficha b { font-family: var(--mono); font-size: 13px; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: #fff; text-align: center; }
+.ficha.activa { background: var(--ink); border-color: var(--ink); color: #fff; }
+.panel-lateral-fondo { position: fixed; inset: 0; background: rgba(20, 18, 16, 0.38); z-index: 40; animation: fundido 0.16s ease-out; }
+.panel-lateral { position: fixed; top: 0; right: 0; bottom: 0; width: min(720px, 100vw); z-index: 41; background: var(--bg, #f4f3f1); box-shadow: -12px 0 40px rgba(0, 0, 0, 0.18); display: flex; flex-direction: column; animation: entra-lateral 0.2s ease-out; }
+.panel-lateral[hidden] { display: none; }
+.panel-lateral-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.panel-lateral-cabecera h2 { margin: 0; font-size: 18px; }
+.panel-lateral-cuerpo { flex: 1; overflow-y: auto; padding: 16px 18px 28px; display: grid; gap: 12px; align-content: start; }
+@keyframes entra-lateral { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes fundido { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .panel-lateral, .panel-lateral-fondo { animation: none; } }
+.ceja-ruta { margin: 0 0 2px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.ruta-vista > .fila h2 { font-size: 22px; }
+.mas-ruta { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.mas-ruta > summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+.mas-ruta[open] > summary { margin-bottom: 8px; }
+.resumen-evento[hidden] { display: none; }
+.pasar-ruta { position: sticky; bottom: 0; padding: 10px 0; background: linear-gradient(to top, var(--bg, #f4f3f1) 70%, transparent); z-index: 5; }
+@media (max-width: 860px) {
+  .riel.compacto .paso:not(.visto) b { display: none; }
+  .ruta-vista > .fila h2 { font-size: 19px; }
+  .pasar-ruta { bottom: 64px; }
+}
+.panel-lateral { width: min(880px, 100vw); }
+.panel-lateral-cuerpo > div { min-width: 0; overflow-x: auto; }
+@media (max-width: 860px) {
+  .fichas-evento { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; }
+  .fichas-evento::-webkit-scrollbar { display: none; }
+  .ficha { flex: none; }
+}

@@ -236,6 +236,15 @@ export function puedeAdjudicar(candados: Candado[], confirmaVigencia: boolean): 
 // salta en silencio a una más cara.
 export type PropuestaPrimario = { ruta: Ruta; p: Participacion; motivo?: undefined } | { ruta: Ruta; p: null; motivo: string };
 
+// Qué se ve al abrir Ofertas con varias rutas (concepto A, 4-dic): «todas» es
+// el resumen, donde está el lote; si no hay al menos dos rutas que se puedan
+// adjudicar de un jalón, la primera ruta por decidir que tenga ofertas.
+export function vistaInicialOfertas(detalle: Detalle, ctx: Contexto): string {
+  const lote = detalle.evento.estado === "cerrado" && ctx.rol === "admin" ? propuestaPrimarios(detalle, ctx).filter((x) => x.p).length : 0;
+  if (lote >= 2) return "todas";
+  return (detalle.rutas.find((r) => !rutaDecidida(r) && conOferta(r).length > 0) ?? detalle.rutas[0])?.id ?? "todas";
+}
+
 export function propuestaPrimarios(detalle: Detalle, ctx: Contexto): PropuestaPrimario[] {
   return detalle.rutas
     .filter((ruta) => !rutaDecidida(ruta))

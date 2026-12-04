@@ -16,6 +16,7 @@ import {
   hoyMexico,
   primario,
   propuestaPrimarios,
+  vistaInicialOfertas,
   puedeAdjudicar,
   recorrido,
   revisarCondiciones,
@@ -90,8 +91,9 @@ export function Mesa({ id }: { id: string }) {
   const [entrega, setEntrega] = useState<EntregaLocal>(SIN_ENTREGA);
   const [recibo, setRecibo] = useState<Recibo | null>(null);
   const [vista, setVista] = useState<ClaveEtapa | null>(null);
-  // Pestaña abierta abajo (Seguimiento, Sumar carriers, Contactos, Fr8Desk); null = la de omisión.
+  // Ficha abierta en el panel lateral (Respuestas, Seguimiento, Sumar carriers, Contactos, Fr8Desk); null = la de omisión.
   const [pestana, setPestana] = useState<string | null>(null);
+  const [porRevisar, setPorRevisar] = useState(0);
   const [aviso, setAvisoMsg] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
   const actualPrevio = useRef<string | null>(null);
   const secuencia = useRef(0);
@@ -199,13 +201,19 @@ export function Mesa({ id }: { id: string }) {
   const destino: ClaveEtapa = r.siguiente.clave ? etapaDe(r.siguiente.clave) : etapaActual;
   // Pestañas de apoyo: solo las que aplican a la etapa a la vista. Contactos ya no
   // se abre solo (listaba cada carrier del evento dentro de la página).
+  const quitarRespuesta = () => setParametros((p) => { const next = new URLSearchParams(p); next.delete("respuesta"); return next; }, { replace: true });
+  const sinResponder = d.evento.estado === "abierto" ? seguimiento(d, ctx.hoy).filter((x) => esperaRespuesta(x.estado)).length : 0;
   const pestanas: PestanaEvento[] = [
-    ...(actual === "ofertas" && d.evento.estado === "abierto" ? [{ clave: "seguimiento", titulo: "Seguimiento", contenido: <PanelSeguimiento d={d} ctx={ctx} accion={accion} /> }] : []),
+    // Montada siempre: lee sola los correos nuevos y da el número de la ficha.
+    ...(actual === "ofertas" ? [{ clave: "respuestas", titulo: "Respuestas por correo", cuenta: porRevisar, siempre: true, contenido: <LecturaIA d={d} accion={accion} advertenciaReal={ADVERTENCIA_REAL(s, d)} abrir={respuesta} alAbrir={quitarRespuesta} alContar={setPorRevisar} /> }] : []),
+    ...(actual === "ofertas" && d.evento.estado === "abierto" ? [{ clave: "seguimiento", titulo: "Seguimiento", cuenta: sinResponder, contenido: <PanelSeguimiento d={d} ctx={ctx} accion={accion} /> }] : []),
     ...(actual === "ofertas" && sumarCarriers ? [{ clave: "sumar", titulo: "Sumar carriers", contenido: <><PanelInvitacion {...p} /><MasCarriers {...p} /></> }] : []),
     ...(verInvitacion || parametros.has("contacto") ? [{ clave: "contactos", titulo: "Contactos de carriers", contenido: <ContactosDeMesa detalle={d} actualizar={() => { void leer(); }} /> }] : []),
     { clave: "fr8desk", titulo: "Fr8Desk", contenido: <ReportarFr8Desk eventoId={id} asuntoInicial={`${d.evento.folio} · ${d.evento.nombre}`} /> }
   ];
-  const porOmision = parametros.has("contacto") ? "contactos" : pestanas[0]?.clave === "seguimiento" ? "seguimiento" : "";
+  // Un paso, una pantalla (concepto A, 4-dic): el panel lateral no se abre solo,
+  // salvo que la dirección pida un contacto o una respuesta de la bandeja.
+  const porOmision = parametros.has("contacto") ? "contactos" : respuesta && actual === "ofertas" ? "respuestas" : "";
   // Si la pestaña elegida ya no aplica a esta etapa, vuelve la de omisión.
   const pestanaAbierta = pestana === "" ? "" : pestana && pestanas.some((x) => x.clave === pestana) ? pestana : porOmision;
   const claveIntento = "fr8bid.adjudicacion:" + JSON.stringify([id, contexto]);
@@ -215,7 +223,7 @@ export function Mesa({ id }: { id: string }) {
       const contactosContexto = contextoDeContactos(id, s);
       setParametros(p => { const next = new URLSearchParams(p); if (location.state?.contactosContexto !== contactosContexto) next.delete("contactoFiltro"); next.set("contacto", empresa); return next; },
         { replace: true, state: { ...(typeof location.state === "object" && location.state ? location.state : {}), contactosContexto } });
-      setPestana("contactos"); requestAnimationFrame(() => document.getElementById("contactos-empresas")?.scrollIntoView({ block: "start" }));
+      setPestana("contactos");
     }}>
     <section className="pagina-evento">
       <header className="cabecera">
@@ -239,22 +247,15 @@ export function Mesa({ id }: { id: string }) {
       {aviso && <div className={aviso.tipo === "ok" ? "estado estado-ok" : "estado estado-error"} role="status">{aviso.texto}</div>}
 
       <div className="mesa">
-        <nav className="riel" aria-label="Recorrido">
+        <nav className="riel compacto" aria-label="Recorrido">
           <ol>
             {etapas.map((e) => (
               <li key={e.clave} className={`paso paso-${e.estado} ${actual === e.clave ? "visto" : ""}`}>
-                <button onClick={() => setVista(e.clave)} aria-current={actual === e.clave ? "step" : undefined}>
+                <button onClick={() => setVista(e.clave)} aria-current={actual === e.clave ? "step" : undefined} title={e.pasos.length > 1 ? e.pasos.map((x) => `${x.estado === "hecho" ? "✓ " : ""}${x.titulo}`).join(" · ") : e.titulo}>
                   <span className="marca-paso">{e.estado === "hecho" ? "✓" : e.n}</span>
                   <span>
                     <b>{e.titulo}</b>
                     {e.estado === "actual" && <small>{e.foco.detalle}</small>}
-                    {e.pasos.length > 1 && e.estado === "actual" && (
-                      <span className="subpasos">
-                        {e.pasos.map((x) => (
-                          <span key={x.clave} className={`subpaso sub-${x.estado}`}>{x.estado === "hecho" ? "✓ " : ""}{x.titulo}</span>
-                        ))}
-                      </span>
-                    )}
                   </span>
                 </button>
               </li>
@@ -265,7 +266,7 @@ export function Mesa({ id }: { id: string }) {
         <div className="centro">
           {/* Siguiente paso como Fr8Link (4-dic): tarjeta oscura con un solo botón
               cuando te toca; una línea tranquila cuando se espera a otros. */}
-          {(r.actual || r.siguiente.urgente) && r.siguiente.teToca ? (
+          {(r.actual || r.siguiente.urgente) && r.siguiente.teToca && destino === actual && r.siguiente.accion !== ACCION_HOY_SIN_OFERTAS ? null : (r.actual || r.siguiente.urgente) && r.siguiente.teToca ? (
             <div className={`tarjeta siguiente-paso oscuro en-evento${r.siguiente.urgente ? " urgente" : ""}`}>
               <p className="ceja">Siguiente paso</p>
               <h2>{r.siguiente.accion}</h2>
@@ -276,7 +277,7 @@ export function Mesa({ id }: { id: string }) {
                   // Seguimiento dice a quién se puede insistir: se abre aunque haya otra pestaña a la vista.
                   const aSeguimiento = r.siguiente.accion === ACCION_HOY_SIN_OFERTAS;
                   if (aSeguimiento) setPestana("seguimiento");
-                  requestAnimationFrame(() => document.getElementById(aSeguimiento ? "pestanas-evento" : "paso-actual")?.scrollIntoView({ block: "start", behavior: "smooth" }));
+                  if (!aSeguimiento) requestAnimationFrame(() => document.getElementById("paso-actual")?.scrollIntoView({ block: "start", behavior: "smooth" }));
                 }}>Ir al paso <I.Flecha size={15} /></button>
               </div>
             </div>
@@ -295,6 +296,11 @@ export function Mesa({ id }: { id: string }) {
           )}
           {/* Lo que se decide en esta etapa va arriba; lo de apoyo queda en
               pestañas abajo, como Bitácora y Contratos en Fr8Link (4-dic). */}
+          <PestanasEvento
+            pestanas={pestanas}
+            abierta={pestanaAbierta}
+            onAbrir={(c) => setPestana(c === pestanaAbierta ? "" : c)}
+          />
           <div id="paso-actual" className="etapa-vista">
             {sinOfertasPorArchivar && <AccionesEvento d={d} accion={accion} />}
             {actual === "evento" && <PanelEvento {...p} />}
@@ -306,11 +312,6 @@ export function Mesa({ id }: { id: string }) {
             {actual === "aviso" && <PanelPropuesta d={d} ctx={ctx} accion={accion} />}
             {s.modo === "rateware" && (actual === "evento" || d.evento.estado === "archivado") && ctx.rol === "admin" && !sinOfertasPorArchivar && <AccionesEvento d={d} accion={accion} />}
           </div>
-          <PestanasEvento
-            pestanas={pestanas}
-            abierta={pestanaAbierta}
-            onAbrir={(c) => setPestana(c === pestanaAbierta ? "" : c)}
-          />
           {s.modo === "rateware" && <MasDelEvento id={id} borrador={d.evento.estado === "borrador"} />}
         </div>
       </div>
@@ -373,33 +374,48 @@ function AccionesEvento({ d, accion }: Pick<Props, "d" | "accion">) {
 }
 
 // Las pantallas de Bidware del mismo evento, mientras se integran a la Mesa.
-type PestanaEvento = { clave: string; titulo: string; contenido: JSX.Element };
+type PestanaEvento = { clave: string; titulo: string; contenido: JSX.Element; cuenta?: number; siempre?: boolean };
 
-// Pestañas de apoyo al pie de la página del evento. Una abierta a la vez; tocar
-// la abierta la pliega.
+// Fichas del evento (concepto A, 4-dic): una fila de fichas con su número y un
+// panel lateral que abre una a la vez. La página se queda con una sola decisión.
+// Lo ya abierto sigue montado (oculto) para no perder lo que se estaba escribiendo.
 function PestanasEvento({ pestanas, abierta, onAbrir }: { pestanas: PestanaEvento[]; abierta: string; onAbrir: (clave: string) => void }) {
-  // Las pestañas ya abiertas se quedan montadas (ocultas) para no perder lo que
-  // se estaba escribiendo, por ejemplo un reporte de Fr8Desk a medias.
   const [vistas, setVistas] = useState<string[]>([]);
   useEffect(() => {
     if (abierta && !vistas.includes(abierta)) setVistas((v) => [...v, abierta]);
   }, [abierta, vistas]);
+  const activa = pestanas.find((x) => x.clave === abierta);
+  useEffect(() => {
+    if (!activa) return;
+    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") onAbrir(activa.clave); };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [activa?.clave]);
   return (
     <div className="pestanas-evento" id="pestanas-evento">
-      <div className="pestanas" role="tablist" aria-label="Más del evento">
+      <div className="fichas-evento" role="toolbar" aria-label="Más del evento">
         {pestanas.map((x) => (
-          <button key={x.clave} type="button" role="tab" aria-selected={x.clave === abierta} className={`pestana${x.clave === abierta ? " activa" : ""}`} onClick={() => onAbrir(x.clave)}>
-            {x.titulo}
+          <button key={x.clave} type="button" aria-expanded={x.clave === abierta} aria-controls={`panel-${x.clave}`} className={`ficha${x.clave === abierta ? " activa" : ""}${x.cuenta ? " con-cuenta" : ""}`} onClick={() => onAbrir(x.clave)}>
+            {x.cuenta ? <b>{x.cuenta}</b> : null}{x.titulo}
           </button>
         ))}
       </div>
-      {pestanas
-        .filter((x) => x.clave === abierta || vistas.includes(x.clave))
-        .map((x) => (
-          <div key={x.clave} role="tabpanel" aria-label={x.titulo} hidden={x.clave !== abierta}>
-            {x.contenido}
-          </div>
-        ))}
+      {activa && <div className="panel-lateral-fondo" onClick={() => onAbrir(activa.clave)} aria-hidden />}
+      <aside className="panel-lateral" hidden={!activa} aria-label={activa?.titulo}>
+        <header className="panel-lateral-cabecera">
+          <h2>{activa?.titulo}</h2>
+          <button type="button" className="btn-chico" onClick={() => activa && onAbrir(activa.clave)} aria-label="Cerrar el panel">Cerrar ✕</button>
+        </header>
+        <div className="panel-lateral-cuerpo">
+          {pestanas
+            .filter((x) => x.siempre || x.clave === abierta || vistas.includes(x.clave))
+            .map((x) => (
+              <div key={x.clave} id={`panel-${x.clave}`} role="region" aria-label={x.titulo} hidden={x.clave !== abierta}>
+                {x.contenido}
+              </div>
+            ))}
+        </div>
+      </aside>
     </div>
   );
 }
@@ -1644,9 +1660,6 @@ function CapturaEquipo({ d, ruta, accion }: { d: Detalle; ruta: Ruta; accion: Pr
 function PanelComparar({ d, ctx, accion }: Props) {
   // Borrador que se abrió desde la bandeja de Respuestas (?respuesta=…). Se quita de la dirección
   // una vez atendido para que recargar la página no lo vuelva a abrir.
-  const [parametros, setParametros] = useSearchParams();
-  const respuesta = parametros.get("respuesta");
-  const quitarRespuesta = () => setParametros((p) => { const next = new URLSearchParams(p); next.delete("respuesta"); return next; }, { replace: true });
   const s = useSesion();
   // Con una sola ruta cerrada y sin primario, la mejor oferta llega ya elegida:
   // el formulario de adjudicar aparece sin buscarlo (se puede elegir otra).
@@ -1669,12 +1682,14 @@ function PanelComparar({ d, ctx, accion }: Props) {
   // Varias rutas: una a la vez (rediseño 25-nov), empezando por la primera sin
   // decidir que tenga ofertas. «Ver todas» regresa a la lista completa.
   const varias = d.rutas.length > 1;
-  const [vista, setVista] = useState<string>(() => (d.rutas.find((r) => !rutaDecidida(r) && conOferta(r).length > 0) ?? d.rutas[0])?.id ?? "todas");
+  // Cerrado con dos o más rutas que se pueden adjudicar de un jalón: abre en el
+  // resumen, donde está el lote (menos clics). Si no, en la primera por decidir.
+  const [vista, setVista] = useState<string>(() => vistaInicialOfertas(d, ctx));
   const rutaVista = varias ? d.rutas.find((r) => r.id === vista) : undefined;
   const verRuta = (numero: number) => {
     const r = d.rutas.find((x) => x.numero === numero);
     if (!r) return;
-    if (vista !== "todas") setVista(r.id);
+    setVista(r.id);
     requestAnimationFrame(() => document.getElementById(`ruta-${numero}`)?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
 
@@ -1699,11 +1714,13 @@ function PanelComparar({ d, ctx, accion }: Props) {
           />
         </div>
       )}
-      <LecturaIA d={d} accion={accion} advertenciaReal={ADVERTENCIA_REAL(s, d)} abrir={respuesta} alAbrir={quitarRespuesta} />
       {/* La selección y el motivo del lote empiezan de cero cada vez que el evento cambia de estado (reabrir y volver a cerrar). */}
-      {hayOfertas && <ResumenOfertas key={`${d.evento.id}:${d.evento.estado}`} d={d} ctx={ctx} accion={accion} onVerRuta={verRuta} />}
-      {d.evento.estado === "cerrado" && ctx.rol === "admin" && <CerrarSinAdjudicar d={d} accion={accion} />}
       {varias && <SelectorRutas d={d} vista={rutaVista?.id ?? null} onVista={(id) => setVista(id)} />}
+      {/* Con varias rutas, el resumen (Excel, lote y avisos) es su propia pantalla; sigue montado para no perder el lote. */}
+      <div hidden={!!rutaVista} className="resumen-evento">
+        {hayOfertas && <ResumenOfertas key={`${d.evento.id}:${d.evento.estado}`} d={d} ctx={ctx} accion={accion} onVerRuta={verRuta} />}
+        {d.evento.estado === "cerrado" && ctx.rol === "admin" && <CerrarSinAdjudicar d={d} accion={accion} />}
+      </div>
       {/* Las demás rutas siguen montadas y solo se ocultan: lo que escribiste (motivo, pregunta) no se pierde al cambiar de ruta. */}
       {d.rutas.map((ruta) => {
         const filas = ofertasOrdenadas(ruta);
@@ -1720,9 +1737,12 @@ function PanelComparar({ d, ctx, accion }: Props) {
         const conTransito = filas.some((x) => versionVigente(x)!.transitoDias !== null);
         const declinaron = ruta.participaciones.filter((p) => p.estado === "declino").map((p) => p.carrier);
         const tabla = (
-          <div className="tarjeta" id={`ruta-${ruta.numero}`} hidden={!!rutaVista && rutaVista.id !== ruta.id}>
+          <div className="tarjeta ruta-vista" id={`ruta-${ruta.numero}`} hidden={varias && rutaVista?.id !== ruta.id}>
             <div className="fila">
-              <h2>Ruta {ruta.numero}{d.rutas.length > 1 ? ` · ${ruta.origen} → ${ruta.destino}` : ""}</h2>
+              <div>
+                {varias && <p className="ceja-ruta">Ruta {ruta.numero} de {d.rutas.length}</p>}
+                <h2>{puedeElegir && !prim && filas.length > 0 ? `¿Quién se lleva ${ruta.origen} → ${ruta.destino}?` : varias ? `${ruta.origen} → ${ruta.destino}` : `Ruta ${ruta.numero}`}</h2>
+              </div>
               <span className="tenue">Objetivo {dinero(ruta.objetivo, ruta.moneda)}</span>
             </div>
             {filas.length > 0 && (
@@ -1801,9 +1821,12 @@ function PanelComparar({ d, ctx, accion }: Props) {
                 )}
               </div>
             )}
-            {ctx.rol === "admin" && d.evento.estado === "cerrado" && <RutaDesierta d={d} ruta={ruta} accion={accion} />}
-            {!prim && <CapturaEquipo d={d} ruta={ruta} accion={accion} />}
-            <LigasSimuladas d={d} ruta={ruta} />
+            <details className="mas-ruta">
+              <summary>Más opciones de esta ruta</summary>
+              {ctx.rol === "admin" && d.evento.estado === "cerrado" && <RutaDesierta d={d} ruta={ruta} accion={accion} />}
+              {!prim && <CapturaEquipo d={d} ruta={ruta} accion={accion} />}
+              <LigasSimuladas d={d} ruta={ruta} />
+            </details>
           </div>
         );
         return <Fragment key={ruta.id}>{tabla}</Fragment>;
@@ -1824,10 +1847,10 @@ function SelectorRutas({ d, vista, onVista }: { d: Detalle; vista: string | null
         <b>{hechas} de {plural(total, "ruta")} {decidir ? (hechas === 1 ? "decidida" : "decididas") : "con ofertas"}</b>
         <span className="avance-rutas" aria-hidden><i style={{ width: `${Math.round((hechas / total) * 100)}%` }} /></span>
         <button type="button" className="btn-texto" onClick={() => onVista(vista ? "todas" : (d.rutas.find((r) => !rutaDecidida(r)) ?? d.rutas[0]).id)}>
-          {vista ? "Ver todas las rutas" : "Una ruta a la vez"}
+          {vista ? "Resumen y Excel" : "Ir ruta por ruta"}
         </button>
       </div>
-      {vista && (
+      {(
         <div className="chips-rutas">
           {d.rutas.map((r) => {
             const lista = rutaDecidida(r);

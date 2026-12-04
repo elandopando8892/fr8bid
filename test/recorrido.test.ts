@@ -17,6 +17,7 @@ import {
   diaCorto,
   primario,
   propuestaPrimarios,
+  vistaInicialOfertas,
   puedeAdjudicar,
   recorrido,
   versionMasReciente,
@@ -1641,6 +1642,17 @@ describe("adjudicar en lote", () => {
     await admin.cerrarAOfertas(eventId);
     const d = await admin.detalle(eventId, null);
     expect(propuestaPrimarios(d, ctx("operator")).every((x) => x.p === null)).toBe(true);
+  });
+
+  it("al abrir Ofertas: resumen si hay lote de dos o más rutas; si no, la primera ruta por decidir", async () => {
+    await admin.cerrarAOfertas(eventId);
+    const d = await admin.detalle(eventId, null);
+    const otra = { ...structuredClone(d.rutas[0]), id: "ruta-2", numero: 2 };
+    const dos: Detalle = { ...d, rutas: [d.rutas[0], otra] };
+    expect(vistaInicialOfertas(dos, ctx())).toBe("todas");
+    // El Operador no adjudica: va ruta por ruta.
+    expect(vistaInicialOfertas(dos, ctx("operator"))).toBe(d.rutas[0].id);
+    expect(vistaInicialOfertas(d, ctx())).toBe(d.rutas[0].id);
   });
 });
 
