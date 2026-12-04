@@ -4,7 +4,7 @@ import { ACCION_SIN_OFERTAS, hoyMexico, urgenciaDePlazo } from "../dominio/recor
 import type { ResumenEvento } from "../dominio/tipos";
 import { Desactualizado, EstadoVista, fecha, ir, Liga, plural, Prueba } from "./comun";
 import { useEventosCompartidos } from "./Eventos";
-import { ACCION_CIERRA_HOY, ACCION_INSISTIR, cuantasRutas, folioCorto, grupoDe, nombreEvento, porUrgenciaEn, resumenRutas, shipperAparte, siguiente } from "./eventosVista";
+import { ACCION_CIERRA_HOY, ACCION_INSISTIR, ACCION_INVITAR_URGENTE, cuantasRutas, folioCorto, grupoDe, nombreEvento, porUrgenciaEn, resumenRutas, shipperAparte, siguiente } from "./eventosVista";
 import * as I from "./Iconos";
 import { useSesion } from "./sesion";
 import { useBandeja } from "./Respuestas";
@@ -105,6 +105,7 @@ function porQue(e: ResumenEvento, hoy: string): string {
   const s = siguiente(e, hoy).accion;
   const urgencia = urgenciaDePlazo(e.estado, e.plazo, hoy);
   if (s === ACCION_CIERRA_HOY) return `Cierra hoy con ${plural(e.ofertas, "oferta")}. Compara por ruta y cierra a ofertas para adjudicar.`;
+  if (s === ACCION_INVITAR_URGENTE) return urgencia === "hoy" ? "Cierra hoy y no hay ningún carrier invitado. Invita a los revisados desde la página del evento." : `El plazo venció el ${fecha(e.plazo)} sin carriers invitados. Invítalos o archívalo.`;
   if (s === ACCION_INSISTIR) return "Cierra hoy y no ha llegado ninguna oferta. Insiste a los invitados desde Seguimiento.";
   if (s === ACCION_SIN_OFERTAS && urgencia === "vencido") return `El plazo venció el ${fecha(e.plazo)} sin ofertas. Archívalo para sacarlo de tu lista.`;
   if (s === "Cerrar a ofertas" && urgencia === "vencido") return `El plazo venció el ${fecha(e.plazo)} con ${plural(e.ofertas, "oferta")}. Ciérralo a ofertas para adjudicar.`;

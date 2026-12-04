@@ -3,8 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { recorrido, urgenciaDePlazo, type Contexto } from "../src/dominio/recorrido";
 import type { Detalle, ResumenEvento } from "../src/dominio/tipos";
-import { ACCION_CIERRA_HOY, ACCION_INSISTIR, botonFila, grupoDe, porUrgenciaEn, quePasa, siguiente } from "../src/ui/eventosVista";
-import { ACCION_SIN_OFERTAS, ACCION_VENCIDO_SIN_OFERTAS } from "../src/dominio/recorrido";
+import { ACCION_CIERRA_HOY, ACCION_INSISTIR, ACCION_INVITAR_URGENTE, botonFila, grupoDe, porUrgenciaEn, quePasa, siguiente } from "../src/ui/eventosVista";
+import { ACCION_SIN_OFERTAS, ACCION_TODOS_DECLINARON, ACCION_VENCIDO_SIN_OFERTAS } from "../src/dominio/recorrido";
 import { tarjetaSinEvento } from "../src/ui/Hoy";
 
 const HOY = "2026-12-04";
@@ -50,10 +50,14 @@ describe("página del evento: el reloj manda", () => {
     expect(r.siguiente.porque).toMatch(/Seguimiento/);
     expect(r.siguiente.porque).not.toMatch(/extiend/i);
   });
-  it("todos declinaron y cierra hoy: sigue habiendo un paso urgente a la vista", () => {
+  it("todos declinaron y cierra hoy: paso urgente visible y realizable (archivar, no insistir)", () => {
     const r = recorrido(detalle(HOY, [part("a", { estado: "declino" }), part("b", { estado: "declino" })]), ctx());
     expect(r.siguiente.urgente).toBe(true);
     expect(r.siguiente.clave).toBe("ofertas");
+    expect(r.siguiente.accion).toBe(ACCION_TODOS_DECLINARON);
+    expect(r.siguiente.porque).toMatch(/Archívalo/);
+    // Con uno que aún no contesta, sí se insiste.
+    expect(recorrido(detalle(HOY, [part("a", { estado: "declino" }), part("b")]), ctx()).siguiente.accion).toBe("Cierra hoy sin ofertas");
   });
   it("con plazo futuro no cambia nada", () => {
     const r = recorrido(detalle("2026-12-20", [conOferta("a"), part("b")]), ctx());
@@ -82,7 +86,10 @@ describe("Hoy y Eventos: mismo criterio", () => {
     expect(quePasa(ev({ ofertas: 2, plazo: "2026-12-01" }), f, HOY)).toBe("2 ofertas de 4 invitaciones · el plazo venció el 2026-12-01.");
   });
   it("sin invitaciones ni ofertas sigue tocando invitar, aunque cierre hoy", () => {
-    expect(siguiente(ev({ participaciones: 0 }), HOY).accion).toBe("Esperar ofertas");
+    const sinInvitar = ev({ participaciones: 0 });
+    expect(siguiente(sinInvitar, HOY).accion).toBe(ACCION_INVITAR_URGENTE);
+    expect(grupoDe(sinInvitar, HOY, true)).toBe("te_toca");
+    expect(botonFila(sinInvitar, HOY)).toBe("Invitar");
     const r = recorrido(detalle(HOY, [part("a", { estado: "preseleccionada" })]), ctx());
     expect(r.siguiente.urgente).toBeUndefined();
     expect(r.siguiente.accion).not.toMatch(/Cierra hoy/);

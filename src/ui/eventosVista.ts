@@ -10,6 +10,7 @@ export type Siguiente = { accion: string; quien: "Administrador" | "Carriers" | 
 // la página del evento ofrece. Mismo criterio que la página del evento.
 export const ACCION_CIERRA_HOY = "Revisar antes del cierre";
 export const ACCION_INSISTIR = "Insistir antes del cierre";
+export const ACCION_INVITAR_URGENTE = "Invitar antes del cierre";
 
 // Igual que la página del evento: abierto con todas las ofertas dentro ya no
 // espera a los carriers, le toca al Administrador cerrar. Sin «hoy» no se mira el plazo.
@@ -19,8 +20,9 @@ export function siguiente(e: ResumenEvento, hoy?: string): Siguiente {
       return { accion: "Publicar e invitar", quien: "Administrador" };
     case "abierto": {
       const urgencia = urgenciaDePlazo(e.estado, e.plazo, hoy);
-      // Sin invitaciones no hay a quién insistir: se queda como estaba.
-      if (urgencia && (e.ofertas > 0 || e.participaciones > 0)) return { accion: e.ofertas ? (urgencia === "hoy" ? ACCION_CIERRA_HOY : "Cerrar a ofertas") : urgencia === "hoy" ? ACCION_INSISTIR : ACCION_SIN_OFERTAS, quien: "Administrador" };
+      // Sin invitaciones ni ofertas lo urgente es invitar, como en la página del evento.
+      if (urgencia && !e.ofertas && !e.participaciones) return { accion: ACCION_INVITAR_URGENTE, quien: "Administrador" };
+      if (urgencia) return { accion: e.ofertas ? (urgencia === "hoy" ? ACCION_CIERRA_HOY : "Cerrar a ofertas") : urgencia === "hoy" ? ACCION_INSISTIR : ACCION_SIN_OFERTAS, quien: "Administrador" };
       return e.participaciones > 0 && e.ofertas >= e.participaciones ? { accion: "Cerrar a ofertas", quien: "Administrador" } : { accion: "Esperar ofertas", quien: "Carriers" };
     }
     case "cerrado":
@@ -48,7 +50,7 @@ export const borradorVencido = (e: ResumenEvento, hoy: string) => e.estado === "
 // cada grupo, el plazo más cercano; al adjudicar, el que cerró más reciente
 // (sus ofertas siguen vigentes; uno cerrado hace meses no tapa al de esta
 // semana, recorrido como Administrador 24-nov-2026).
-const PRIORIDAD: Record<string, number> = { "Adjudicar y entregar": 0, [ACCION_CIERRA_HOY]: 0.5, "Cerrar a ofertas": 1, [ACCION_INSISTIR]: 1.2, [ACCION_SIN_OFERTAS]: 1.5, "Avisar a los carriers": 2, "Publicar e invitar": 3 };
+const PRIORIDAD: Record<string, number> = { "Adjudicar y entregar": 0, [ACCION_CIERRA_HOY]: 0.5, "Cerrar a ofertas": 1, [ACCION_INVITAR_URGENTE]: 1.1, [ACCION_INSISTIR]: 1.2, [ACCION_SIN_OFERTAS]: 1.5, "Avisar a los carriers": 2, "Publicar e invitar": 3 };
 export function porUrgencia(a: ResumenEvento, b: ResumenEvento) {
   return porUrgenciaEn()(a, b);
 }
@@ -144,6 +146,7 @@ export function botonFila(e: ResumenEvento, hoy?: string): string {
     case ACCION_INSISTIR:
       return "Insistir";
     case "Publicar e invitar":
+    case ACCION_INVITAR_URGENTE:
       return "Invitar";
     case "Cerrar a ofertas":
       return "Cerrar a ofertas";

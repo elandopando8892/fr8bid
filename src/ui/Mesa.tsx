@@ -28,6 +28,7 @@ import {
   type Contexto,
   ACCION_SIN_OFERTAS,
   ACCION_HOY_SIN_OFERTAS,
+  ACCION_TODOS_DECLINARON,
   ACCION_VENCIDO_SIN_OFERTAS
 } from "../dominio/recorrido";
 import { audienciaInvitacion, estadoRevision, MOTIVO_OMISION, resumenOmisiones } from "../dominio/revision";
@@ -173,7 +174,7 @@ export function Mesa({ id }: { id: string }) {
   const audiencia = audienciaInvitacion(d);
   const sumarCarriers = d.evento.estado === "abierto" && (rutasSinProfundidad(d).length > 0 || audiencia.aptas.length + audiencia.omitidas.length > 0);
   const verInvitacion = actual === "carriers" || (actual === "ofertas" && sumarCarriers);
-  const sinOfertasPorArchivar = actual === "ofertas" && (r.siguiente.accion === ACCION_SIN_OFERTAS || r.siguiente.accion === ACCION_VENCIDO_SIN_OFERTAS) && ctx.rol === "admin";
+  const sinOfertasPorArchivar = actual === "ofertas" && [ACCION_SIN_OFERTAS, ACCION_VENCIDO_SIN_OFERTAS, ACCION_TODOS_DECLINARON].includes(r.siguiente.accion) && ctx.rol === "admin";
 
   const accion = async <T,>(f: () => Promise<T>, ok?: string | ((r: T) => string)) => {
     setAvisoMsg(null);
@@ -207,7 +208,8 @@ export function Mesa({ id }: { id: string }) {
     { clave: "fr8desk", titulo: "Fr8Desk", contenido: <ReportarFr8Desk eventoId={id} asuntoInicial={`${d.evento.folio} · ${d.evento.nombre}`} /> }
   ];
   const porOmision = parametros.has("contacto") ? "contactos" : pestanas[0]?.clave === "seguimiento" ? "seguimiento" : "";
-  const pestanaAbierta = pestana ?? porOmision;
+  // Si la pestaña elegida ya no aplica a esta etapa, vuelve la de omisión.
+  const pestanaAbierta = pestana === "" ? "" : pestana && pestanas.some((x) => x.clave === pestana) ? pestana : porOmision;
   const claveIntento = "fr8bid.adjudicacion:" + JSON.stringify([id, contexto]);
   return (
     <AdjudicacionesEvento key={claveIntento} clave={claveIntento} d={d} ctx={ctx} accion={accion} actualizar={leer}>

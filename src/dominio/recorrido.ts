@@ -424,18 +424,21 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
   const urgencia = urgenciaDePlazo(evento.estado, evento.plazo, ctx.hoy);
   if (urgencia && (respondieron.length > 0 || invitadas > 0)) {
     const n = respondieron.length;
+    // ¿Queda alguien a quien insistir? Si todos los invitados declinaron, Seguimiento
+    // ya no les prepara intentos: lo realizable es archivar.
+    const pendientes = carriers(todas.filter((p) => p.estado !== "preseleccionada" && p.estado !== "declino" && !versionVigente(p)));
     siguiente.quien = "Administrador";
     siguiente.teToca = ctx.rol === "admin";
     siguiente.urgente = true;
     // Solo acciones que la página ofrece: cerrar (Ofertas), insistir
     // (Seguimiento) o archivar (Ofertas, junto a la comparación). Extender el plazo no está en la página.
     siguiente.clave = n ? "cierre" : "ofertas";
-    siguiente.accion = urgencia === "hoy"
+    siguiente.accion = !n && !pendientes ? ACCION_TODOS_DECLINARON : urgencia === "hoy"
       ? n ? `Cierra hoy: revisa ${cuenta(n, "oferta")}` : ACCION_HOY_SIN_OFERTAS
       : n ? `El plazo venció: revisa ${cuenta(n, "oferta")}` : ACCION_VENCIDO_SIN_OFERTAS;
     siguiente.porque = n
       ? "Compara por ruta y cierra a ofertas para adjudicar."
-      : urgencia === "hoy" ? "Insiste a los invitados desde Seguimiento antes de que cierre." : "Archívalo para sacarlo de tus listas; rutas y borradores se quedan como están.";
+      : urgencia === "hoy" && pendientes ? "Insiste a los invitados desde Seguimiento antes de que cierre." : "Archívalo para sacarlo de tus listas; rutas y borradores se quedan como están.";
   }
   return { pasos, actual, siguiente, entregaConfirmada: confirmada };
 }
@@ -452,6 +455,8 @@ export function urgenciaDePlazo(estado: string, plazo: string | null | undefined
 export const ACCION_SIN_OFERTAS = "Archivar el evento";
 // Abierto, plazo vencido y nada llegó: la página del evento muestra «Archivar» en Ofertas.
 export const ACCION_VENCIDO_SIN_OFERTAS = "El plazo venció sin ofertas";
+// Abierto con el plazo encima, sin ofertas y sin nadie por contestar: archivar.
+export const ACCION_TODOS_DECLINARON = "Todos los invitados declinaron";
 // Abierto, cierra hoy y nada llegó: insistir desde la pestaña Seguimiento.
 export const ACCION_HOY_SIN_OFERTAS = "Cierra hoy sin ofertas";
 
