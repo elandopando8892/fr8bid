@@ -5,7 +5,7 @@ import { recorrido, urgenciaDePlazo, type Contexto } from "../src/dominio/recorr
 import { resumenes } from "../src/cliente/mapear";
 import type { Detalle, ResumenEvento } from "../src/dominio/tipos";
 import { ACCION_CIERRA_HOY, ACCION_INSISTIR, ACCION_INVITAR_URGENTE, botonFila, grupoDe, porUrgenciaEn, quePasa, siguiente } from "../src/ui/eventosVista";
-import { ACCION_SIN_OFERTAS, ACCION_HOY_SIN_OFERTAS } from "../src/dominio/recorrido";
+import { ACCION_SIN_OFERTAS, ACCION_HOY_SIN_OFERTAS, ACCION_HOY_POR_INVITAR } from "../src/dominio/recorrido";
 import { tarjetaSinEvento } from "../src/ui/Hoy";
 
 const HOY = "2026-12-04";
@@ -62,9 +62,13 @@ describe("página del evento: el reloj manda", () => {
     expect(r.siguiente.accion).toBe(ACCION_HOY_SIN_OFERTAS);
     expect(r.siguiente.porque).toMatch(/archívalo/);
   });
-  it("cierra hoy sin ofertas con carriers por invitar: invitar sigue siendo el paso", () => {
+  it("cierra hoy sin ofertas con carriers por invitar: invitar sigue siendo el paso y dice que cierra hoy", () => {
     const r = recorrido(detalle(HOY, [part("a"), part("b", { estado: "preseleccionada" })]), ctx());
-    expect(r.siguiente.urgente).toBeUndefined();
+    expect(r.siguiente.urgente).toBe(true);
+    expect(r.siguiente.clave).toBe("invitacion");
+    // Hoy y Eventos dicen «Cierra hoy sin ofertas»; la página dice lo mismo y qué hacer.
+    expect(r.siguiente.accion).toBe(ACCION_HOY_POR_INVITAR);
+    expect(r.siguiente.accion.startsWith(ACCION_INSISTIR)).toBe(true);
   });
   it("con plazo futuro no cambia nada", () => {
     const r = recorrido(detalle("2026-12-20", [conOferta("a"), part("b")]), ctx());
@@ -95,8 +99,8 @@ describe("Hoy y Eventos: mismo criterio", () => {
     expect(grupoDe(sinInvitar, HOY, true)).toBe("te_toca");
     expect(botonFila(sinInvitar, HOY)).toBe("Elegir carriers");
     const r = recorrido(detalle(HOY, [part("a", { estado: "preseleccionada" })]), ctx());
-    expect(r.siguiente.urgente).toBeUndefined();
-    expect(r.siguiente.accion).not.toMatch(/Cierra hoy/);
+    expect(r.siguiente.clave).toBe("invitacion");
+    expect(r.siguiente.accion).toBe(ACCION_HOY_POR_INVITAR);
   });
   it("todas respondieron y cierra hoy: la fila dice las dos cosas", () => {
     expect(quePasa(ev({ ofertas: 4, participaciones: 4 }), f, HOY)).toBe("4 ofertas de 4 invitaciones · cierra hoy, puedes cerrar.");

@@ -415,7 +415,7 @@ function PestanasEvento({ pestanas, abierta, onAbrir }: { pestanas: PestanaEvent
     <div className="pestanas-evento" id="pestanas-evento">
       <div className="fichas-evento" role="toolbar" aria-label="Más del evento">
         {pestanas.map((x) => (
-          <button key={x.clave} type="button" aria-expanded={x.clave === abierta} aria-controls={`panel-${x.clave}`} className={`ficha${x.clave === abierta ? " activa" : ""}${x.cuenta ? " con-cuenta" : ""}`} onClick={() => onAbrir(x.clave)}>
+          <button key={x.clave} type="button" aria-expanded={x.clave === abierta} aria-controls={x.siempre || x.clave === abierta || vistas.includes(x.clave) ? `panel-${x.clave}` : undefined} className={`ficha${x.clave === abierta ? " activa" : ""}${x.cuenta ? " con-cuenta" : ""}`} onClick={() => onAbrir(x.clave)}>
             {x.cuenta ? <b>{x.cuenta}</b> : null}{x.titulo}
           </button>
         ))}
@@ -2469,10 +2469,14 @@ function FormAdjudicar({ d, ruta, sel, rol, ctx, accion }: { d: Detalle; ruta: R
   );
 }
 
-// Solo el importe adjudicado, para tablas.
+// El importe para la tabla de entrega. Si la versión adjudicada no se puede
+// identificar (Rateware real con evidencia de operación), se dice que es la
+// oferta vigente, no la adjudicada: Rateware la comprueba al entregar.
 function montoAdjudicado(p: Participacion): string {
-  const v = p.operacionEvidencia ? versionVigente(p) : p.versiones.find((x) => x.numero === p.adjudicada?.numero);
-  return v ? dineroOferta(v.tarifaAllIn, v.moneda) : "versión por revisar";
+  const adjudicada = p.versiones.find((x) => x.numero === p.adjudicada?.numero);
+  if (adjudicada) return `v${adjudicada.numero} · ${dineroOferta(adjudicada.tarifaAllIn, adjudicada.moneda)}`;
+  const vigente = p.operacionEvidencia ? versionVigente(p) : undefined;
+  return vigente ? `vigente ${dineroOferta(vigente.tarifaAllIn, vigente.moneda)}` : "versión por revisar";
 }
 
 function resumenAdjudicacion(p: Participacion): string {
@@ -2591,7 +2595,7 @@ function PanelEntrega({ d, ctx, accion, entrega, setEntrega, recibo, setRecibo }
             </tbody>
           </table>
         </div>
-        {prims.some((p) => p.operacionEvidencia) && <p className="tenue ayuda">Rateware comprueba la versión adjudicada al entregar.</p>}
+        {d.rutas.flatMap((ruta) => [primario(ruta), ...respaldosActivos(ruta)]).some((p) => p && !p.versiones.some((x) => x.numero === p.adjudicada?.numero) && p.operacionEvidencia) && <p className="tenue ayuda">«Vigente» es la oferta actual del carrier; Rateware comprueba la versión adjudicada al entregar.</p>}
         {(entrega.operationId || recibo) && (
           <p className="tenue">
             Operación <span className="mono">{(recibo?.operationId ?? entrega.operationId)?.slice(0, 8)}…</span> · la misma en cada reintento
