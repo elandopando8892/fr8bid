@@ -85,14 +85,25 @@ describe("propuesta al shipper contra el simulado", () => {
     });
   }
 
-  it("sin moneda declarada por el carrier primario no se publica (como la entrega) y la página lo dice en español", async () => {
-    // [Sintético] Oferta vieja: la moneda salió de la ruta, el carrier no la declaró.
-    sim.laneVendors.find((x) => x.id === A)!.bid_currency = null;
+  it("si la moneda del primario deja de estar declarada entre la lectura y la escritura, Rateware no publica", async () => {
     const p = propuestaDelEvento(await admin.detalle(eventId));
-    const e = await admin.publicarPropuesta(eventId, "2026-11-20", huellaPropuesta(p), null).catch((x) => x);
-    expect(e.status).toBe(409);
-    expect(e.code).toBe("RFX_PROPOSAL_BID_CURRENCY_UNCONFIRMED");
-    expect(e.message).toMatch(/no ha confirmado la moneda/);
+    expect(p.faltan).toEqual([]);
+    // [Sintético] El cambio llega después de la lectura fresca del proxy: la revisión vio la moneda declarada.
+    const r = await manejar(
+      "rateware-api",
+      { action: "publish_rfx_shipper_proposal", event_id: eventId, valid_through: "2026-11-20", proposal_fingerprint: huellaPropuesta(p), base_proposal_id: null, confirmed: true, confirmation_action: "publish_rfx_shipper_proposal" },
+      "Bearer sim:admin",
+      {
+        permitirEscrituras: true,
+        hoy: () => sim.hoy(),
+        enviar: (s, b, auth) => {
+          if (b.action === "publish_rfx_shipper_proposal") sim.laneVendors.find((x) => x.id === A)!.bid_currency = null;
+          return sim.llamar(s, b, auth);
+        }
+      }
+    );
+    expect(r.status).toBe(409);
+    expect(r.body?.code).toBe("RFX_PROPOSAL_BID_CURRENCY_UNCONFIRMED");
     expect(sim.propuestas).toHaveLength(0);
   });
 
