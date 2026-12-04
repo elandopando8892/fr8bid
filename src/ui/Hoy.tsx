@@ -63,9 +63,10 @@ export function tarjetaSinEvento(carga: CargaBandeja, leeBandeja: boolean): Tarj
   if (!leeBandeja) return "tranquilo";
   if (carga.tipo === "cargando") return "cargando";
   if (carga.tipo !== "ok") return "tranquilo_sin_bandeja";
-  // Lo que la IA no pudo leer o llegó incompleto también se atiende.
-  const { leidas, sinLeer, incompletas } = contarBandeja(carga);
-  return leidas + sinLeer + incompletas > 0 ? "respuestas" : "tranquilo";
+  // Lo que la IA no pudo leer también se atiende en Respuestas. Lo incompleto no
+  // aparece ahí (se abre desde su evento): se avisa en la tarjeta tranquila.
+  const { leidas, sinLeer } = contarBandeja(carga);
+  return leidas + sinLeer > 0 ? "respuestas" : "tranquilo";
 }
 
 function RespuestasPorAtender({ carga }: { carga: CargaBandeja }) {
@@ -169,11 +170,10 @@ export function Hoy() {
           ) : sinEvento === "respuestas" ? (
             <div className="tarjeta siguiente-paso oscuro">
               <p className="ceja">Respuestas · Siguiente paso</p>
-              <h2>Atiende {respuestas.hayMas ? "más de " : ""}{plural(respuestas.leidas + respuestas.sinLeer + respuestas.incompletas, "respuesta")} de carriers</h2>
+              <h2>Atiende {respuestas.hayMas ? "más de " : ""}{plural(respuestas.leidas + respuestas.sinLeer, "respuesta")} de carriers</h2>
               <p>
                 {respuestas.leidas ? "La IA ya leyó " + plural(respuestas.leidas, "respuesta") + ". Confirma cada oferta o marca quién declinó; nada se guarda sin ti." : "La IA no pudo leerlas: ábrelas y captúralas tú."}
                 {respuestas.sinLeer > 0 && respuestas.leidas > 0 && ` ${plural(respuestas.sinLeer, "correo")} sin leer por la IA.`}
-                {respuestas.incompletas > 0 && ` ${plural(respuestas.incompletas, "llegó incompleta", "llegaron incompletas")}.`}
               </p>
               <div>
                 <Liga a="/respuestas" className="btn-primario grande">Ver respuestas <I.Flecha size={16} /></Liga>
@@ -183,6 +183,9 @@ export function Hoy() {
             <div className="tarjeta siguiente-paso tranquilo">
               <h2 className="fila-icono"><I.Check size={20} />{esAdmin ? "Ningún evento espera una decisión tuya" : "Nada pendiente para tu rol"}</h2>
               <p className="tenue">{enCarriers.length ? `${plural(enCarriers.length, "evento")} ${enCarriers.length === 1 ? "espera" : "esperan"} ofertas de los carriers.` : "No hay eventos abiertos."}</p>
+              {respuestas.incompletas > 0 && (
+                <p className="tenue">{plural(respuestas.incompletas, "respuesta llegó incompleta", "respuestas llegaron incompletas")} de Rateware: ábrelas desde la página de su evento.</p>
+              )}
               {sinEvento === "tranquilo_sin_bandeja" && (
                 <p className="tenue">No se pudo leer la bandeja de respuestas. <Liga a="/respuestas">Ábrela en Respuestas</Liga> para revisarla.</p>
               )}

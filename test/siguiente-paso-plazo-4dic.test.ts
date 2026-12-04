@@ -50,6 +50,11 @@ describe("página del evento: el reloj manda", () => {
     expect(r.siguiente.porque).toMatch(/Seguimiento/);
     expect(r.siguiente.porque).not.toMatch(/extiend/i);
   });
+  it("todos declinaron y cierra hoy: sigue habiendo un paso urgente a la vista", () => {
+    const r = recorrido(detalle(HOY, [part("a", { estado: "declino" }), part("b", { estado: "declino" })]), ctx());
+    expect(r.siguiente.urgente).toBe(true);
+    expect(r.siguiente.clave).toBe("ofertas");
+  });
   it("con plazo futuro no cambia nada", () => {
     const r = recorrido(detalle("2026-12-20", [conOferta("a"), part("b")]), ctx());
     expect(r.siguiente.urgente).toBeUndefined();
@@ -114,7 +119,8 @@ describe("Hoy no dice «nada pendiente» antes de leer la bandeja", () => {
     expect(tarjetaSinEvento(ok(["oferta", "fallo"]), true)).toBe("respuestas");
     // Lo que la IA no leyó o llegó incompleto también pide atención.
     expect(tarjetaSinEvento(ok(["fallo"]), true)).toBe("respuestas");
-    expect(tarjetaSinEvento(ok([], 2), true)).toBe("respuestas");
+    // Lo incompleto no se lista en Respuestas: no se manda ahí.
+    expect(tarjetaSinEvento(ok([], 2), true)).toBe("tranquilo");
     expect(tarjetaSinEvento(ok([]), true)).toBe("tranquilo");
     expect(tarjetaSinEvento({ tipo: "cargando" }, false)).toBe("tranquilo");
   });

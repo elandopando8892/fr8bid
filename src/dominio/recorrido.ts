@@ -431,7 +431,7 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
     // (Seguimiento) o archivar (Ofertas, junto a la comparación). Extender el plazo no está en la página.
     siguiente.clave = n ? "cierre" : "ofertas";
     siguiente.accion = urgencia === "hoy"
-      ? n ? `Cierra hoy: revisa ${cuenta(n, "oferta")}` : "Cierra hoy sin ofertas"
+      ? n ? `Cierra hoy: revisa ${cuenta(n, "oferta")}` : ACCION_HOY_SIN_OFERTAS
       : n ? `El plazo venció: revisa ${cuenta(n, "oferta")}` : ACCION_VENCIDO_SIN_OFERTAS;
     siguiente.porque = n
       ? "Compara por ruta y cierra a ofertas para adjudicar."
@@ -452,6 +452,8 @@ export function urgenciaDePlazo(estado: string, plazo: string | null | undefined
 export const ACCION_SIN_OFERTAS = "Archivar el evento";
 // Abierto, plazo vencido y nada llegó: la página del evento muestra «Archivar» en Ofertas.
 export const ACCION_VENCIDO_SIN_OFERTAS = "El plazo venció sin ofertas";
+// Abierto, cierra hoy y nada llegó: insistir desde la pestaña Seguimiento.
+export const ACCION_HOY_SIN_OFERTAS = "Cierra hoy sin ofertas";
 
 function siguientePaso(actual: Paso | null, rol: Rol): Recorrido["siguiente"] {
   if (!actual) return { accion: "Recorrido completo", quien: "Nadie", teToca: false };

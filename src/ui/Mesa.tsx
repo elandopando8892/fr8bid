@@ -27,6 +27,7 @@ import {
   type ClavePaso,
   type Contexto,
   ACCION_SIN_OFERTAS,
+  ACCION_HOY_SIN_OFERTAS,
   ACCION_VENCIDO_SIN_OFERTAS
 } from "../dominio/recorrido";
 import { audienciaInvitacion, estadoRevision, MOTIVO_OMISION, resumenOmisiones } from "../dominio/revision";
@@ -163,7 +164,9 @@ export function Mesa({ id }: { id: string }) {
 
   if (carga.tipo !== "ok" || !r) return <EstadoVista carga={carga} reintentar={leer} />;
   const d = carga.datos;
-  const etapaActual: ClaveEtapa = r.actual ? etapaDe(r.actual.clave) : "aviso";
+  // Con el plazo encima manda el siguiente paso, aunque no quede un paso «actual»
+  // (por ejemplo, todos los invitados declinaron): así se ve «Archivar» o Seguimiento.
+  const etapaActual: ClaveEtapa = r.siguiente.urgente && r.siguiente.clave ? etapaDe(r.siguiente.clave) : r.actual ? etapaDe(r.actual.clave) : "aviso";
   const actual = vista ?? (respuesta ? "ofertas" : etapaActual);
   // Falta profundidad (o hay carriers sumados por invitar): en Ofertas también
   // se ven los sugeridos y la invitación, para sumar sin cambiar de etapa.
@@ -262,7 +265,7 @@ export function Mesa({ id }: { id: string }) {
         <div className="centro">
           {/* Siguiente paso como Fr8Link (4-dic): tarjeta oscura con un solo botón
               cuando te toca; una línea tranquila cuando se espera a otros. */}
-          {r.actual && r.siguiente.teToca ? (
+          {(r.actual || r.siguiente.urgente) && r.siguiente.teToca ? (
             <div className={`tarjeta siguiente-paso oscuro en-evento${r.siguiente.urgente ? " urgente" : ""}`}>
               <p className="ceja">Siguiente paso</p>
               <h2>{r.siguiente.accion}</h2>
@@ -270,6 +273,8 @@ export function Mesa({ id }: { id: string }) {
               <div>
                 <button className="btn-primario" onClick={() => {
                   if (destino !== actual) setVista(destino);
+                  // Insistir vive en Seguimiento: se abre aunque haya otra pestaña a la vista.
+                  if (r.siguiente.accion === ACCION_HOY_SIN_OFERTAS) setPestana("seguimiento");
                   requestAnimationFrame(() => document.getElementById("paso-actual")?.scrollIntoView({ block: "start", behavior: "smooth" }));
                 }}>Ir al paso <I.Flecha size={15} /></button>
               </div>
