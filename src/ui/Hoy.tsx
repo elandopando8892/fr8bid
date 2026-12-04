@@ -179,10 +179,14 @@ export function Hoy() {
             </div>
           ) : (
             <div className="tarjeta siguiente-paso tranquilo">
-              <h2 className="fila-icono"><I.Check size={20} />{esAdmin ? "Ningún evento espera una decisión tuya" : "Nada pendiente para tu rol"}</h2>
+              {respuestas.incompletas > 0 ? (
+                <h2>{plural(respuestas.incompletas, "respuesta llegó incompleta", "respuestas llegaron incompletas")}</h2>
+              ) : (
+                <h2 className="fila-icono"><I.Check size={20} />{esAdmin ? "Ningún evento espera una decisión tuya" : "Nada pendiente para tu rol"}</h2>
+              )}
               <p className="tenue">{enCarriers.length ? `${plural(enCarriers.length, "evento")} ${enCarriers.length === 1 ? "espera" : "esperan"} ofertas de los carriers.` : "No hay eventos abiertos."}</p>
               {respuestas.incompletas > 0 && (
-                <p className="tenue">{plural(respuestas.incompletas, "respuesta llegó incompleta", "respuestas llegaron incompletas")} de Rateware: ábrelas desde la página de su evento.</p>
+                <p className="tenue">Rateware no mandó su evento o su correo completos, así que no salen en Respuestas: ábrelas desde la página de su evento.</p>
               )}
               {sinEvento === "tranquilo_sin_bandeja" && (
                 <p className="tenue">No se pudo leer la bandeja de respuestas. <Liga a="/respuestas">Ábrela en Respuestas</Liga> para revisarla.</p>

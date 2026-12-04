@@ -71,9 +71,9 @@ export function grupoDe(e: ResumenEvento, hoy: string, esAdmin: boolean): Exclud
   if (e.prueba) return "pruebas";
   if (borradorVencido(e, hoy)) return "borradores_viejos";
   if (e.estado === "adjudicado") return "entregados";
-  const sig = siguiente(e, hoy);
-  // Quien no es Administrador sigue viendo los abiertos como «esperando a los carriers».
-  if (e.estado === "abierto" && (sig.quien === "Carriers" || !esAdmin)) return "carriers";
+  // El plazo solo reordena el trabajo del Administrador; los demás ven lo de antes.
+  const sig = siguiente(e, esAdmin ? hoy : undefined);
+  if (e.estado === "abierto" && sig.quien === "Carriers") return "carriers";
   if (esAdmin && sig.quien === "Administrador") return "te_toca";
   return null;
 }
@@ -148,8 +148,10 @@ export function botonFila(e: ResumenEvento, hoy?: string): string {
     case ACCION_INSISTIR:
       return "Revisar";
     case "Publicar e invitar":
-    case ACCION_INVITAR_URGENTE:
       return "Invitar";
+    case ACCION_INVITAR_URGENTE:
+      // Puede faltar elegirlos antes de invitar: la página del evento lo dice.
+      return "Elegir carriers";
     case "Cerrar a ofertas":
       return "Cerrar a ofertas";
     case "Esperar ofertas":

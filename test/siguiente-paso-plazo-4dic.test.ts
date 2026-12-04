@@ -93,7 +93,7 @@ describe("Hoy y Eventos: mismo criterio", () => {
     const sinInvitar = ev({ participaciones: 0 });
     expect(siguiente(sinInvitar, HOY).accion).toBe(ACCION_INVITAR_URGENTE);
     expect(grupoDe(sinInvitar, HOY, true)).toBe("te_toca");
-    expect(botonFila(sinInvitar, HOY)).toBe("Invitar");
+    expect(botonFila(sinInvitar, HOY)).toBe("Elegir carriers");
     const r = recorrido(detalle(HOY, [part("a", { estado: "preseleccionada" })]), ctx());
     expect(r.siguiente.urgente).toBeUndefined();
     expect(r.siguiente.accion).not.toMatch(/Cierra hoy/);
@@ -104,6 +104,8 @@ describe("Hoy y Eventos: mismo criterio", () => {
   });
   it("quien no es Administrador lo sigue viendo esperando a los carriers", () => {
     expect(grupoDe(ev({ ofertas: 3 }), HOY, false)).toBe("carriers");
+    // Con todas las ofertas dentro ya no se dice «esperando a los carriers» (igual que antes del 4-dic).
+    expect(grupoDe(ev({ ofertas: 4, participaciones: 4, plazo: "2026-12-20" }), HOY, false)).toBeNull();
   });
   it("lo que cierra hoy va antes que publicar o cerrar con plazo futuro", () => {
     const xs = [ev({ id: "pub", estado: "borrador", plazo: "2026-12-10" }), ev({ id: "cierra", ofertas: 1 }), ev({ id: "lleno", ofertas: 4, plazo: "2026-12-20" })].sort(porUrgenciaEn(HOY));
