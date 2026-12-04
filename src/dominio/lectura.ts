@@ -180,7 +180,10 @@ const nombreSinIdentificar = String.raw`(?:${denominacionGenerica}(?:[^\S\r\n]+[
 // Otras divisas llamadas «peso». Una denominación calificada prevalece sobre «pesos».
 const paisPeso = /argentinos?|colombianos?|chilenos?|cubanos?|dominicanos?|filipinos?|uruguayos?|de (?:argentina|colombia|chile|cuba|rep[uú]blica dominicana|filipinas|uruguay)/.source;
 const otroPeso = String.raw`(?:pesos?\s+(?:${paisPeso}|\(?(?:ars|clp|cop|cup|cuc|dop|php|uyu)\)?)|(?:argentine|argentinian|chilean|colombian|cuban|dominican|philippine|uruguayan)\s+pesos?|ars|clp|cop|cup|cuc|dop|php|uyu)`;
-const etiquetaMoneda = String.raw`\b(?:(?<CAD>${cad})|(?<dolarEU>${dolarEU})|(?<otra>${otroDolar}|${otroPeso}|mxp)|(?<USD>${usd})|(?<MXN>${mxn})|(?<generica>${nombreSinIdentificar}))(?![\p{L}\p{N}])`;
+// Divisas que esta captura no admite (solo USD y MXN). «pounds» a secas es peso de carga: solo cuenta
+// con «sterling» o «british».
+const otraDivisa = /eur|gbp|chf|jpy|cny|rmb|brl|inr|krw|sek|nok|dkk|pln|czk|huf|zar|aed|ils|gtq|hnl|nio|crc|ves|pyg|euros?|(?:british[ \t]+)?pounds?[ \t]+sterling|british[ \t]+pounds?|libras?[ \t]+esterlinas?|swiss[ \t]+francs?|francos?[ \t]+suizos?|yen|yuan|reais|quetzales?|lempiras?|bol[ií]vares?/.source;
+const etiquetaMoneda = String.raw`(?:\b(?:(?<CAD>${cad})|(?<dolarEU>${dolarEU})|(?<otra>${otroDolar}|${otroPeso}|${otraDivisa}|mxp)|(?<USD>${usd})|(?<MXN>${mxn})|(?<generica>${nombreSinIdentificar}))(?![\p{L}\p{N}])|(?<simbolo>[€£₹₩]))`;
 const etiquetasEnTexto = new RegExp(etiquetaMoneda, "giu");
 const espacioMoneda = /[ \t\u00a0\u202f]*/.source;
 const monedaAntes = new RegExp(etiquetaMoneda + espacioMoneda + "(?:\\$" + espacioMoneda + ")?$", "iu");
@@ -258,7 +261,7 @@ export function monedasEnTexto(original: string): Set<MonedaMencionada> {
   const out = new Set<MonedaMencionada>();
   for (const etiqueta of original.matchAll(etiquetasEnTexto)) {
     if (etiqueta.groups!.generica) continue;
-    out.add(etiqueta.groups!.otra ? "otra moneda" : etiqueta.groups!.CAD ? "CAD" : etiqueta.groups!.MXN ? "MXN" : "USD");
+    out.add(etiqueta.groups!.otra || etiqueta.groups!.simbolo ? "otra moneda" : etiqueta.groups!.CAD ? "CAD" : etiqueta.groups!.MXN ? "MXN" : "USD");
   }
   return out;
 }

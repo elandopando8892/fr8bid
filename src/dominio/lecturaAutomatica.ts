@@ -29,6 +29,8 @@ export interface LecturaGuardada {
   rutasGuardadas?: string[];
   // Importe enviado por ruta antes de saber si entró: si la respuesta se pierde, sirve para reconocerla.
   intentos?: Record<string, { tarifa: number; moneda: string }>;
+  // Todos los importes que se intentaron guardar por ruta; `intentos` conserva solo el último (formato anterior).
+  historialIntentos?: Record<string, { tarifa: number; moneda: string }[]>;
 }
 
 export interface Pendiente {

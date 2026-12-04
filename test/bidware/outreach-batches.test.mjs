@@ -117,6 +117,30 @@ test("scoped detail vetoes approval when the email list omits provider evidence"
   }
 });
 
+test("Resend 429 retry works from the compact list once the scoped detail supplies the receipt", async () => {
+  const send = await buildService("resend");
+  const queue = await import("data:text/javascript;base64," + Buffer.from(send.outputFiles[0].text).toString("base64"));
+  const [row] = rows(1);
+  Object.assign(row, { rfx_event_id: "event", provider: "resend", recipient_email: "carrier@example.invalid", status: "failed",
+    failed_at: row.updated_at, send_completed_at: row.updated_at, send_attempt_id: "attempt" });
+  const result = { provider: "resend", stage: "completed", outcome: "failed", attempt_id: "attempt", http_status: 429 };
+  // La lista compacta de Rateware no trae send_result: sin la lectura del detalle no se reintenta.
+  assert.equal(queue.canApproveMessage(row), false);
+  const reviewed = queue.outreachReviewEvidence({ ...row, send_result: { ...result, raw_payload: "privado" } });
+  assert.equal(JSON.stringify(reviewed).includes("privado"), false);
+  // Un recibo con id del proveedor es un veto, no una autorización.
+  assert.equal(queue.canApproveMessage(queue.mergeReviewedOutreachMessage(row, queue.outreachReviewEvidence({ ...row, send_result: { ...result, provider_message_id: "recibo" } }))), false);
+  const merged = queue.mergeReviewedOutreachMessage(row, reviewed);
+  assert.equal(queue.canApproveMessage(merged), true);
+  // Otro intento, otro resultado o un recibo aceptado no habilitan nada.
+  for (const change of [{ attempt_id: "older" }, { http_status: 500 }, { outcome: "delivery_unknown" }, { outcome: "accepted" }, { stage: "started" }]) {
+    const otro = queue.outreachReviewEvidence({ ...row, send_result: { ...result, ...change } });
+    assert.equal(queue.canApproveMessage(queue.mergeReviewedOutreachMessage(row, otro)), false);
+  }
+  const otroIntento = queue.outreachReviewEvidence({ ...row, send_attempt_id: "otro", send_result: { ...result, attempt_id: "otro" } });
+  assert.equal(queue.canApproveMessage(queue.mergeReviewedOutreachMessage(row, otroIntento)), false);
+});
+
 test("Resend rate-limit retry requires a completed matching rejection and explicit approval", async () => {
   const send = await buildService("resend");
   const queue = await import("data:text/javascript;base64," + Buffer.from(send.outputFiles[0].text).toString("base64"));

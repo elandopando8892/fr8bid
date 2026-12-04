@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseHTML } from "linkedom";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { Simulate } from "react-dom/test-utils";
 import { cargarLecturas } from "../src/dominio/lecturaAutomatica";
 
 const { sesion } = vi.hoisted(() => ({ sesion: { rol: "operator", correo: "operador@equipo.mx" as string | null, api: {} as Record<string, any> } }));
@@ -151,6 +152,28 @@ describe("borrador abierto desde la bandeja", () => {
     await render("msgoferta1");
     expect(container.textContent).toContain("Rateware ya tiene una oferta de");
     expect(boton(/Guardar 1 oferta/)).toBeTruthy();
+  });
+
+  it("con dos respuestas perdidas, al reabrir se reconoce también el primer importe enviado", async () => {
+    sesion.api.capturarOferta = vi.fn(async () => { throw new Error("504"); });
+    await render("msgoferta1");
+    await clic(/Guardar 2 ofertas/);
+    await clic("Sí, confirmar");
+    // La persona corrige la ruta 1 a 1150 y la respuesta se vuelve a perder.
+    const tarifa = [...container.querySelectorAll("label")].find(l => l.textContent?.startsWith("Tarifa all-in"))!.querySelector("input")!;
+    act(() => { tarifa.value = "1150"; Simulate.change(tarifa); });
+    await clic(/Guardar 2 ofertas/);
+    await clic("Sí, confirmar");
+    expect(sesion.api.capturarOferta).toHaveBeenCalledTimes(2);
+    const guardado = cargarLecturas(EV).msgoferta1;
+    expect(guardado.intentos?.r1).toEqual({ tarifa: 1150, moneda: "USD" });
+    expect(guardado.historialIntentos?.r1).toEqual([{ tarifa: 1100, moneda: "USD" }, { tarifa: 1150, moneda: "USD" }]);
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    // En Rateware entró el primero (1100), no el último.
+    detalle = detalleBase({ p1: [capturada(1100)] });
+    await render("msgoferta1");
+    expect(container.textContent).toContain("Rateware ya tiene una oferta de");
   });
 
   it("otra oferta del mismo importe no se da por guardada: queda a decisión de quien revisa", async () => {

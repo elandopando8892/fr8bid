@@ -517,6 +517,19 @@ function emailDeliveryBlocksApproval(m: OutreachMessage): boolean {
     result.provider_message_id || result.outcome === "accepted" || result.outcome === "delivery_unknown");
 }
 
+// Del recibo de un correo solo viaja lo que decide el reintento tras un 429 de Resend
+// (proveedor, etapa, resultado, intento, código y mensaje): ni ids del proveedor ni cuerpos.
+const RESEND_RETRY_FIELDS = ["provider", "stage", "outcome", "attempt_id", "http_status", "error"] as const;
+function retryResultOf(v: unknown): Record<string, unknown> | null {
+  if (!isRecord(v)) return null;
+  const out: Record<string, unknown> = {};
+  for (const key of RESEND_RETRY_FIELDS) {
+    const value = v[key];
+    if (typeof value === "string" || (typeof value === "number" && Number.isFinite(value)) || value === null) out[key] = value;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 const REVIEW_BINDING = ["status", "recipient_email", "recipient_phone", "channel", "failed_at", "send_started_at", "send_attempt_id", "send_completed_at", "delivery_error"] as const;
 
 /**
@@ -533,7 +546,9 @@ export function mergeReviewedOutreachMessage(current: OutreachMessage, reviewed?
   if (REVIEW_BINDING.some((key) => (current[key] ?? null) !== (reviewed[key] ?? null))) return current;
   return { ...current, delivery_issue: deliveryIssueOf(reviewed.delivery_issue), delivery_issue_unavailable: reviewed.delivery_issue_unavailable === true,
     ...(current.channel === "whatsapp" ? { whatsapp_approval: reviewed.whatsapp_approval ? { ...reviewed.whatsapp_approval } : null,
-      send_result: { ...(isRecord(current.send_result) ? current.send_result : {}), outcome: isRecord(reviewed.send_result) ? reviewed.send_result.outcome : null } } : {}) };
+      send_result: { ...(isRecord(current.send_result) ? current.send_result : {}), outcome: isRecord(reviewed.send_result) ? reviewed.send_result.outcome : null } } : {}),
+    // La lista compacta no trae el recibo: sin él un 429 de Resend no se podía reintentar desde la Cola.
+    ...(current.channel === "email" && retryResultOf(reviewed.send_result) ? { send_result: { ...(isRecord(current.send_result) ? current.send_result : {}), ...retryResultOf(reviewed.send_result) } } : {}) };
 }
 
 export function clearOutreachReviews(previous: Map<string, OutreachMessage>, ids?: string[]) {
@@ -554,6 +569,7 @@ export const outreachReviewEvidence = (row: OutreachMessage): OutreachMessage =>
   send_started_at: row.send_started_at, send_attempt_id: row.send_attempt_id,
   channel: row.channel, recipient_phone: row.recipient_phone,
   ...(emailDeliveryBlocksApproval(row) ? { reviewedEmailBlocked: true } : {}),
+  ...(row.channel === "email" && retryResultOf(row.send_result) ? { send_result: retryResultOf(row.send_result) as OutreachMessage["send_result"] } : {}),
   ...(row.channel === "whatsapp" ? { whatsapp_approval: row.whatsapp_approval ? { ...row.whatsapp_approval } : null,
     send_result: { outcome: isRecord(row.send_result) ? row.send_result.outcome : null } } : {}),
 });
