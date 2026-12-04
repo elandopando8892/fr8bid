@@ -2009,7 +2009,7 @@ function ResumenOfertas({ d, ctx, accion, onVerRuta }: { d: Detalle; ctx: Contex
                   <td data-etiqueta="Ruta"><a href={`#ruta-${x.ruta.numero}`} onClick={(e) => { e.preventDefault(); onVerRuta(x.ruta.numero); }}>{x.ruta.numero} · {x.ruta.origen} → {x.ruta.destino}</a></td>
                   <td data-etiqueta="Ofertas">{x.ofertas || <span className="tenue">0</span>}{x.otraMoneda > 0 && <span className="tenue" title="La moneda de la oferta es distinta a la de la ruta o falta declararla"> · {x.otraMoneda} sin comparar</span>}</td>
                   <td data-etiqueta={monedaResumen ? `Más baja (${monedaResumen})` : "Más baja"}>
-                    {x.masBaja ? <><b>{x.masBaja.p.carrier}</b> · <span className="mono">{enMoneda(x.masBaja.allIn, x.masBaja.moneda)}</span>{x.masBaja.sinVigencia && <span className="alerta"> · sin vigencia</span>}{x.masBaja.vencida && <span className="alerta"> · vencida</span>}</> : "—"}
+                    {x.masBaja ? <><b>{x.masBaja.p.carrier}</b> · <span className="mono">{enMoneda(x.masBaja.allIn, x.masBaja.moneda)}</span>{monedaResumen && <span className="solo-lector"> {monedaResumen}</span>}{x.masBaja.sinVigencia && <span className="alerta"> · sin vigencia</span>}{x.masBaja.vencida && <span className="alerta"> · vencida</span>}</> : "—"}
                   </td>
                   <td data-etiqueta="Contra objetivo" className={x.porArriba ? "alerta" : ""}>
                     {x.contraObjetivo === null ? "—" : `${x.porArriba ? "+" : x.contraObjetivo < 0 ? "−" : "±"}${Math.abs(x.contraObjetivo)} %`}
@@ -2188,7 +2188,7 @@ function FilaOferta({ p, ruta, mejor = false, totalRubros, conCapacidad = true, 
         </div>
       </td>
       <td data-etiqueta={monedaUnica ? `All-in (${monedaUnica})` : "All-in"}>
-        <span className="cifra">{sinMoneda(dineroOferta(v.tarifaAllIn, v.moneda), monedaUnica)}</span>
+        <span className="cifra">{sinMoneda(dineroOferta(v.tarifaAllIn, v.moneda), monedaUnica)}</span>{monedaUnica && <span className="solo-lector"> {monedaUnica}</span>}
         {contraObjetivo !== null && <span className={`delta ${enObjetivo ? "bajo" : "sobre"}`} title="Contra el objetivo de la ruta">{!enObjetivo ? "+" : contraObjetivo < 0 ? "−" : "±"}{Math.abs(contraObjetivo)} %</span>}
         {v.modeloComercial
           ? <div className="tenue" title={describirModelo(v)}>{modeloEnFila(v)}{modeloFuera && <span className="alerta" title="El evento ya no acepta este modelo comercial"> · el evento ya no lo acepta</span>}</div>
@@ -2196,7 +2196,7 @@ function FilaOferta({ p, ruta, mejor = false, totalRubros, conCapacidad = true, 
       </td>
       <td data-etiqueta={monedaUnica ? `Venta (${monedaUnica})` : "Venta"}>
         {venta
-          ? <><span className="cifra">{sinMoneda(dinero(venta.venta, v.moneda), monedaUnica)}</span>{venta.porDefecto && <div className="tenue">{venta.pct} % estándar</div>}</>
+          ? <><span className="cifra">{sinMoneda(dinero(venta.venta, v.moneda), monedaUnica)}</span>{monedaUnica && <span className="solo-lector"> {monedaUnica}</span>}{venta.porDefecto && <div className="tenue">{venta.pct} % estándar</div>}</>
           : <span className="tenue" title="Sin modelo comercial no hay tarifa de venta: defínelo antes de adjudicar">Por definir</span>}
       </td>
       {/* P4 (4-dic): en el teléfono, lo vacío no ocupa un renglón de la tarjeta. */}
