@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { recorrido, urgenciaDePlazo, type Contexto } from "../src/dominio/recorrido";
 import { resumenes } from "../src/cliente/mapear";
 import type { Detalle, ResumenEvento } from "../src/dominio/tipos";
-import { ACCION_CIERRA_HOY, ACCION_INSISTIR, ACCION_INVITAR_URGENTE, botonFila, grupoDe, porUrgenciaEn, quePasa, siguiente } from "../src/ui/eventosVista";
+import { ACCION_CIERRA_HOY, ACCION_INSISTIR, ACCION_INVITAR_URGENTE, avisoSiguiente, botonFila, fichaCierraHoy, grupoDe, porUrgenciaEn, quePasa, siguiente } from "../src/ui/eventosVista";
 import { ACCION_SIN_OFERTAS, ACCION_HOY_SIN_OFERTAS, ACCION_HOY_POR_INVITAR, ACCION_HOY_ELEGIR, ACCION_HOY_REVISAR } from "../src/dominio/recorrido";
 import { tarjetaSinEvento } from "../src/ui/Hoy";
 
@@ -158,5 +158,26 @@ describe("Hoy no dice «nada pendiente» antes de leer la bandeja", () => {
     expect(tarjetaSinEvento(ok([], 2), true)).toBe("tranquilo");
     expect(tarjetaSinEvento(ok([]), true)).toBe("tranquilo");
     expect(tarjetaSinEvento({ tipo: "cargando" }, false)).toBe("tranquilo");
+  });
+});
+
+describe("página del evento: lo urgente no se calla", () => {
+  it("cierra hoy con ofertas y ya estás en Ofertas: aviso de una línea, no se oculta", () => {
+    const r = recorrido(detalle(HOY, [conOferta("a"), part("b")]), ctx());
+    expect(avisoSiguiente(r, true, ACCION_HOY_SIN_OFERTAS)).toBe("aviso");
+    expect(avisoSiguiente(r, false, ACCION_HOY_SIN_OFERTAS)).toBe("tarjeta");
+  });
+  it("cierra hoy con invitaciones pendientes y ya estás en Carriers: aviso", () => {
+    const r = recorrido(detalle(HOY, [part("a"), part("b", { estado: "preseleccionada" })]), ctx());
+    expect(avisoSiguiente(r, true, ACCION_HOY_SIN_OFERTAS)).toBe("aviso");
+  });
+  it("sin urgencia y ya en el paso: nada; sin ofertas hoy: tarjeta con botón a la ficha", () => {
+    expect(avisoSiguiente({ actual: {}, siguiente: { teToca: true, accion: "Cerrar a ofertas" } }, true, ACCION_HOY_SIN_OFERTAS)).toBe("nada");
+    const r = recorrido(detalle(HOY, [part("a"), part("b")]), ctx());
+    expect(avisoSiguiente(r, true, ACCION_HOY_SIN_OFERTAS)).toBe("tarjeta");
+  });
+  it("todos declinaron: el botón abre Respuestas por correo, no Seguimiento", () => {
+    expect(fichaCierraHoy(0)).toBe("respuestas");
+    expect(fichaCierraHoy(2)).toBe("seguimiento");
   });
 });

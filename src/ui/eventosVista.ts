@@ -169,3 +169,22 @@ export function botonFila(e: ResumenEvento, hoy?: string): string {
       return "Abrir";
   }
 }
+
+// Qué muestra la página del evento arriba del paso (4-dic, concepto A):
+// «tarjeta» oscura con botón cuando te toca en otra etapa; «aviso» de una línea
+// cuando ya estás en la etapa pero el plazo es hoy (nunca se calla lo urgente);
+// nada si ya estás en el paso y no es urgente; «linea» cuando esperas a otros.
+export function avisoSiguiente(
+  r: { actual: unknown; siguiente: { teToca: boolean; urgente?: boolean; accion: string } },
+  enDestino: boolean,
+  accionConFicha: string
+): "tarjeta" | "aviso" | "nada" | "linea" {
+  const teToca = Boolean(r.actual || r.siguiente.urgente) && r.siguiente.teToca;
+  if (!teToca) return "linea";
+  if (enDestino && r.siguiente.accion !== accionConFicha) return r.siguiente.urgente ? "aviso" : "nada";
+  return "tarjeta";
+}
+
+// «Cierra hoy sin ofertas» abre Seguimiento si hay a quién insistir; si no
+// (todos declinaron), Respuestas por correo.
+export const fichaCierraHoy = (sinResponder: number) => (sinResponder > 0 ? "seguimiento" : "respuestas");

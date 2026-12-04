@@ -50,7 +50,7 @@ import { aCarga, avisar, Confirmar, Desactualizado, dinero, dineroOferta, Estado
 import { useSesion } from "./sesion";
 import { ReportarFr8Desk } from "./fr8desk";
 import { pluralize } from "../bidware/i18n/language";
-import { folioCorto, nombreEvento, shipperAparte } from "./eventosVista";
+import { avisoSiguiente, fichaCierraHoy, folioCorto, nombreEvento, shipperAparte } from "./eventosVista";
 import { LecturaIA } from "./LecturaIA";
 import { Bw } from "./bidware";
 import { PanelPropuesta } from "./PropuestaShipper";
@@ -223,6 +223,7 @@ export function Mesa({ id }: { id: string }) {
   const porOmision = parametros.has("contacto") ? "contactos" : respuesta && actual === "ofertas" ? "respuestas" : "";
   // Si la pestaña elegida ya no aplica a esta etapa, vuelve la de omisión.
   const pestanaAbierta = pestana === "" ? "" : pestana && pestanas.some((x) => x.clave === pestana) ? pestana : porOmision;
+  const verSiguiente = avisoSiguiente(r, destino === actual, ACCION_HOY_SIN_OFERTAS);
   const claveIntento = "fr8bid.adjudicacion:" + JSON.stringify([id, contexto]);
   return (
     <AdjudicacionesEvento key={claveIntento} clave={claveIntento} d={d} ctx={ctx} accion={accion} actualizar={leer}>
@@ -273,7 +274,12 @@ export function Mesa({ id }: { id: string }) {
         <div className="centro">
           {/* Siguiente paso como Fr8Link (4-dic): tarjeta oscura con un solo botón
               cuando te toca; una línea tranquila cuando se espera a otros. */}
-          {(r.actual || r.siguiente.urgente) && r.siguiente.teToca && destino === actual && r.siguiente.accion !== ACCION_HOY_SIN_OFERTAS ? null : (r.actual || r.siguiente.urgente) && r.siguiente.teToca ? (
+          {verSiguiente === "nada" ? null : verSiguiente === "aviso" ? (
+            // Ya estás en el paso: sin tarjeta ni botón, pero lo urgente se dice (4-dic).
+            <div className="siguiente urgente" role="status">
+              <span className="fila-icono"><I.Reloj size={16} /><span><b>{r.siguiente.accion}</b>{r.siguiente.porque ? <> · {r.siguiente.porque}</> : null}</span></span>
+            </div>
+          ) : verSiguiente === "tarjeta" ? (
             <div className={`tarjeta siguiente-paso oscuro en-evento${r.siguiente.urgente ? " urgente" : ""}`}>
               <p className="ceja">Siguiente paso</p>
               <h2>{r.siguiente.accion}</h2>
@@ -282,9 +288,10 @@ export function Mesa({ id }: { id: string }) {
                 <button className="btn-primario" onClick={() => {
                   if (destino !== actual) setVista(destino);
                   // Seguimiento dice a quién se puede insistir: se abre aunque haya otra pestaña a la vista.
-                  const aSeguimiento = r.siguiente.accion === ACCION_HOY_SIN_OFERTAS;
-                  if (aSeguimiento) setPestana("seguimiento");
-                  if (!aSeguimiento) requestAnimationFrame(() => document.getElementById("paso-actual")?.scrollIntoView({ block: "start", behavior: "smooth" }));
+                  // Sin nadie a quién insistir (todos declinaron), Respuestas por correo.
+                  const aFicha = r.siguiente.accion === ACCION_HOY_SIN_OFERTAS;
+                  if (aFicha) setPestana(fichaCierraHoy(sinResponder));
+                  if (!aFicha) requestAnimationFrame(() => document.getElementById("paso-actual")?.scrollIntoView({ block: "start", behavior: "smooth" }));
                 }}>Ir al paso <I.Flecha size={15} /></button>
               </div>
             </div>

@@ -782,3 +782,4 @@ button.pill:hover { filter: brightness(0.96); }
 .tabla-entrega td span + span::before { content: " · "; color: var(--muted2); }
 .respaldo-opcional > summary { cursor: pointer; list-style: revert; }
 .respaldo-opcional[open] > summary { margin-bottom: 8px; }
+.siguiente.urgente { background: var(--orange-light); border-color: #ea5e2740; color: var(--accent); justify-content: flex-start; }
