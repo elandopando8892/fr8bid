@@ -446,7 +446,7 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
     siguiente.porque = n
       ? "Compara por ruta y cierra a ofertas para adjudicar."
       : todas.filter((p) => p.estado !== "preseleccionada").every((p) => p.estado === "declino")
-        ? "Todos declinaron. Revisa Respuestas por correo: una oferta puede estar ahí sin capturar."
+        ? "Todos declinaron. Si en Respuestas por correo no hay una oferta sin capturar, no hay nada más que hacer hoy: el evento cierra solo y mañana lo archivas."
         : "Mira en Seguimiento a quién todavía se le puede insistir y revisa Respuestas por correo: una oferta puede estar ahí sin capturar.";
   } else if (urgencia && todas.length === 0) {
     // Cierra hoy y nadie está elegido: elegir carriers es el paso (el Administrador

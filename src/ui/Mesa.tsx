@@ -1772,6 +1772,7 @@ function PanelComparar({ d, ctx, accion }: Props) {
         const conCapacidad = filas.some((x) => versionVigente(x)!.capacidadSemanal !== null);
         const conTransito = filas.some((x) => versionVigente(x)!.transitoDias !== null);
         const declinaron = ruta.participaciones.filter((p) => p.estado === "declino").map((p) => p.carrier);
+        const sinOfertasPorDecidir = d.evento.estado === "cerrado" && filas.length === 0 && !rutaDecidida(ruta);
         const tabla = (
           <div className="tarjeta ruta-vista" id={`ruta-${ruta.numero}`} hidden={varias && rutaVista?.id !== ruta.id}>
             <div className="fila">
@@ -1857,9 +1858,11 @@ function PanelComparar({ d, ctx, accion }: Props) {
                 )}
               </div>
             )}
+            {/* Ruta cerrada sin ofertas: declararla desierta ES la decisión, no se pliega (4-dic). */}
+            {sinOfertasPorDecidir && ctx.rol === "admin" && <RutaDesierta d={d} ruta={ruta} accion={accion} />}
             <details className="mas-ruta">
               <summary>Más opciones de esta ruta</summary>
-              {ctx.rol === "admin" && d.evento.estado === "cerrado" && <RutaDesierta d={d} ruta={ruta} accion={accion} />}
+              {ctx.rol === "admin" && d.evento.estado === "cerrado" && !sinOfertasPorDecidir && <RutaDesierta d={d} ruta={ruta} accion={accion} />}
               {!prim && <CapturaEquipo d={d} ruta={ruta} accion={accion} />}
               <LigasSimuladas d={d} ruta={ruta} />
             </details>
