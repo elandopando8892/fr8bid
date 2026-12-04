@@ -30,6 +30,10 @@ describe("divisas que la captura no admite", () => {
       expect(leer(t).dudas.join(" ")).not.toMatch(/otra moneda/);
   });
 
+  it("un USD explícito junto a palabras comunes sigue verificado", () => {
+    for (const t of ["We can try 1750 USD", "Transit 3 days, 1750 USD"]) expect(leer(t)).toMatchObject({ moneda: "USD", monedaVerificada: true });
+  });
+
   it("«pounds» a secas es peso de carga y no una divisa", () => {
     expect(leer("Weight 1750 pounds").dudas.join(" ")).not.toMatch(/otra moneda/);
   });
