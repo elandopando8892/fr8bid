@@ -1,10 +1,10 @@
 // Inicio del equipo, como «Hoy» de Fr8Growth: un siguiente paso grande, lo
 // demás que te espera y lo que está en manos de los carriers.
-import { ACCION_SIN_OFERTAS, hoyMexico } from "../dominio/recorrido";
+import { ACCION_SIN_OFERTAS, hoyMexico, urgenciaDePlazo } from "../dominio/recorrido";
 import type { ResumenEvento } from "../dominio/tipos";
 import { Desactualizado, EstadoVista, fecha, ir, Liga, plural, Prueba } from "./comun";
 import { useEventosCompartidos } from "./Eventos";
-import { cuantasRutas, folioCorto, grupoDe, nombreEvento, porUrgencia, resumenRutas, shipperAparte, siguiente } from "./eventosVista";
+import { ACCION_CIERRA_HOY, ACCION_INSISTIR, ACCION_INVITAR_URGENTE, cuantasRutas, folioCorto, grupoDe, nombreEvento, porUrgenciaEn, resumenRutas, shipperAparte, siguiente } from "./eventosVista";
 import * as I from "./Iconos";
 import { useSesion } from "./sesion";
 import { useBandeja } from "./Respuestas";
@@ -49,8 +49,27 @@ function Indicadores() {
 // Bandeja de respuestas (prioridad 6): cuántas contestaciones de carriers, ya leídas por la IA,
 // esperan a alguien del equipo. Solo si hay alguna.
 // Lo que la IA ya leyó se cuenta aparte de lo que no pudo leer: así el número dice cuánto se resuelve con un clic.
-function RespuestasPorAtender() {
-  const { carga } = useBandeja();
+type CargaBandeja = ReturnType<typeof useBandeja>["carga"];
+const contarBandeja = (carga: CargaBandeja) => {
+  if (carga.tipo !== "ok") return { leidas: 0, sinLeer: 0, incompletas: 0, hayMas: false };
+  const leidas = carga.datos.respuestas.filter((r) => r.tipo !== "fallo").length;
+  return { leidas, sinLeer: carga.datos.respuestas.length - leidas, incompletas: carga.datos.incompletas ?? 0, hayMas: carga.datos.hayMas };
+};
+
+// Sin evento por decidir, la tarjeta grande depende de la bandeja: mientras se
+// lee no se afirma «nada pendiente», y si falla se dice (revisión escéptica 4-dic).
+export type TarjetaSinEvento = "cargando" | "respuestas" | "tranquilo" | "tranquilo_sin_bandeja";
+export function tarjetaSinEvento(carga: CargaBandeja, leeBandeja: boolean): TarjetaSinEvento {
+  if (!leeBandeja) return "tranquilo";
+  if (carga.tipo === "cargando") return "cargando";
+  if (carga.tipo !== "ok") return "tranquilo_sin_bandeja";
+  // Lo que la IA no pudo leer también se atiende en Respuestas. Lo incompleto no
+  // aparece ahí (se abre desde su evento): se avisa en la tarjeta tranquila.
+  const { leidas, sinLeer } = contarBandeja(carga);
+  return leidas + sinLeer > 0 ? "respuestas" : "tranquilo";
+}
+
+function RespuestasPorAtender({ carga }: { carga: CargaBandeja }) {
   if (carga.tipo !== "ok") return null;
   const { respuestas, hayMas } = carga.datos;
   const leidas = respuestas.filter((r) => r.tipo !== "fallo").length;
@@ -82,8 +101,11 @@ const detalleRutas = (e: ResumenEvento) => {
   return [resumenRutas(e.rutas) || null, (n > 1 || (!e.rutas.length && n)) && !/\bruta/i.test(nombreEvento(e)) ? plural(n, "ruta") : null].filter(Boolean).join(" · ");
 };
 
-function porQue(e: ResumenEvento): string {
-  const s = siguiente(e).accion;
+function porQue(e: ResumenEvento, hoy: string): string {
+  const s = siguiente(e, hoy).accion;
+  if (s === ACCION_CIERRA_HOY) return `Cierra hoy con ${plural(e.ofertas, "oferta")}. Compara por ruta y cierra a ofertas para adjudicar.`;
+  if (s === ACCION_INVITAR_URGENTE) return "Cierra hoy y no hay ningún carrier invitado. En la página del evento ves si falta elegirlos o enviar las invitaciones.";
+  if (s === ACCION_INSISTIR) return "Cierra hoy y no ha llegado ninguna oferta. Abre el evento para ver qué falta: invitar, revisar contactos, insistir o capturar una respuesta por correo.";
   if (s === ACCION_SIN_OFERTAS) return "Cerró sin ofertas: no hay nada que adjudicar ni entregar. Archívalo para sacarlo de tu lista.";
   if (s === "Adjudicar y entregar") return `Cerrado a ofertas con ${plural(e.ofertas, "oferta")}. Elige primario y respaldo por ruta y entrégalo a Rateware.`;
   if (s === "Cerrar a ofertas") return `Ya llegaron todas las ofertas (${e.ofertas} de ${e.participaciones} invitaciones por ruta). Puedes cerrar antes del plazo.`;
@@ -98,7 +120,10 @@ export function Hoy() {
   const eventos = carga.tipo === "ok" ? carga.datos : [];
   const hoy = hoyMexico();
   const esAdmin = rol === "admin";
-  const tuyos = eventos.filter((e) => grupoDe(e, hoy, esAdmin) === "te_toca").sort(porUrgencia);
+  const tuyos = eventos.filter((e) => grupoDe(e, hoy, esAdmin) === "te_toca").sort(porUrgenciaEn(hoy));
+  const bandeja = useBandeja(rol !== "viewer");
+  const respuestas = contarBandeja(bandeja.carga);
+  const sinEvento = tarjetaSinEvento(bandeja.carga, rol !== "viewer");
   const enCarriers = eventos.filter((e) => grupoDe(e, hoy, esAdmin) === "carriers").sort((a, b) => (a.plazo || "9999").localeCompare(b.plazo || "9999"));
   const viejos = eventos.filter((e) => grupoDe(e, hoy, esAdmin) === "borradores_viejos").length;
   const pruebas = eventos.filter((e) => e.prueba).length;
@@ -118,24 +143,54 @@ export function Hoy() {
       <EstadoVista carga={carga} reintentar={leer} />
       {carga.tipo === "ok" && (
         <div className="hoy-columna">
+          {/* Un siguiente paso grande, como Fr8Link (4-dic): tarjeta oscura con un
+              solo botón. Sin eventos por decidir, manda la bandeja de respuestas;
+              «nada espera» solo cuando de verdad no hay nada. */}
           {primero ? (
-            <div className="tarjeta siguiente-paso">
-              <h2 className="fila-icono"><I.Martillo size={20} />{nombreEvento(primero)}</h2>
+            <div className={`tarjeta siguiente-paso oscuro${urgenciaDePlazo(primero.estado, primero.plazo, hoy) ? " urgente" : ""}`}>
+              <p className="ceja">{nombreEvento(primero)} · Siguiente paso</p>
+              <h2>{siguiente(primero, hoy).accion}</h2>
+              <p>{porQue(primero, hoy)}</p>
               <p className="tenue">
                 {[shipperAparte(primero), detalleRutas(primero) || null, `folio ${folioCorto(primero.folio)}`].filter(Boolean).join(" · ")}
                 {primero.prueba && <> <Prueba /></>}
               </p>
-              <p>{porQue(primero)}</p>
               <div>
                 <button className="btn-primario grande" onClick={() => ir(`/eventos/${primero.id}`)}>
-                  {siguiente(primero).accion} <I.Flecha size={16} />
+                  Ir al paso <I.Flecha size={16} />
                 </button>
+              </div>
+            </div>
+          ) : sinEvento === "cargando" ? (
+            <div className="tarjeta siguiente-paso tranquilo" role="status">
+              <p className="tenue">Revisando si hay respuestas de carriers por atender…</p>
+            </div>
+          ) : sinEvento === "respuestas" ? (
+            <div className="tarjeta siguiente-paso oscuro">
+              <p className="ceja">Respuestas · Siguiente paso</p>
+              <h2>Atiende {respuestas.hayMas ? "más de " : ""}{plural(respuestas.leidas + respuestas.sinLeer, "respuesta")} de carriers</h2>
+              <p>
+                {respuestas.leidas ? "La IA ya leyó " + plural(respuestas.leidas, "respuesta") + ". Confirma cada oferta o marca quién declinó; nada se guarda sin ti." : "La IA no pudo leerlas: ábrelas y captúralas tú."}
+                {respuestas.sinLeer > 0 && respuestas.leidas > 0 && ` ${plural(respuestas.sinLeer, "correo")} sin leer por la IA.`}
+              </p>
+              <div>
+                <Liga a="/respuestas" className="btn-primario grande">Ver respuestas <I.Flecha size={16} /></Liga>
               </div>
             </div>
           ) : (
             <div className="tarjeta siguiente-paso tranquilo">
-              <h2 className="fila-icono"><I.Check size={20} />{esAdmin ? "Ningún evento espera una decisión tuya" : "Nada pendiente para tu rol"}</h2>
+              {respuestas.incompletas > 0 ? (
+                <h2>{plural(respuestas.incompletas, "respuesta llegó incompleta", "respuestas llegaron incompletas")}</h2>
+              ) : (
+                <h2 className="fila-icono"><I.Check size={20} />{esAdmin ? "Ningún evento espera una decisión tuya" : "Nada pendiente para tu rol"}</h2>
+              )}
               <p className="tenue">{enCarriers.length ? `${plural(enCarriers.length, "evento")} ${enCarriers.length === 1 ? "espera" : "esperan"} ofertas de los carriers.` : "No hay eventos abiertos."}</p>
+              {respuestas.incompletas > 0 && (
+                <p className="tenue">Rateware no mandó su evento o su correo completos, así que no salen en Respuestas: ábrelas desde la página de su evento.</p>
+              )}
+              {sinEvento === "tranquilo_sin_bandeja" && (
+                <p className="tenue">No se pudo leer la bandeja de respuestas. <Liga a="/respuestas">Ábrela en Respuestas</Liga> para revisarla.</p>
+              )}
               {puedeCrear && (
                 <div>
                   <Liga a="/rfx/new" className="btn-primario grande">
@@ -155,7 +210,7 @@ export function Hoy() {
                     <b>{nombreEvento(e)}</b>
                     <span className="tenue"> · {detalleRutas(e) || folioCorto(e.folio)}{e.plazo ? ` · plazo ${fecha(e.plazo)}` : ""}</span>
                   </span>
-                  <span className="pendiente-cta">{siguiente(e).accion} <I.Flecha size={14} /></span>
+                  <span className="pendiente-cta">{siguiente(e, hoy).accion} <I.Flecha size={14} /></span>
                 </Liga>
               ))}
               {resto.length > 8 && (
@@ -182,7 +237,7 @@ export function Hoy() {
           </div>
           )}
 
-          {rol !== "viewer" && <RespuestasPorAtender />}
+          {rol !== "viewer" && <RespuestasPorAtender carga={bandeja.carga} />}
           {modo === "rateware" && <Indicadores />}
           <div className="atajos-chips">
             {/* Sin nada pendiente, la tarjeta ya trae «Nuevo evento»: no se repite. */}

@@ -17,6 +17,7 @@ import {
   diaCorto,
   primario,
   propuestaPrimarios,
+  vistaInicialOfertas,
   puedeAdjudicar,
   recorrido,
   versionMasReciente,
@@ -1641,6 +1642,26 @@ describe("adjudicar en lote", () => {
     await admin.cerrarAOfertas(eventId);
     const d = await admin.detalle(eventId, null);
     expect(propuestaPrimarios(d, ctx("operator")).every((x) => x.p === null)).toBe(true);
+  });
+
+  it("al abrir Ofertas: resumen si hay lote de dos o más rutas; si no, la primera ruta por decidir", async () => {
+    await admin.cerrarAOfertas(eventId);
+    const d = await admin.detalle(eventId, null);
+    const otra = { ...structuredClone(d.rutas[0]), id: "ruta-2", numero: 2 };
+    const dos: Detalle = { ...d, rutas: [d.rutas[0], otra] };
+    expect(vistaInicialOfertas(dos, ctx())).toBe("todas");
+    // El Operador no adjudica: va ruta por ruta.
+    expect(vistaInicialOfertas(dos, ctx("operator"))).toBe(d.rutas[0].id);
+    expect(vistaInicialOfertas(d, ctx())).toBe(d.rutas[0].id);
+  });
+
+  it("abierto va ruta por ruta; el mismo evento recién cerrado abre el resumen con el lote", async () => {
+    const abierto = await admin.detalle(eventId, null);
+    const dosRutas = (d: Detalle): Detalle => ({ ...d, rutas: [d.rutas[0], { ...structuredClone(d.rutas[0]), id: "ruta-2", numero: 2 }] });
+    expect(abierto.evento.estado).toBe("abierto");
+    expect(vistaInicialOfertas(dosRutas(abierto), ctx())).toBe(abierto.rutas[0].id);
+    await admin.cerrarAOfertas(eventId);
+    expect(vistaInicialOfertas(dosRutas(await admin.detalle(eventId, null)), ctx())).toBe("todas");
   });
 });
 

@@ -48,7 +48,9 @@ export interface Contexto {
 export interface Recorrido {
   pasos: Paso[];
   actual: Paso | null;
-  siguiente: { accion: string; quien: Quien; teToca: boolean };
+  // clave: el paso al que lleva el botón del siguiente paso (puede no ser el
+  // «actual» del riel cuando manda el plazo). urgente: el plazo es hoy o ya pasó.
+  siguiente: { accion: string; quien: Quien; teToca: boolean; clave?: ClavePaso; porque?: string; urgente?: boolean };
   entregaConfirmada: boolean;
 }
 
@@ -234,6 +236,15 @@ export function puedeAdjudicar(candados: Candado[], confirmaVigencia: boolean): 
 // salta en silencio a una más cara.
 export type PropuestaPrimario = { ruta: Ruta; p: Participacion; motivo?: undefined } | { ruta: Ruta; p: null; motivo: string };
 
+// Qué se ve al abrir Ofertas con varias rutas (concepto A, 4-dic): «todas» es
+// el resumen, donde está el lote; si no hay al menos dos rutas que se puedan
+// adjudicar de un jalón, la primera ruta por decidir que tenga ofertas.
+export function vistaInicialOfertas(detalle: Detalle, ctx: Contexto): string {
+  const lote = detalle.evento.estado === "cerrado" && ctx.rol === "admin" ? propuestaPrimarios(detalle, ctx).filter((x) => x.p).length : 0;
+  if (lote >= 2) return "todas";
+  return (detalle.rutas.find((r) => !rutaDecidida(r) && conOferta(r).length > 0) ?? detalle.rutas[0])?.id ?? "todas";
+}
+
 export function propuestaPrimarios(detalle: Detalle, ctx: Contexto): PropuestaPrimario[] {
   return detalle.rutas
     .filter((ruta) => !rutaDecidida(ruta))
@@ -344,7 +355,7 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
   // Todos respondieron o declinaron: ya no se espera a los carriers, toca cerrar.
   const sinPendientes = todas.filter((p) => p.estado !== "preseleccionada").every((p) => versionVigente(p) || p.estado === "declino");
   const ofertasEstado: EstadoPaso = !invitacionHecha ? "pendiente" : abierto && !sinPendientes ? "actual" : "hecho";
-  pasos.push(paso("ofertas", 5, ofertasEstado, `${respondieron.length} de ${invitadas} respondieron`, "Carriers"));
+  pasos.push(paso("ofertas", 5, ofertasEstado, `${carriers(respondieron)} de ${invitadas} respondieron`, "Carriers"));
   pasos.push(
     paso("comparar", 6, !invitacionHecha || !respondieron.length ? "pendiente" : cerradoOMas || sinPendientes ? "hecho" : "actual", "Comparativo por ruta", "Administrador")
   );
@@ -414,11 +425,67 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
   // Cerrado sin ninguna oferta no hay a quién adjudicar ni nada que entregar:
   // lo que sigue es archivarlo, igual que dicen Hoy y Eventos.
   if (actual?.clave === "adjudicar" && respondieron.length === 0) siguiente.accion = ACCION_SIN_OFERTAS;
+  // El reloj manda (4-dic, comparación con Fr8Link): abierto con el plazo hoy o
+  // (abierto con plazo pasado ya llega como «cerrado» desde el mapeador), lo
+  // urgente es decidir antes del cierre, no invitar ni esperar.
+  // Mapposa y O-I cerraban ese día y la página pedía «Enviar las invitaciones».
+  // Sin nadie invitado y sin ofertas, lo urgente sigue siendo invitar: no hay a
+  // quién insistir y Seguimiento estaría vacío.
+  const urgencia = urgenciaDePlazo(evento.estado, evento.plazo, ctx.hoy);
+  // Si aún hay carriers por invitar, invitar sigue siendo el paso (y cubre más).
+  if (urgencia && (respondieron.length > 0 || (invitadas > 0 && porInvitar === 0))) {
+    const n = respondieron.length;
+    siguiente.quien = "Administrador";
+    siguiente.teToca = ctx.rol === "admin";
+    siguiente.urgente = true;
+    // Solo acciones que la página ofrece: cerrar (Ofertas) o insistir
+    // (Seguimiento). Abierto no se sugiere archivar: una oferta puede estar en
+    // Respuestas por correo sin capturar. Extender el plazo no está en la página.
+    siguiente.clave = n ? "cierre" : "ofertas";
+    siguiente.accion = n ? `Cierra hoy: revisa ${cuenta(n, "oferta")}` : ACCION_HOY_SIN_OFERTAS;
+    siguiente.porque = n
+      ? "Compara por ruta y cierra a ofertas para adjudicar."
+      : todas.filter((p) => p.estado !== "preseleccionada").every((p) => p.estado === "declino")
+        ? "Todos declinaron. Si en Respuestas por correo no hay una oferta sin capturar, no hay nada más que hacer hoy: el evento cierra solo y mañana lo archivas."
+        : "Mira en Seguimiento a quién todavía se le puede insistir y revisa Respuestas por correo: una oferta puede estar ahí sin capturar.";
+  } else if (urgencia && todas.length === 0) {
+    // Cierra hoy y nadie está elegido: elegir carriers es el paso (el Administrador
+    // también puede), y se dice que cierra hoy, igual que Hoy y Eventos.
+    siguiente.urgente = true;
+    siguiente.teToca = ctx.rol !== "viewer";
+    siguiente.accion = ACCION_HOY_ELEGIR;
+    siguiente.porque = "Nadie está invitado todavía.";
+  } else if (urgencia && respondieron.length === 0 && porInvitar > 0) {
+    // Cierra hoy sin ofertas y aún hay carriers por invitar: invitar sigue
+    // siendo el paso, pero se dice que cierra hoy, igual que Hoy y Eventos.
+    siguiente.urgente = true;
+    siguiente.accion = ACCION_HOY_POR_INVITAR;
+    siguiente.porque = "Aún hay carriers por invitar y nadie ha ofertado.";
+  } else if (urgencia && respondieron.length === 0 && sinRevisar > 0) {
+    // Solo quedan carriers sin revisión: revisarlos sigue siendo el paso, y cierra hoy.
+    siguiente.urgente = true;
+    siguiente.accion = ACCION_HOY_REVISAR;
+    siguiente.porque = "Los carriers sin revisión no se invitan.";
+  }
   return { pasos, actual, siguiente, entregaConfirmada: confirmada };
+}
+
+// Abierto con el plazo hoy. El plazo pasado no cuenta: mapear.ts ya entrega ese
+// evento como «cerrado» (la liga no acepta versiones). Mismo criterio en
+// Hoy, Eventos y la página del evento. Las fechas son AAAA-MM-DD de Ciudad de México.
+export function urgenciaDePlazo(estado: string, plazo: string | null | undefined, hoy: string | undefined): "hoy" | null {
+  if (estado !== "abierto" || !plazo || !hoy) return null;
+  const dia = plazo.slice(0, 10);
+  return dia === hoy ? "hoy" : null;
 }
 
 // Mismo texto en Hoy, Eventos y la página del evento.
 export const ACCION_SIN_OFERTAS = "Archivar el evento";
+// Abierto, cierra hoy y nada llegó: Seguimiento abierto y «Archivar» a la mano.
+export const ACCION_HOY_SIN_OFERTAS = "Cierra hoy sin ofertas";
+export const ACCION_HOY_ELEGIR = "Cierra hoy sin ofertas: elige carriers";
+export const ACCION_HOY_REVISAR = "Cierra hoy sin ofertas: revisa los contactos";
+export const ACCION_HOY_POR_INVITAR = "Cierra hoy sin ofertas: envía las invitaciones";
 
 function siguientePaso(actual: Paso | null, rol: Rol): Recorrido["siguiente"] {
   if (!actual) return { accion: "Recorrido completo", quien: "Nadie", teToca: false };
@@ -437,5 +504,5 @@ function siguientePaso(actual: Paso | null, rol: Rol): Recorrido["siguiente"] {
   };
   const teToca =
     (actual.quien === "Administrador" && rol === "admin") || (actual.quien === "Operador" && (rol === "operator" || rol === "admin"));
-  return { accion: acciones[actual.clave], quien: actual.quien, teToca };
+  return { accion: acciones[actual.clave], quien: actual.quien, teToca, clave: actual.clave };
 }

@@ -1,18 +1,36 @@
 // Cómo se presenta un evento en las listas (Hoy y Eventos): qué sigue, a quién
 // le toca, en qué grupo cae y cómo se nombra sin repetir ocho rutas.
-import { ACCION_SIN_OFERTAS } from "../dominio/recorrido";
+import { ACCION_SIN_OFERTAS, urgenciaDePlazo } from "../dominio/recorrido";
 import type { EstadoEvento, ResumenEvento } from "../dominio/tipos";
+import type { EstadoSeguimiento } from "../dominio/seguimiento";
 
 export type Siguiente = { accion: string; quien: "Administrador" | "Carriers" | "—" };
 
+// Abierto con el plazo hoy (4-dic): le toca al Administrador revisar
+// y cerrar; sin ofertas, revisar seguimiento hoy o archivar si ya venció. Solo acciones que
+// la página del evento ofrece. Mismo criterio que la página del evento.
+export const ACCION_CIERRA_HOY = "Revisar antes del cierre";
+// El resumen no sabe quién declinó ni a quién se puede insistir: la fila solo
+// lleva a revisar; la página del evento dice qué se puede hacer.
+export const ACCION_INSISTIR = "Cierra hoy sin ofertas";
+// Sin invitaciones enviadas: el resumen no sabe si ya hay carriers elegidos
+// (invitation_count), así que solo lleva a Carriers e invitación; la página dice
+// si toca elegirlos o enviar las invitaciones.
+export const ACCION_INVITAR_URGENTE = "Cierra hoy sin invitaciones";
+
 // Igual que la página del evento: abierto con todas las ofertas dentro ya no
-// espera a los carriers, le toca al Administrador cerrar.
-export function siguiente(e: ResumenEvento): Siguiente {
+// espera a los carriers, le toca al Administrador cerrar. Sin «hoy» no se mira el plazo.
+export function siguiente(e: ResumenEvento, hoy?: string): Siguiente {
   switch (e.estado) {
     case "borrador":
       return { accion: "Publicar e invitar", quien: "Administrador" };
-    case "abierto":
+    case "abierto": {
+      const urgencia = urgenciaDePlazo(e.estado, e.plazo, hoy);
+      // Sin invitaciones ni ofertas lo urgente es invitar, como en la página del evento.
+      if (urgencia && !e.ofertas && !e.participaciones) return { accion: ACCION_INVITAR_URGENTE, quien: "Administrador" };
+      if (urgencia) return { accion: e.ofertas ? (urgencia === "hoy" ? ACCION_CIERRA_HOY : "Cerrar a ofertas") : urgencia === "hoy" ? ACCION_INSISTIR : ACCION_SIN_OFERTAS, quien: "Administrador" };
       return e.participaciones > 0 && e.ofertas >= e.participaciones ? { accion: "Cerrar a ofertas", quien: "Administrador" } : { accion: "Esperar ofertas", quien: "Carriers" };
+    }
     case "cerrado":
       // Sin ofertas no hay a quién adjudicar (la página del evento dice lo mismo).
       return e.ofertas > 0 ? { accion: "Adjudicar y entregar", quien: "Administrador" } : { accion: ACCION_SIN_OFERTAS, quien: "Administrador" };
@@ -38,14 +56,18 @@ export const borradorVencido = (e: ResumenEvento, hoy: string) => e.estado === "
 // cada grupo, el plazo más cercano; al adjudicar, el que cerró más reciente
 // (sus ofertas siguen vigentes; uno cerrado hace meses no tapa al de esta
 // semana, recorrido como Administrador 24-nov-2026).
-const PRIORIDAD: Record<string, number> = { "Adjudicar y entregar": 0, "Cerrar a ofertas": 1, [ACCION_SIN_OFERTAS]: 1.5, "Avisar a los carriers": 2, "Publicar e invitar": 3 };
+const PRIORIDAD: Record<string, number> = { "Adjudicar y entregar": 0, [ACCION_CIERRA_HOY]: 0.5, "Cerrar a ofertas": 1, [ACCION_INVITAR_URGENTE]: 1.1, [ACCION_INSISTIR]: 1.2, [ACCION_SIN_OFERTAS]: 1.5, "Avisar a los carriers": 2, "Publicar e invitar": 3 };
 export function porUrgencia(a: ResumenEvento, b: ResumenEvento) {
-  const pa = PRIORIDAD[siguiente(a).accion] ?? 9;
-  const pb = PRIORIDAD[siguiente(b).accion] ?? 9;
+  return porUrgenciaEn()(a, b);
+}
+// Con «hoy», los que cierran hoy o ya vencieron suben antes que cerrar o publicar.
+export const porUrgenciaEn = (hoy?: string) => (a: ResumenEvento, b: ResumenEvento) => {
+  const pa = PRIORIDAD[siguiente(a, hoy).accion] ?? 9;
+  const pb = PRIORIDAD[siguiente(b, hoy).accion] ?? 9;
   if (pa !== pb) return pa - pb;
   if (pa === PRIORIDAD["Adjudicar y entregar"]) return (b.plazo || "").localeCompare(a.plazo || "");
   return (a.plazo || "9999").localeCompare(b.plazo || "9999");
-}
+};
 
 export type Grupo = "te_toca" | "carriers" | "entregados" | "borradores_viejos" | "pruebas" | "todos";
 
@@ -53,8 +75,10 @@ export function grupoDe(e: ResumenEvento, hoy: string, esAdmin: boolean): Exclud
   if (e.prueba) return "pruebas";
   if (borradorVencido(e, hoy)) return "borradores_viejos";
   if (e.estado === "adjudicado") return "entregados";
-  if (e.estado === "abierto" && siguiente(e).quien === "Carriers") return "carriers";
-  if (esAdmin && siguiente(e).quien === "Administrador") return "te_toca";
+  // El plazo solo reordena el trabajo del Administrador; los demás ven lo de antes.
+  const sig = siguiente(e, esAdmin ? hoy : undefined);
+  if (e.estado === "abierto" && sig.quien === "Carriers") return "carriers";
+  if (esAdmin && sig.quien === "Administrador") return "te_toca";
   return null;
 }
 
@@ -98,16 +122,18 @@ export function cuantasRutas(e: ResumenEvento): number {
 }
 
 // Fila de Eventos (rediseño 25-nov): una frase de qué pasa y un solo botón.
-export function quePasa(e: ResumenEvento, fecha: (iso: string | null) => string): string {
+export function quePasa(e: ResumenEvento, fecha: (iso: string | null) => string, hoy?: string): string {
+  const urgencia = urgenciaDePlazo(e.estado, e.plazo, hoy);
+  const cierra = urgencia ? "cierra hoy" : `cierra ${fecha(e.plazo)}`;
   const ofertas = `${e.ofertas.toLocaleString("es-MX")} ${e.ofertas === 1 ? "oferta" : "ofertas"}`;
   switch (e.estado) {
     case "borrador":
       return e.plazo ? `Sin publicar. Plazo ${fecha(e.plazo)}.` : "Sin publicar.";
     case "abierto":
-      if (e.participaciones > 0 && e.ofertas >= e.participaciones) return `${ofertas} de ${e.participaciones.toLocaleString("es-MX")} ${e.participaciones === 1 ? "invitación" : "invitaciones"} · puedes cerrar.`;
+      if (e.participaciones > 0 && e.ofertas >= e.participaciones) return `${ofertas} de ${e.participaciones.toLocaleString("es-MX")} ${e.participaciones === 1 ? "invitación" : "invitaciones"} · ${urgencia ? `${cierra}, ` : ""}puedes cerrar.`;
       // participaciones = invitaciones por carrier y ruta, no ofertas esperadas.
-      if (!e.participaciones) return `Sin invitaciones todavía · cierra ${fecha(e.plazo)}.`;
-      return `${ofertas} de ${e.participaciones.toLocaleString("es-MX")} ${e.participaciones === 1 ? "invitación" : "invitaciones"} · cierra ${fecha(e.plazo)}.`;
+      if (!e.participaciones) return `Sin invitaciones todavía · ${cierra}.`;
+      return `${ofertas} de ${e.participaciones.toLocaleString("es-MX")} ${e.participaciones === 1 ? "invitación" : "invitaciones"} · ${cierra}.`;
     case "cerrado":
       // e.plazo es la fecha límite; el evento pudo cerrarse antes.
       return e.ofertas ? `${ofertas} · plazo ${fecha(e.plazo)}. Elige primario y respaldo.` : `Cerrado sin ofertas · plazo ${fecha(e.plazo)}.`;
@@ -119,10 +145,17 @@ export function quePasa(e: ResumenEvento, fecha: (iso: string | null) => string)
   }
 }
 
-export function botonFila(e: ResumenEvento): string {
-  switch (siguiente(e).accion) {
+export function botonFila(e: ResumenEvento, hoy?: string): string {
+  switch (siguiente(e, hoy).accion) {
+    case ACCION_CIERRA_HOY:
+      return `Revisar ${e.ofertas.toLocaleString("es-MX")} ${e.ofertas === 1 ? "oferta" : "ofertas"}`;
+    case ACCION_INSISTIR:
+      return "Revisar";
     case "Publicar e invitar":
       return "Invitar";
+    case ACCION_INVITAR_URGENTE:
+      // Puede faltar elegirlos o solo enviarlas: la página del evento lo dice.
+      return "Ir a invitar";
     case "Cerrar a ofertas":
       return "Cerrar a ofertas";
     case "Esperar ofertas":
@@ -137,3 +170,24 @@ export function botonFila(e: ResumenEvento): string {
       return "Abrir";
   }
 }
+
+// Qué muestra la página del evento arriba del paso (4-dic, concepto A):
+// «tarjeta» oscura con botón cuando te toca en otra etapa; «aviso» de una línea
+// cuando ya estás en la etapa pero el plazo es hoy (nunca se calla lo urgente);
+// nada si ya estás en el paso y no es urgente; «linea» cuando esperas a otros.
+export function avisoSiguiente(
+  r: { actual: unknown; siguiente: { teToca: boolean; urgente?: boolean; accion: string } },
+  enDestino: boolean,
+  accionConFicha: string
+): "tarjeta" | "aviso" | "nada" | "linea" {
+  const teToca = Boolean(r.actual || r.siguiente.urgente) && r.siguiente.teToca;
+  if (!teToca) return "linea";
+  if (enDestino && r.siguiente.accion !== accionConFicha) return r.siguiente.urgente ? "aviso" : "nada";
+  return "tarjeta";
+}
+
+// «Cierra hoy sin ofertas» abre Seguimiento si ahí hay algo que hacer (sin
+// responder, rebote o respondió sin tarifa); si todos declinaron u ofertaron,
+// Respuestas por correo.
+export const fichaCierraHoy = (estados: readonly EstadoSeguimiento[]) =>
+  estados.some((e) => e !== "declino" && e !== "oferto") ? "seguimiento" : "respuestas";

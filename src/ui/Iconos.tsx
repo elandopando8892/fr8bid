@@ -83,6 +83,7 @@ export const Pantalla = (p: Props) => (
 );
 export const Puntos = (p: Props) => <Icono {...p}><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" strokeWidth={2.6} /></Icono>;
 export const Flecha = (p: Props) => <Icono {...p}><path d="M4.5 12h15M13.5 6l6 6-6 6" /></Icono>;
+export const Chevron = (p: Props) => <Icono {...p}><path d="M6 9l6 6 6-6" /></Icono>;
 export const Externo = (p: Props) => <Icono {...p}><path d="M14 4.5h5.5V10M19.5 4.5 11 13M18 14v5a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5V6.5A.5.5 0 0 1 5 6h5" /></Icono>;
 export const Lupa = (p: Props) => <Icono {...p}><circle cx={10.5} cy={10.5} r={6.5} /><path d="m15.5 15.5 5 5" /></Icono>;
 export const Mas = (p: Props) => <Icono {...p}><path d="M12 4.5v15M4.5 12h15" /></Icono>;

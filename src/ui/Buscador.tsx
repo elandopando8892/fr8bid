@@ -3,7 +3,8 @@
 // pantalla del equipo; Enter abre el primero y las flechas se mueven.
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ContextoEventos } from "./Eventos";
-import { porUrgencia } from "./eventosVista";
+import { porUrgenciaEn } from "./eventosVista";
+import { hoyMexico } from "../dominio/recorrido";
 import { buscar, entradasDeEventos, entradasDeNavegacion, type Resultado } from "./navegacion";
 import * as I from "./Iconos";
 
@@ -45,7 +46,7 @@ export function Buscador({ abierto, cerrar, ir }: { abierto: boolean; cerrar: ()
   const entradas = useMemo(() => [...entradasDeEventos(eventos ?? []), ...entradasDeNavegacion()], [eventos]);
   // Sin texto: los eventos que esperan una decisión, para no empezar en blanco.
   const sugeridos = useMemo(
-    () => entradasDeEventos([...(eventos ?? [])].filter((e) => !e.prueba && ["cerrado", "abierto", "borrador"].includes(e.estado)).sort(porUrgencia).slice(0, 5)),
+    () => entradasDeEventos([...(eventos ?? [])].filter((e) => !e.prueba && ["cerrado", "abierto", "borrador"].includes(e.estado)).sort(porUrgenciaEn(hoyMexico())).slice(0, 5)),
     [eventos]
   );
   const resultados: Resultado[] = q.trim() ? buscar(q, entradas) : sugeridos;
