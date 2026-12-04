@@ -72,7 +72,7 @@ export function Eventos() {
   const visibles = eventos
     .filter((e) => filtro === "todos" || grupo(e) === filtro)
     .filter((e) => !q || [e.folio, e.nombre, e.shipper, ...e.rutas].some((x) => x.toLowerCase().includes(q)))
-    .sort(filtro === "te_toca" || filtro === "todos" ? porUrgenciaEn(hoy) : (a, b) => (a.plazo || "9999").localeCompare(b.plazo || "9999"));
+    .sort(filtro === "te_toca" || filtro === "todos" ? porUrgenciaEn(esAdmin ? hoy : undefined) : (a, b) => (a.plazo || "9999").localeCompare(b.plazo || "9999"));
   const todas: { g: Grupo; texto: string; n: number }[] = [
     ...(esAdmin ? [{ g: "te_toca" as Grupo, texto: "Te toca", n: teToca }] : []),
     { g: "carriers", texto: "Esperando carriers", n: cuenta("carriers") },
@@ -137,7 +137,9 @@ export function Eventos() {
       {carga.tipo === "ok" && visibles.length > 0 && (
         <div className="tarjeta lista-eventos">
           {visibles.map((e) => {
-            const sig = siguiente(e, hoy);
+            // La acción urgente es del Administrador; los demás ven la fila de siempre («cierra hoy» sí se dice).
+            const hoyAccion = esAdmin ? hoy : undefined;
+            const sig = siguiente(e, hoyAccion);
             const urgente = urgenciaDePlazo(e.estado, e.plazo, hoy);
             const tuyo = sig.quien === "Administrador" && esAdmin;
             const etapa = etapaDe(e);
@@ -167,7 +169,7 @@ export function Eventos() {
                 </div>
                 <div className={`fila-evento-pasa${urgente ? " urgente" : ""}`}>{quePasa(e, fecha, hoy)}</div>
                 <div className="fila-evento-accion">
-                  <Liga a={`/eventos/${e.id}`} className={tuyo ? "btn-primario" : "btn-secundario"}>{botonFila(e, hoy)}</Liga>
+                  <Liga a={`/eventos/${e.id}`} className={tuyo ? "btn-primario" : "btn-secundario"}>{botonFila(e, hoyAccion)}</Liga>
                 </div>
               </div>
             );

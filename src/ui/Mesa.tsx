@@ -1700,6 +1700,14 @@ function PanelComparar({ d, ctx, accion }: Props) {
   // Cerrado con dos o más rutas que se pueden adjudicar de un jalón: abre en el
   // resumen, donde está el lote (menos clics). Si no, en la primera por decidir.
   const [vista, setVista] = useState<string>(() => vistaInicialOfertas(d, ctx));
+  // Al cambiar el estado en esta misma página (cerrar a ofertas, reabrir) se vuelve
+  // a elegir la vista: recién cerrado con lote abre el resumen. Lo elegido después se respeta.
+  const estadoVisto = useRef(d.evento.estado);
+  useEffect(() => {
+    if (estadoVisto.current === d.evento.estado) return;
+    estadoVisto.current = d.evento.estado;
+    setVista(vistaInicialOfertas(d, ctx));
+  }, [d.evento.estado]);
   const rutaVista = varias ? d.rutas.find((r) => r.id === vista) : undefined;
   const verRuta = (numero: number) => {
     const r = d.rutas.find((x) => x.numero === numero);

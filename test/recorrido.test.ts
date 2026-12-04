@@ -1654,6 +1654,15 @@ describe("adjudicar en lote", () => {
     expect(vistaInicialOfertas(dos, ctx("operator"))).toBe(d.rutas[0].id);
     expect(vistaInicialOfertas(d, ctx())).toBe(d.rutas[0].id);
   });
+
+  it("abierto va ruta por ruta; el mismo evento recién cerrado abre el resumen con el lote", async () => {
+    const abierto = await admin.detalle(eventId, null);
+    const dosRutas = (d: Detalle): Detalle => ({ ...d, rutas: [d.rutas[0], { ...structuredClone(d.rutas[0]), id: "ruta-2", numero: 2 }] });
+    expect(abierto.evento.estado).toBe("abierto");
+    expect(vistaInicialOfertas(dosRutas(abierto), ctx())).toBe(abierto.rutas[0].id);
+    await admin.cerrarAOfertas(eventId);
+    expect(vistaInicialOfertas(dosRutas(await admin.detalle(eventId, null)), ctx())).toBe("todas");
+  });
 });
 
 describe("rechazar oferta con la versión vista (rateware #225)", () => {
