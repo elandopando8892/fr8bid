@@ -438,13 +438,16 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
     siguiente.quien = "Administrador";
     siguiente.teToca = ctx.rol === "admin";
     siguiente.urgente = true;
-    // Solo acciones que la página ofrece: cerrar (Ofertas), insistir
-    // (Seguimiento) o archivar (Ofertas, junto a la comparación). Extender el plazo no está en la página.
+    // Solo acciones que la página ofrece: cerrar (Ofertas) o insistir
+    // (Seguimiento). Abierto no se sugiere archivar: una oferta puede estar en
+    // Respuestas por correo sin capturar. Extender el plazo no está en la página.
     siguiente.clave = n ? "cierre" : "ofertas";
     siguiente.accion = n ? `Cierra hoy: revisa ${cuenta(n, "oferta")}` : ACCION_HOY_SIN_OFERTAS;
     siguiente.porque = n
       ? "Compara por ruta y cierra a ofertas para adjudicar."
-      : "Mira en Seguimiento a quién todavía se le puede insistir; si nadie va a cotizar, archívalo aquí.";
+      : todas.filter((p) => p.estado !== "preseleccionada").every((p) => p.estado === "declino")
+        ? "Todos declinaron. Revisa Respuestas por correo: una oferta puede estar ahí sin capturar."
+        : "Mira en Seguimiento a quién todavía se le puede insistir y revisa Respuestas por correo: una oferta puede estar ahí sin capturar.";
   } else if (urgencia && todas.length === 0) {
     // Cierra hoy y nadie está elegido: elegir carriers es el paso (el Administrador
     // también puede), y se dice que cierra hoy, igual que Hoy y Eventos.
@@ -458,6 +461,11 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
     siguiente.urgente = true;
     siguiente.accion = ACCION_HOY_POR_INVITAR;
     siguiente.porque = "Aún hay carriers por invitar y nadie ha ofertado.";
+  } else if (urgencia && respondieron.length === 0 && sinRevisar > 0) {
+    // Solo quedan carriers sin revisión: revisarlos sigue siendo el paso, y cierra hoy.
+    siguiente.urgente = true;
+    siguiente.accion = ACCION_HOY_REVISAR;
+    siguiente.porque = "Los carriers sin revisión no se invitan.";
   }
   return { pasos, actual, siguiente, entregaConfirmada: confirmada };
 }
@@ -476,6 +484,7 @@ export const ACCION_SIN_OFERTAS = "Archivar el evento";
 // Abierto, cierra hoy y nada llegó: Seguimiento abierto y «Archivar» a la mano.
 export const ACCION_HOY_SIN_OFERTAS = "Cierra hoy sin ofertas";
 export const ACCION_HOY_ELEGIR = "Cierra hoy sin ofertas: elige carriers";
+export const ACCION_HOY_REVISAR = "Cierra hoy sin ofertas: revisa los contactos";
 export const ACCION_HOY_POR_INVITAR = "Cierra hoy sin ofertas: envía las invitaciones";
 
 function siguientePaso(actual: Paso | null, rol: Rol): Recorrido["siguiente"] {

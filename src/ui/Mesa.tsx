@@ -177,7 +177,7 @@ export function Mesa({ id }: { id: string }) {
   const audiencia = audienciaInvitacion(d);
   const sumarCarriers = d.evento.estado === "abierto" && (rutasSinProfundidad(d).length > 0 || audiencia.aptas.length + audiencia.omitidas.length > 0);
   const verInvitacion = actual === "carriers" || (actual === "ofertas" && sumarCarriers);
-  const sinOfertasPorArchivar = actual === "ofertas" && [ACCION_SIN_OFERTAS, ACCION_HOY_SIN_OFERTAS].includes(r.siguiente.accion) && ctx.rol === "admin";
+  const sinOfertasPorArchivar = actual === "ofertas" && r.siguiente.accion === ACCION_SIN_OFERTAS && ctx.rol === "admin";
 
   const accion = async <T,>(f: () => Promise<T>, ok?: string | ((r: T) => string)) => {
     setAvisoMsg(null);
@@ -2473,7 +2473,8 @@ function FormAdjudicar({ d, ruta, sel, rol, ctx, accion }: { d: Detalle; ruta: R
 // identificar (Rateware real con evidencia de operación), se dice que es la
 // oferta vigente, no la adjudicada: Rateware la comprueba al entregar.
 function montoAdjudicado(p: Participacion): string {
-  const adjudicada = p.versiones.find((x) => x.numero === p.adjudicada?.numero);
+  // Mismo criterio que resumenAdjudicacion: con evidencia de operación manda la vigente.
+  const adjudicada = p.operacionEvidencia ? undefined : p.versiones.find((x) => x.numero === p.adjudicada?.numero);
   if (adjudicada) return `v${adjudicada.numero} · ${dineroOferta(adjudicada.tarifaAllIn, adjudicada.moneda)}`;
   const vigente = p.operacionEvidencia ? versionVigente(p) : undefined;
   return vigente ? `vigente ${dineroOferta(vigente.tarifaAllIn, vigente.moneda)}` : "versión por revisar";
@@ -2595,7 +2596,7 @@ function PanelEntrega({ d, ctx, accion, entrega, setEntrega, recibo, setRecibo }
             </tbody>
           </table>
         </div>
-        {d.rutas.flatMap((ruta) => [primario(ruta), ...respaldosActivos(ruta)]).some((p) => p && !p.versiones.some((x) => x.numero === p.adjudicada?.numero) && p.operacionEvidencia) && <p className="tenue ayuda">«Vigente» es la oferta actual del carrier; Rateware comprueba la versión adjudicada al entregar.</p>}
+        {d.rutas.flatMap((ruta) => [primario(ruta), ...respaldosActivos(ruta)]).some((p) => p?.operacionEvidencia) && <p className="tenue ayuda">«Vigente» es la oferta actual del carrier; Rateware comprueba la versión adjudicada al entregar.</p>}
         {(entrega.operationId || recibo) && (
           <p className="tenue">
             Operación <span className="mono">{(recibo?.operationId ?? entrega.operationId)?.slice(0, 8)}…</span> · la misma en cada reintento
