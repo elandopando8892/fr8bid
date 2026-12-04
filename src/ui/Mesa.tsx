@@ -155,7 +155,8 @@ export function Mesa({ id }: { id: string }) {
 
   // Desde la bandeja: la etapa de Ofertas queda elegida aunque luego se quite ?respuesta de la dirección.
   useEffect(() => {
-    if (respuesta) setVista("ofertas");
+    // La ficha queda elegida: LecturaIA quita ?respuesta al abrir el borrador y el panel no debe cerrarse solo.
+    if (respuesta) { setVista("ofertas"); setPestana("respuestas"); }
   }, [respuesta, id]);
 
   // En móvil el riel es una tira horizontal: que la etapa a la vista no quede fuera.
