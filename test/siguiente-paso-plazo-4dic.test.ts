@@ -76,6 +76,16 @@ describe("Hoy y Eventos: mismo criterio", () => {
     expect(siguiente(ev({ ofertas: 2, plazo: "2026-12-01" }), HOY).accion).toBe("Cerrar a ofertas");
     expect(quePasa(ev({ ofertas: 2, plazo: "2026-12-01" }), f, HOY)).toBe("2 ofertas de 4 invitaciones · el plazo venció el 2026-12-01.");
   });
+  it("sin invitaciones ni ofertas sigue tocando invitar, aunque cierre hoy", () => {
+    expect(siguiente(ev({ participaciones: 0 }), HOY).accion).toBe("Esperar ofertas");
+    const r = recorrido(detalle(HOY, [part("a", { estado: "preseleccionada" })]), ctx());
+    expect(r.siguiente.urgente).toBeUndefined();
+    expect(r.siguiente.accion).not.toMatch(/Cierra hoy/);
+  });
+  it("todas respondieron y cierra hoy: la fila dice las dos cosas", () => {
+    expect(quePasa(ev({ ofertas: 4, participaciones: 4 }), f, HOY)).toBe("4 ofertas de 4 invitaciones · cierra hoy, puedes cerrar.");
+    expect(quePasa(ev({ ofertas: 4, participaciones: 4, plazo: "2026-12-20" }), f, HOY)).toBe("4 ofertas de 4 invitaciones · puedes cerrar.");
+  });
   it("quien no es Administrador lo sigue viendo esperando a los carriers", () => {
     expect(grupoDe(ev({ ofertas: 3 }), HOY, false)).toBe("carriers");
   });
@@ -97,12 +107,15 @@ describe("el riel cuenta carriers, no ofertas por ruta", () => {
 });
 
 describe("Hoy no dice «nada pendiente» antes de leer la bandeja", () => {
-  const ok = (tipos: string[]) => ({ tipo: "ok", datos: { respuestas: tipos.map((tipo) => ({ tipo })), hayMas: false } }) as unknown as Parameters<typeof tarjetaSinEvento>[0];
+  const ok = (tipos: string[], incompletas = 0) => ({ tipo: "ok", datos: { respuestas: tipos.map((tipo) => ({ tipo })), hayMas: false, incompletas } }) as unknown as Parameters<typeof tarjetaSinEvento>[0];
   it("cargando, fallo, con respuestas y vacía", () => {
     expect(tarjetaSinEvento({ tipo: "cargando" }, true)).toBe("cargando");
     expect(tarjetaSinEvento({ tipo: "error", mensaje: "x" } as unknown as Parameters<typeof tarjetaSinEvento>[0], true)).toBe("tranquilo_sin_bandeja");
     expect(tarjetaSinEvento(ok(["oferta", "fallo"]), true)).toBe("respuestas");
-    expect(tarjetaSinEvento(ok(["fallo"]), true)).toBe("tranquilo");
+    // Lo que la IA no leyó o llegó incompleto también pide atención.
+    expect(tarjetaSinEvento(ok(["fallo"]), true)).toBe("respuestas");
+    expect(tarjetaSinEvento(ok([], 2), true)).toBe("respuestas");
+    expect(tarjetaSinEvento(ok([]), true)).toBe("tranquilo");
     expect(tarjetaSinEvento({ tipo: "cargando" }, false)).toBe("tranquilo");
   });
 });

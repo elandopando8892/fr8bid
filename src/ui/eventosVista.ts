@@ -19,7 +19,8 @@ export function siguiente(e: ResumenEvento, hoy?: string): Siguiente {
       return { accion: "Publicar e invitar", quien: "Administrador" };
     case "abierto": {
       const urgencia = urgenciaDePlazo(e.estado, e.plazo, hoy);
-      if (urgencia) return { accion: e.ofertas ? (urgencia === "hoy" ? ACCION_CIERRA_HOY : "Cerrar a ofertas") : urgencia === "hoy" ? ACCION_INSISTIR : ACCION_SIN_OFERTAS, quien: "Administrador" };
+      // Sin invitaciones no hay a quién insistir: se queda como estaba.
+      if (urgencia && (e.ofertas > 0 || e.participaciones > 0)) return { accion: e.ofertas ? (urgencia === "hoy" ? ACCION_CIERRA_HOY : "Cerrar a ofertas") : urgencia === "hoy" ? ACCION_INSISTIR : ACCION_SIN_OFERTAS, quien: "Administrador" };
       return e.participaciones > 0 && e.ofertas >= e.participaciones ? { accion: "Cerrar a ofertas", quien: "Administrador" } : { accion: "Esperar ofertas", quien: "Carriers" };
     }
     case "cerrado":
@@ -121,7 +122,7 @@ export function quePasa(e: ResumenEvento, fecha: (iso: string | null) => string,
     case "borrador":
       return e.plazo ? `Sin publicar. Plazo ${fecha(e.plazo)}.` : "Sin publicar.";
     case "abierto":
-      if (e.participaciones > 0 && e.ofertas >= e.participaciones) return `${ofertas} de ${e.participaciones.toLocaleString("es-MX")} ${e.participaciones === 1 ? "invitación" : "invitaciones"} · puedes cerrar.`;
+      if (e.participaciones > 0 && e.ofertas >= e.participaciones) return `${ofertas} de ${e.participaciones.toLocaleString("es-MX")} ${e.participaciones === 1 ? "invitación" : "invitaciones"} · ${urgencia ? `${cierra}, ` : ""}puedes cerrar.`;
       // participaciones = invitaciones por carrier y ruta, no ofertas esperadas.
       if (!e.participaciones) return `Sin invitaciones todavía · ${cierra}.`;
       return `${ofertas} de ${e.participaciones.toLocaleString("es-MX")} ${e.participaciones === 1 ? "invitación" : "invitaciones"} · ${cierra}.`;

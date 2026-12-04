@@ -51,9 +51,9 @@ function Indicadores() {
 // Lo que la IA ya leyó se cuenta aparte de lo que no pudo leer: así el número dice cuánto se resuelve con un clic.
 type CargaBandeja = ReturnType<typeof useBandeja>["carga"];
 const contarBandeja = (carga: CargaBandeja) => {
-  if (carga.tipo !== "ok") return { leidas: 0, sinLeer: 0, hayMas: false };
+  if (carga.tipo !== "ok") return { leidas: 0, sinLeer: 0, incompletas: 0, hayMas: false };
   const leidas = carga.datos.respuestas.filter((r) => r.tipo !== "fallo").length;
-  return { leidas, sinLeer: carga.datos.respuestas.length - leidas, hayMas: carga.datos.hayMas };
+  return { leidas, sinLeer: carga.datos.respuestas.length - leidas, incompletas: carga.datos.incompletas ?? 0, hayMas: carga.datos.hayMas };
 };
 
 // Sin evento por decidir, la tarjeta grande depende de la bandeja: mientras se
@@ -63,7 +63,9 @@ export function tarjetaSinEvento(carga: CargaBandeja, leeBandeja: boolean): Tarj
   if (!leeBandeja) return "tranquilo";
   if (carga.tipo === "cargando") return "cargando";
   if (carga.tipo !== "ok") return "tranquilo_sin_bandeja";
-  return contarBandeja(carga).leidas > 0 ? "respuestas" : "tranquilo";
+  // Lo que la IA no pudo leer o llegó incompleto también se atiende.
+  const { leidas, sinLeer, incompletas } = contarBandeja(carga);
+  return leidas + sinLeer + incompletas > 0 ? "respuestas" : "tranquilo";
 }
 
 function RespuestasPorAtender({ carga }: { carga: CargaBandeja }) {
@@ -167,8 +169,12 @@ export function Hoy() {
           ) : sinEvento === "respuestas" ? (
             <div className="tarjeta siguiente-paso oscuro">
               <p className="ceja">Respuestas · Siguiente paso</p>
-              <h2>Atiende {respuestas.hayMas ? "más de " : ""}{plural(respuestas.leidas, "respuesta")} de carriers</h2>
-              <p>La IA ya las leyó. Confirma cada oferta o marca quién declinó; nada se guarda sin ti.</p>
+              <h2>Atiende {respuestas.hayMas ? "más de " : ""}{plural(respuestas.leidas + respuestas.sinLeer + respuestas.incompletas, "respuesta")} de carriers</h2>
+              <p>
+                {respuestas.leidas ? "La IA ya leyó " + plural(respuestas.leidas, "respuesta") + ". Confirma cada oferta o marca quién declinó; nada se guarda sin ti." : "La IA no pudo leerlas: ábrelas y captúralas tú."}
+                {respuestas.sinLeer > 0 && respuestas.leidas > 0 && ` ${plural(respuestas.sinLeer, "correo")} sin leer por la IA.`}
+                {respuestas.incompletas > 0 && ` ${plural(respuestas.incompletas, "llegó incompleta", "llegaron incompletas")}.`}
+              </p>
               <div>
                 <Liga a="/respuestas" className="btn-primario grande">Ver respuestas <I.Flecha size={16} /></Liga>
               </div>

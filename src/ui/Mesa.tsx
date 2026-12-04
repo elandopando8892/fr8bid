@@ -372,7 +372,12 @@ type PestanaEvento = { clave: string; titulo: string; contenido: JSX.Element };
 // Pestañas de apoyo al pie de la página del evento. Una abierta a la vez; tocar
 // la abierta la pliega.
 function PestanasEvento({ pestanas, abierta, onAbrir }: { pestanas: PestanaEvento[]; abierta: string; onAbrir: (clave: string) => void }) {
-  const vista = pestanas.find((x) => x.clave === abierta);
+  // Las pestañas ya abiertas se quedan montadas (ocultas) para no perder lo que
+  // se estaba escribiendo, por ejemplo un reporte de Fr8Desk a medias.
+  const [vistas, setVistas] = useState<string[]>([]);
+  useEffect(() => {
+    if (abierta && !vistas.includes(abierta)) setVistas((v) => [...v, abierta]);
+  }, [abierta, vistas]);
   return (
     <div className="pestanas-evento">
       <div className="pestanas" role="tablist" aria-label="Más del evento">
@@ -382,7 +387,13 @@ function PestanasEvento({ pestanas, abierta, onAbrir }: { pestanas: PestanaEvent
           </button>
         ))}
       </div>
-      {vista && <div role="tabpanel" aria-label={vista.titulo}>{vista.contenido}</div>}
+      {pestanas
+        .filter((x) => x.clave === abierta || vistas.includes(x.clave))
+        .map((x) => (
+          <div key={x.clave} role="tabpanel" aria-label={x.titulo} hidden={x.clave !== abierta}>
+            {x.contenido}
+          </div>
+        ))}
     </div>
   );
 }

@@ -419,8 +419,10 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
   // El reloj manda (4-dic, comparación con Fr8Link): abierto con el plazo hoy o
   // vencido, lo urgente es decidir antes del cierre, no invitar ni esperar.
   // Mapposa y O-I cerraban ese día y la página pedía «Enviar las invitaciones».
+  // Sin nadie invitado y sin ofertas, lo urgente sigue siendo invitar: no hay a
+  // quién insistir y Seguimiento estaría vacío.
   const urgencia = urgenciaDePlazo(evento.estado, evento.plazo, ctx.hoy);
-  if (urgencia) {
+  if (urgencia && (respondieron.length > 0 || invitadas > 0)) {
     const n = respondieron.length;
     siguiente.quien = "Administrador";
     siguiente.teToca = ctx.rol === "admin";
