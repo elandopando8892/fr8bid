@@ -198,6 +198,7 @@ button, input, select, textarea { font: inherit; }
   .tabla-tarjetas tr { border-bottom: 1px solid var(--line); padding: 8px 0; }
   .tabla-tarjetas td { border: 0; padding: 2px 8px; }
   .tabla-tarjetas td:empty { display: none; }
+  .tabla-tarjetas td.vacia { display: none; }
   .tabla-tarjetas td[data-etiqueta]::before { content: attr(data-etiqueta) ": "; color: var(--muted); font-size: 12px; }
   .tabla-tarjetas td[data-etiqueta] > div { display: inline; margin-left: 6px; }
 }
@@ -783,3 +784,5 @@ button.pill:hover { filter: brightness(0.96); }
 .respaldo-opcional > summary { cursor: pointer; list-style: revert; }
 .respaldo-opcional[open] > summary { margin-bottom: 8px; }
 .siguiente.urgente { background: var(--orange-light); border-color: #ea5e2740; color: var(--accent); justify-content: flex-start; }
+/* P5 (4-dic): la moneda va en el encabezado, pero el lector de pantalla la oye en cada importe. */
+.solo-lector { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
