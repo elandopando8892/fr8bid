@@ -43,7 +43,11 @@ describe("cambiar el plazo desde la página del evento", () => {
       det({ due_date: "2026-12-01" }, inv({ award_role: "primary" })),
       det({ status: "closed", due_date: "2026-12-01" }),
       det({ status: "awarded" }),
-      det({ status: "archived" })
+      det({ status: "archived" }),
+      det({ status: "nuevo_estado" }),
+      det({ status: undefined }),
+      det({ id: "33333333-3333-4333-8333-333333333333" }),
+      { lanes: [] }
     ]) {
       expect(await correr(plazo("2026-12-20", "2026-12-01"), d)).toMatchObject({ status: 409, code: "PLAZO_NO_CAMBIA", escrito: undefined });
     }
@@ -63,7 +67,8 @@ describe("cambiar el plazo desde la página del evento", () => {
   });
 });
 
-describe("de punta a punta con Rateware simulado", () => {
+// transporteSimulado pasa por manejar (el mismo proxy que producción).
+describe("de punta a punta: proxy y Rateware simulado", () => {
   it("mueve el plazo y no lo vuelve a mover con un plazo leído viejo", async () => {
     const { MesaApi, transporteSimulado } = await import("../src/cliente/api");
     const { crearSimulado, sembrarDemo } = await import("../src/simulado/semilla");

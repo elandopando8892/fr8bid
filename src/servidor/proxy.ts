@@ -947,6 +947,11 @@ async function guardaPlazo(body: Record<string, unknown>, nueva: string, autoriz
   const lectura = await leerDetalle(body.event_id, autorizacion, op);
   if (lectura === "sin_respuesta") return error(504, "SIN_RESPUESTA", "No se pudo comprobar el evento. No se movió el plazo.");
   if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
+  // Falla cerrado: el evento leído es este y su estado crudo es abierto o borrador
+  // (el mapeo convierte un estado desconocido en «borrador»).
+  const ev = lectura.body?.event;
+  if (!ev || String(ev.id ?? "").toLowerCase() !== String(body.event_id).toLowerCase() || !["open", "draft"].includes(String(ev.status ?? "").trim().toLowerCase()))
+    return error(409, "PLAZO_NO_CAMBIA", "Solo se mueve el plazo de un evento abierto o en borrador.");
   const hoy = op.hoy?.() ?? hoyMexico();
   const motivo = bloqueoCambioPlazo(detalle(lectura.body, [], null, { hoy }), nueva, hoy);
   return motivo ? error(409, "PLAZO_NO_CAMBIA", motivo) : null;
