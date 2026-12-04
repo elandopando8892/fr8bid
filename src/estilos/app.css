@@ -198,6 +198,7 @@ button, input, select, textarea { font: inherit; }
   .tabla-tarjetas tr { border-bottom: 1px solid var(--line); padding: 8px 0; }
   .tabla-tarjetas td { border: 0; padding: 2px 8px; }
   .tabla-tarjetas td:empty { display: none; }
+  .tabla-tarjetas td.vacia { display: none; }
   .tabla-tarjetas td[data-etiqueta]::before { content: attr(data-etiqueta) ": "; color: var(--muted); font-size: 12px; }
   .tabla-tarjetas td[data-etiqueta] > div { display: inline; margin-left: 6px; }
 }

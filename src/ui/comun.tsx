@@ -457,3 +457,12 @@ export function Confirmar({
     </div>
   );
 }
+
+// La moneda que comparten todas las ofertas de la ruta (o de las rutas), o null si falta o difieren.
+export function monedaComun(monedas: (string | null | undefined)[]): string | null {
+  const [m] = monedas;
+  return m && monedas.every((x) => x === m) ? m : null;
+}
+// Quita la moneda del final cuando ya la dice el encabezado de la columna.
+export const sinMoneda = (texto: string, moneda: string | null | undefined) =>
+  moneda && texto.endsWith(` ${moneda}`) ? texto.slice(0, -moneda.length - 1) : texto;

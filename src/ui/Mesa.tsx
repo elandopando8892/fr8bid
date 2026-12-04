@@ -46,7 +46,7 @@ import { NOMBRE_FAMILIA, type HistorialSegmento } from "../dominio/segmento";
 import { planearTandas, TAMANO_TANDA } from "../dominio/tandas";
 import type { Aviso, Detalle, EntregaLocal, ModeloComercial, OfertaVersion, Participacion, Recibo, Ruta } from "../dominio/tipos";
 import { EditorCondiciones, ListaCondiciones, MatrizCondiciones } from "./condiciones";
-import { aCarga, avisar, Confirmar, Desactualizado, dinero, dineroOferta, EstadoVista, fecha, Liga, plural, Prueba, type Carga } from "./comun";
+import { aCarga, avisar, Confirmar, Desactualizado, dinero, dineroOferta, EstadoVista, fecha, Liga, monedaComun, plural, sinMoneda, Prueba, type Carga } from "./comun";
 import { useSesion } from "./sesion";
 import { ReportarFr8Desk } from "./fr8desk";
 import { pluralize } from "../bidware/i18n/language";
@@ -1772,6 +1772,7 @@ function PanelComparar({ d, ctx, accion }: Props) {
         const conCapacidad = filas.some((x) => versionVigente(x)!.capacidadSemanal !== null);
         const conTransito = filas.some((x) => versionVigente(x)!.transitoDias !== null);
         const declinaron = ruta.participaciones.filter((p) => p.estado === "declino").map((p) => p.carrier);
+        const monedaUnica = monedaComun(filas.map((x) => versionVigente(x)!.moneda));
         const sinOfertasPorDecidir = d.evento.estado === "cerrado" && filas.length === 0 && !rutaDecidida(ruta);
         const tabla = (
           <div className="tarjeta ruta-vista" id={`ruta-${ruta.numero}`} hidden={varias && rutaVista?.id !== ruta.id}>
@@ -1789,8 +1790,9 @@ function PanelComparar({ d, ctx, accion }: Props) {
                     <tr>
                       {puedeElegir && <th aria-label="Elegir"></th>}
                       <th>Carrier</th>
-                      <th>All-in</th>
-                      <th>Venta al shipper</th>
+                      {/* P5 (4-dic): si todas las ofertas vienen en la misma moneda, se dice una vez aquí. */}
+                      <th>All-in{monedaUnica ? ` (${monedaUnica})` : ""}</th>
+                      <th>Venta al shipper{monedaUnica ? ` (${monedaUnica})` : ""}</th>
                       {conCapacidad && <th>Cap./sem</th>}
                       {conTransito && <th>Tránsito</th>}
                       <th>Vigencia</th>
@@ -1816,6 +1818,7 @@ function PanelComparar({ d, ctx, accion }: Props) {
                         onPreguntar={ctx.rol !== "viewer" && p.correo && d.evento.estado !== "adjudicado" ? () => setPreguntaA(preguntaA === p.id ? null : p.id) : undefined}
                         preguntando={preguntaA === p.id}
                         modeloFuera={fuera.has(p.id)}
+                        monedaUnica={monedaUnica}
                       />
                     ))}
                   </tbody>
@@ -1978,6 +1981,8 @@ function ResumenOfertas({ d, ctx, accion, onVerRuta }: { d: Detalle; ctx: Contex
   const vencidas = filas.filter((x) => x.masBaja?.vencida && !x.primario);
   const porArriba = filas.filter((x) => x.porArriba);
   const varias = d.rutas.length > 1;
+  // P5 (4-dic): una sola moneda en todas las rutas se dice una vez, en el encabezado.
+  const monedaResumen = monedaComun(filas.filter((x) => x.masBaja).map((x) => x.masBaja!.moneda));
   return (
     <div className="tarjeta">
       <div className="fila">
@@ -1992,18 +1997,19 @@ function ResumenOfertas({ d, ctx, accion, onVerRuta }: { d: Detalle; ctx: Contex
         <div className="tabla-envoltura">
           <table className="tabla tabla-tarjetas">
             <thead>
-              <tr>{enLote && <th aria-label="Incluir"></th>}<th>Ruta</th><th>Ofertas</th><th>Más baja</th><th>Contra objetivo</th><th>{enLote ? "Se adjudica a" : "Primario"}</th></tr>
+              <tr>{enLote && <th aria-label="Incluir"></th>}<th>Ruta</th><th>Ofertas</th><th>Más baja{monedaResumen ? ` (${monedaResumen})` : ""}</th><th>Contra objetivo</th><th>{enLote ? "Se adjudica a" : "Primario"}</th></tr>
             </thead>
             <tbody>
               {filas.map((x) => {
                 const prop = propuestaDe.get(x.ruta.id);
+                const enMoneda = (n: number, m: string | null | undefined) => sinMoneda(dineroOferta(n, m), monedaResumen);
                 return (
                 <tr key={x.ruta.id}>
                   {enLote && <td>{prop?.p && <input type="checkbox" aria-label={`Incluir la ruta ${x.ruta.numero}`} checked={!fueraDelLote.has(x.ruta.id)} onChange={() => alternar(x.ruta.id)} />}</td>}
                   <td data-etiqueta="Ruta"><a href={`#ruta-${x.ruta.numero}`} onClick={(e) => { e.preventDefault(); onVerRuta(x.ruta.numero); }}>{x.ruta.numero} · {x.ruta.origen} → {x.ruta.destino}</a></td>
                   <td data-etiqueta="Ofertas">{x.ofertas || <span className="tenue">0</span>}{x.otraMoneda > 0 && <span className="tenue" title="La moneda de la oferta es distinta a la de la ruta o falta declararla"> · {x.otraMoneda} sin comparar</span>}</td>
-                  <td data-etiqueta="Más baja">
-                    {x.masBaja ? <><b>{x.masBaja.p.carrier}</b> · <span className="mono">{dineroOferta(x.masBaja.allIn, x.masBaja.moneda)}</span>{x.masBaja.sinVigencia && <span className="alerta"> · sin vigencia</span>}{x.masBaja.vencida && <span className="alerta"> · vencida</span>}</> : "—"}
+                  <td data-etiqueta={monedaResumen ? `Más baja (${monedaResumen})` : "Más baja"}>
+                    {x.masBaja ? <><b>{x.masBaja.p.carrier}</b> · <span className="mono">{enMoneda(x.masBaja.allIn, x.masBaja.moneda)}</span>{x.masBaja.sinVigencia && <span className="alerta"> · sin vigencia</span>}{x.masBaja.vencida && <span className="alerta"> · vencida</span>}</> : "—"}
                   </td>
                   <td data-etiqueta="Contra objetivo" className={x.porArriba ? "alerta" : ""}>
                     {x.contraObjetivo === null ? "—" : `${x.porArriba ? "+" : x.contraObjetivo < 0 ? "−" : "±"}${Math.abs(x.contraObjetivo)} %`}
@@ -2154,7 +2160,7 @@ function Motivo({ opciones, m, etiqueta = "Motivo", placeholder }: { opciones: s
   );
 }
 
-function FilaOferta({ p, ruta, mejor = false, totalRubros, conCapacidad = true, conTransito = true, elegido, columnaElegir, elegible, onElegir, onHistorial, onPreguntar, preguntando = false, modeloFuera = false }: { p: Participacion; ruta: Ruta; mejor?: boolean; totalRubros: number; conCapacidad?: boolean; conTransito?: boolean; elegido: boolean; columnaElegir: boolean; elegible: boolean; onElegir: () => void; onHistorial: () => void; onPreguntar?: () => void; preguntando?: boolean; modeloFuera?: boolean }) {
+function FilaOferta({ p, ruta, mejor = false, totalRubros, conCapacidad = true, conTransito = true, elegido, columnaElegir, elegible, onElegir, onHistorial, onPreguntar, preguntando = false, modeloFuera = false, monedaUnica = null }: { p: Participacion; ruta: Ruta; mejor?: boolean; totalRubros: number; conCapacidad?: boolean; conTransito?: boolean; elegido: boolean; columnaElegir: boolean; elegible: boolean; onElegir: () => void; onHistorial: () => void; onPreguntar?: () => void; preguntando?: boolean; modeloFuera?: boolean; monedaUnica?: string | null }) {
   const v = versionVigente(p)!;
   const rubros = Object.values(p.rubros);
   const negativa = rubros.includes("no_puedo");
@@ -2181,22 +2187,23 @@ function FilaOferta({ p, ruta, mejor = false, totalRubros, conCapacidad = true, 
           </button>
         </div>
       </td>
-      <td data-etiqueta="All-in">
-        <span className="cifra">{dineroOferta(v.tarifaAllIn, v.moneda)}</span>
+      <td data-etiqueta={monedaUnica ? `All-in (${monedaUnica})` : "All-in"}>
+        <span className="cifra">{sinMoneda(dineroOferta(v.tarifaAllIn, v.moneda), monedaUnica)}</span>
         {contraObjetivo !== null && <span className={`delta ${enObjetivo ? "bajo" : "sobre"}`} title="Contra el objetivo de la ruta">{!enObjetivo ? "+" : contraObjetivo < 0 ? "−" : "±"}{Math.abs(contraObjetivo)} %</span>}
         {v.modeloComercial
           ? <div className="tenue" title={describirModelo(v)}>{modeloEnFila(v)}{modeloFuera && <span className="alerta" title="El evento ya no acepta este modelo comercial"> · el evento ya no lo acepta</span>}</div>
           : <div><button className="pill warn" title="El carrier no eligió modelo comercial: defínelo en el historial de la oferta" onClick={(e) => { e.stopPropagation(); onHistorial(); }}>Falta el modelo</button></div>}
       </td>
-      <td data-etiqueta="Venta">
+      <td data-etiqueta={monedaUnica ? `Venta (${monedaUnica})` : "Venta"}>
         {venta
-          ? <><span className="cifra">{dinero(venta.venta, v.moneda)}</span>{venta.porDefecto && <div className="tenue">{venta.pct} % estándar</div>}</>
+          ? <><span className="cifra">{sinMoneda(dinero(venta.venta, v.moneda), monedaUnica)}</span>{venta.porDefecto && <div className="tenue">{venta.pct} % estándar</div>}</>
           : <span className="tenue" title="Sin modelo comercial no hay tarifa de venta: defínelo antes de adjudicar">Por definir</span>}
       </td>
-      {conCapacidad && <td data-etiqueta="Cap./sem">{v.capacidadSemanal ?? "—"}</td>}
-      {conTransito && <td data-etiqueta="Tránsito">{v.transitoDias !== null ? `${v.transitoDias} d` : "—"}</td>}
+      {/* P4 (4-dic): en el teléfono, lo vacío no ocupa un renglón de la tarjeta. */}
+      {conCapacidad && <td data-etiqueta="Cap./sem" className={v.capacidadSemanal === null ? "vacia" : undefined}>{v.capacidadSemanal ?? "—"}</td>}
+      {conTransito && <td data-etiqueta="Tránsito" className={v.transitoDias === null ? "vacia" : undefined}>{v.transitoDias !== null ? `${v.transitoDias} d` : "—"}</td>}
       <td data-etiqueta="Vigencia">{v.vigenteHasta ? fecha(v.vigenteHasta) : <span className="alerta">Sin vigencia</span>}</td>
-      <td data-etiqueta={ruta.condiciones.length ? "Condiciones" : "Términos"}>{ruta.condiciones.length ? <ResumenCondiciones ruta={ruta} p={p} /> : negativa ? <span className="error-texto">Rechaza alguno</span> : totalRubros ? `Acepta ${deAcuerdo} de ${totalRubros}` : "—"}</td>
+      <td data-etiqueta={ruta.condiciones.length ? "Condiciones" : "Términos"} className={!ruta.condiciones.length && !negativa && !totalRubros ? "vacia" : undefined}>{ruta.condiciones.length ? <ResumenCondiciones ruta={ruta} p={p} /> : negativa ? <span className="error-texto">Rechaza alguno</span> : totalRubros ? `Acepta ${deAcuerdo} de ${totalRubros}` : "—"}</td>
       <td className="celda-accion">
         {onPreguntar && (
           <button className="btn-icono" aria-expanded={preguntando} aria-label={`Preguntar a ${p.carrier}`} title={`Preguntar a ${p.carrier}`} onClick={(e) => { e.stopPropagation(); onPreguntar(); }}><I.Chat size={16} /></button>
