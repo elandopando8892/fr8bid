@@ -12,8 +12,10 @@ export const ACCION_CIERRA_HOY = "Revisar antes del cierre";
 // El resumen no sabe quién declinó ni a quién se puede insistir: la fila solo
 // lleva a revisar; la página del evento dice qué se puede hacer.
 export const ACCION_INSISTIR = "Cierra hoy sin ofertas";
-// Sin nadie elegido: la página pide elegir carriers (Operador o Administrador).
-export const ACCION_INVITAR_URGENTE = "Elegir carriers antes del cierre";
+// Sin invitaciones enviadas: el resumen no sabe si ya hay carriers elegidos
+// (invitation_count), así que solo lleva a Carriers e invitación; la página dice
+// si toca elegirlos o enviar las invitaciones.
+export const ACCION_INVITAR_URGENTE = "Cierra hoy sin invitaciones";
 
 // Igual que la página del evento: abierto con todas las ofertas dentro ya no
 // espera a los carriers, le toca al Administrador cerrar. Sin «hoy» no se mira el plazo.
@@ -151,8 +153,8 @@ export function botonFila(e: ResumenEvento, hoy?: string): string {
     case "Publicar e invitar":
       return "Invitar";
     case ACCION_INVITAR_URGENTE:
-      // Puede faltar elegirlos antes de invitar: la página del evento lo dice.
-      return "Elegir carriers";
+      // Puede faltar elegirlos o solo enviarlas: la página del evento lo dice.
+      return "Ir a invitar";
     case "Cerrar a ofertas":
       return "Cerrar a ofertas";
     case "Esperar ofertas":

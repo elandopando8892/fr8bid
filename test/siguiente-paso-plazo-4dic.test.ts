@@ -76,7 +76,7 @@ describe("página del evento: el reloj manda", () => {
     expect(r.siguiente.teToca).toBe(true);
     expect(r.siguiente.accion).toBe(ACCION_HOY_ELEGIR);
     expect(siguiente(ev({ participaciones: 0 }), HOY)).toEqual({ accion: ACCION_INVITAR_URGENTE, quien: "Administrador" });
-    expect(botonFila(ev({ participaciones: 0 }), HOY)).toBe("Elegir carriers");
+    expect(botonFila(ev({ participaciones: 0 }), HOY)).toBe("Ir a invitar");
   });
   it("con plazo futuro no cambia nada", () => {
     const r = recorrido(detalle("2026-12-20", [conOferta("a"), part("b")]), ctx());
@@ -105,7 +105,7 @@ describe("Hoy y Eventos: mismo criterio", () => {
     const sinInvitar = ev({ participaciones: 0 });
     expect(siguiente(sinInvitar, HOY).accion).toBe(ACCION_INVITAR_URGENTE);
     expect(grupoDe(sinInvitar, HOY, true)).toBe("te_toca");
-    expect(botonFila(sinInvitar, HOY)).toBe("Elegir carriers");
+    expect(botonFila(sinInvitar, HOY)).toBe("Ir a invitar");
     const r = recorrido(detalle(HOY, [part("a", { estado: "preseleccionada" })]), ctx());
     expect(r.siguiente.clave).toBe("invitacion");
     expect(r.siguiente.accion).toBe(ACCION_HOY_POR_INVITAR);
