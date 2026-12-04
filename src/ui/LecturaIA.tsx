@@ -575,7 +575,11 @@ export function LecturaIA({ d, accion, advertenciaReal, abrir = null, alAbrir }:
                   await accion(async () => {
                     // Una por una; cada una que entra se marca, para que un reintento tras un error no la repita.
                     for (const f of elegidas) {
-                      recordar(f.ruta.id, { intento: { tarifa: (leerMonto(f.tarifa) ?? NaN), moneda: f.moneda } });
+                      const intento = { tarifa: (leerMonto(f.tarifa) ?? NaN), moneda: f.moneda };
+                      recordar(f.ruta.id, { intento });
+                      // También en la fila abierta: si la respuesta se pierde y luego editas el importe, el intento
+                      // anterior sigue contando para avisar de un duplicado.
+                      setFilas((xs) => xs.map((x) => (x.ruta.id === f.ruta.id ? { ...x, intentoPrevio: intento } : x)));
                       await s.api.capturarOferta({
                         eventId: d.evento.id,
                         participacionId: f.p!.id,
