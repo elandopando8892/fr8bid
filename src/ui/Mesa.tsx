@@ -109,6 +109,8 @@ export function Mesa({ id }: { id: string }) {
     setEntrega(SIN_ENTREGA);
     setRecibo(null);
     setVista(null);
+    setPestana(null);
+    setPorRevisar(0);
     setAvisoMsg(null);
     actualPrevio.current = null;
   }, [s.api, id, s.listo, contexto]);
