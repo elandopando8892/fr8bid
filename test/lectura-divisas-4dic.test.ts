@@ -16,6 +16,24 @@ describe("divisas que la captura no admite", () => {
     expect(o.dudas.join(" ")).toMatch(/otra moneda/);
   });
 
+  it.each([
+    "Rate 1750 rupees", "Tarifa 1750 rupias", "Rate 1750 INR", "Rate 1750 dirhams", "Tarifa 1750 shekels", "Rate 1750 baht",
+    "Rate 1750 zlotys", "Tarifa 1750 liras", "Rate 1750 THB", "Rate 1750 złotych", "Rate 1750 zlotych", "Rate 1750 RUB", "Tarifa 1750 rublos", "Rate 1750 dinars", "Rate 1750 krone", "Rate 1750 rupiahs", "Rate 1750 ringgits",
+  ])("otras monedas por su nombre: «%s» queda sin moneda", (texto) => {
+    const o = leer(texto);
+    expect(o.moneda).toBeNull();
+    expect(o.dudas.join(" ")).toMatch(/otra moneda/);
+  });
+
+  it("palabras comunes del correo no se confunden con una moneda", () => {
+    for (const t of ["We can try 1750 USD", "Rate 1750 per load", "Tarifa 1750 por viaje, all-in", "Transit 3 days, 1750 USD"])
+      expect(leer(t).dudas.join(" ")).not.toMatch(/otra moneda/);
+  });
+
+  it("un USD explícito junto a palabras comunes sigue verificado", () => {
+    for (const t of ["We can try 1750 USD", "Transit 3 days, 1750 USD"]) expect(leer(t)).toMatchObject({ moneda: "USD", monedaVerificada: true });
+  });
+
   it("«pounds» a secas es peso de carga y no una divisa", () => {
     expect(leer("Weight 1750 pounds").dudas.join(" ")).not.toMatch(/otra moneda/);
   });
