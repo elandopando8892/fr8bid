@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ResumenEvento } from "../dominio/tipos";
-import { hoyMexico } from "../dominio/recorrido";
+import { hoyMexico, urgenciaDePlazo } from "../dominio/recorrido";
 import { aCarga, Desactualizado, EstadoVista, fecha, ir, Liga, plural, Prueba, type Carga } from "./comun";
-import { botonFila, cuantasRutas, ESTADO_EVENTO, folioCorto, grupoDe, nombreEvento, porUrgencia, quePasa, resumenRutas, shipperAparte, siguiente, type Grupo } from "./eventosVista";
+import { botonFila, cuantasRutas, ESTADO_EVENTO, folioCorto, grupoDe, nombreEvento, porUrgenciaEn, quePasa, resumenRutas, shipperAparte, siguiente, type Grupo } from "./eventosVista";
 import { ETAPAS, etapaDe } from "./navegacion";
 import * as I from "./Iconos";
 import { useSesion } from "./sesion";
@@ -72,7 +72,7 @@ export function Eventos() {
   const visibles = eventos
     .filter((e) => filtro === "todos" || grupo(e) === filtro)
     .filter((e) => !q || [e.folio, e.nombre, e.shipper, ...e.rutas].some((x) => x.toLowerCase().includes(q)))
-    .sort(filtro === "te_toca" || filtro === "todos" ? porUrgencia : (a, b) => (a.plazo || "9999").localeCompare(b.plazo || "9999"));
+    .sort(filtro === "te_toca" || filtro === "todos" ? porUrgenciaEn(hoy) : (a, b) => (a.plazo || "9999").localeCompare(b.plazo || "9999"));
   const todas: { g: Grupo; texto: string; n: number }[] = [
     ...(esAdmin ? [{ g: "te_toca" as Grupo, texto: "Te toca", n: teToca }] : []),
     { g: "carriers", texto: "Esperando carriers", n: cuenta("carriers") },
@@ -137,7 +137,8 @@ export function Eventos() {
       {carga.tipo === "ok" && visibles.length > 0 && (
         <div className="tarjeta lista-eventos">
           {visibles.map((e) => {
-            const sig = siguiente(e);
+            const sig = siguiente(e, hoy);
+            const urgente = urgenciaDePlazo(e.estado, e.plazo, hoy);
             const tuyo = sig.quien === "Administrador" && esAdmin;
             const etapa = etapaDe(e);
             const n = cuantasRutas(e);
@@ -164,9 +165,9 @@ export function Eventos() {
                     <span className="pill">{ESTADO_EVENTO[e.estado].texto}</span>
                   )}
                 </div>
-                <div className="fila-evento-pasa">{quePasa(e, fecha)}</div>
+                <div className={`fila-evento-pasa${urgente ? " urgente" : ""}`}>{quePasa(e, fecha, hoy)}</div>
                 <div className="fila-evento-accion">
-                  <Liga a={`/eventos/${e.id}`} className={tuyo ? "btn-primario" : "btn-secundario"}>{botonFila(e)}</Liga>
+                  <Liga a={`/eventos/${e.id}`} className={tuyo ? "btn-primario" : "btn-secundario"}>{botonFila(e, hoy)}</Liga>
                 </div>
               </div>
             );

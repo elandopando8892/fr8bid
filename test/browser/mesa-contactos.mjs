@@ -39,6 +39,8 @@ try{
  const page=await context.newPage();page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(e.message));
  for(const width of [1366,390]){
   await page.setViewportSize({width,height:1000});await page.goto(origin);await page.getByRole('button',{name:/Carriers e invitación/}).click();
+  // 4-dic: los contactos viven en su pestaña al pie de la página del evento.
+  await page.getByRole('tab',{name:'Contactos de carriers',exact:true}).click();
   const panel=page.getByRole('region',{name:'Contactos de empresas',exact:true});await panel.waitFor();
   const show=page.getByRole('button',{name:'Ver y marcar «Revisado»',exact:true});if(await show.count())await show.click();
   const open=page.getByRole('button',{name:'Resolver contacto aquí',exact:true}).first();await open.focus();await page.keyboard.press('Enter');

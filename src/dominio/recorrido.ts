@@ -48,7 +48,9 @@ export interface Contexto {
 export interface Recorrido {
   pasos: Paso[];
   actual: Paso | null;
-  siguiente: { accion: string; quien: Quien; teToca: boolean };
+  // clave: el paso al que lleva el botón del siguiente paso (puede no ser el
+  // «actual» del riel cuando manda el plazo). urgente: el plazo es hoy o ya pasó.
+  siguiente: { accion: string; quien: Quien; teToca: boolean; clave?: ClavePaso; porque?: string; urgente?: boolean };
   entregaConfirmada: boolean;
 }
 
@@ -344,7 +346,7 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
   // Todos respondieron o declinaron: ya no se espera a los carriers, toca cerrar.
   const sinPendientes = todas.filter((p) => p.estado !== "preseleccionada").every((p) => versionVigente(p) || p.estado === "declino");
   const ofertasEstado: EstadoPaso = !invitacionHecha ? "pendiente" : abierto && !sinPendientes ? "actual" : "hecho";
-  pasos.push(paso("ofertas", 5, ofertasEstado, `${respondieron.length} de ${invitadas} respondieron`, "Carriers"));
+  pasos.push(paso("ofertas", 5, ofertasEstado, `${carriers(respondieron)} de ${invitadas} respondieron`, "Carriers"));
   pasos.push(
     paso("comparar", 6, !invitacionHecha || !respondieron.length ? "pendiente" : cerradoOMas || sinPendientes ? "hecho" : "actual", "Comparativo por ruta", "Administrador")
   );
@@ -414,7 +416,32 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
   // Cerrado sin ninguna oferta no hay a quién adjudicar ni nada que entregar:
   // lo que sigue es archivarlo, igual que dicen Hoy y Eventos.
   if (actual?.clave === "adjudicar" && respondieron.length === 0) siguiente.accion = ACCION_SIN_OFERTAS;
+  // El reloj manda (4-dic, comparación con Fr8Link): abierto con el plazo hoy o
+  // vencido, lo urgente es decidir antes del cierre, no invitar ni esperar.
+  // Mapposa y O-I cerraban ese día y la página pedía «Enviar las invitaciones».
+  const urgencia = urgenciaDePlazo(evento.estado, evento.plazo, ctx.hoy);
+  if (urgencia) {
+    const n = respondieron.length;
+    siguiente.quien = "Administrador";
+    siguiente.teToca = ctx.rol === "admin";
+    siguiente.urgente = true;
+    siguiente.clave = n ? "cierre" : "ofertas";
+    siguiente.accion = urgencia === "hoy"
+      ? n ? `Cierra hoy: revisa ${cuenta(n, "oferta")}` : "Cierra hoy sin ofertas"
+      : n ? `El plazo venció: revisa ${cuenta(n, "oferta")}` : "El plazo venció sin ofertas";
+    siguiente.porque = n
+      ? "Compara por ruta y cierra a ofertas para adjudicar, o extiende el plazo si faltan carriers."
+      : urgencia === "hoy" ? "Insiste a los invitados o extiende el plazo antes de que cierre." : "Extiende el plazo o archiva el evento.";
+  }
   return { pasos, actual, siguiente, entregaConfirmada: confirmada };
+}
+
+// Abierto con el plazo hoy («hoy») o ya pasado («vencido»). Mismo criterio en
+// Hoy, Eventos y la página del evento. Las fechas son AAAA-MM-DD de Ciudad de México.
+export function urgenciaDePlazo(estado: string, plazo: string | null | undefined, hoy: string | undefined): "hoy" | "vencido" | null {
+  if (estado !== "abierto" || !plazo || !hoy) return null;
+  const dia = plazo.slice(0, 10);
+  return dia === hoy ? "hoy" : dia < hoy ? "vencido" : null;
 }
 
 // Mismo texto en Hoy, Eventos y la página del evento.
@@ -437,5 +464,5 @@ function siguientePaso(actual: Paso | null, rol: Rol): Recorrido["siguiente"] {
   };
   const teToca =
     (actual.quien === "Administrador" && rol === "admin") || (actual.quien === "Operador" && (rol === "operator" || rol === "admin"));
-  return { accion: acciones[actual.clave], quien: actual.quien, teToca };
+  return { accion: acciones[actual.clave], quien: actual.quien, teToca, clave: actual.clave };
 }

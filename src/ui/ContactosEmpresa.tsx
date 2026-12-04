@@ -15,7 +15,14 @@ function ColaEmpresas(props: PropsContactos) {
   const [filtro, filtrar] = useState(props.filtroInicial || "");
   const [correos, setCorreos] = useState<Record<string, string | null>>({});
   const lista = useRef<HTMLDivElement>(null);
-  useEffect(() => { lista.current?.querySelector<HTMLElement>('[aria-current]')?.scrollIntoView?.({ block: "nearest", inline: "center" }); }, [seleccion]);
+  // Solo se desplaza la lista, nunca la página (4-dic: la página del evento abría a media altura).
+  useEffect(() => {
+    const l = lista.current; const el = l?.querySelector<HTMLElement>('[aria-current]');
+    if (!l || !el) return;
+    const a = l.getBoundingClientRect(), b = el.getBoundingClientRect();
+    l.scrollTop += b.top - a.top - (a.height - b.height) / 2;
+    l.scrollLeft += b.left - a.left - (a.width - b.width) / 2;
+  }, [seleccion]);
   const seleccionar = (id: string) => { elegir(id); props.onSeleccion?.(id); };
   useEffect(() => { if (props.seleccionInicial) elegir(props.seleccionInicial); }, [props.seleccionInicial]);
   const empresas = props.empresas.filter(e => e.nombre.toLocaleLowerCase().includes(filtro.toLocaleLowerCase()));

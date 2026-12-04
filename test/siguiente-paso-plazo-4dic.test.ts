@@ -1,0 +1,84 @@
+// P1 de la comparación con Fr8Link (4-dic-2026): el siguiente paso mira el plazo.
+// Mapposa y O-I cerraban ese día y la página pedía «Enviar las invitaciones» o «Esperar ofertas».
+import { describe, expect, it } from "vitest";
+import { recorrido, urgenciaDePlazo, type Contexto } from "../src/dominio/recorrido";
+import type { Detalle, ResumenEvento } from "../src/dominio/tipos";
+import { ACCION_CIERRA_HOY, ACCION_EXTENDER, botonFila, grupoDe, porUrgenciaEn, quePasa, siguiente } from "../src/ui/eventosVista";
+
+const HOY = "2026-12-04";
+const ctx = (rol: Contexto["rol"] = "admin"): Contexto => ({ rol, hoy: HOY, entrega: { estado: "sin_preparar" } as Contexto["entrega"] });
+const part = (carrierId: string, x: Record<string, unknown> = {}) => ({ id: `p-${carrierId}`, carrierId, carrier: `[Sintético] ${carrierId}`, estado: "invitada", versiones: [], rol: null, ...x });
+const conOferta = (carrierId: string) => part(carrierId, { estado: "respondio", versiones: [{ numero: 1, tarifa: 1000, moneda: "USD" }] });
+const detalle = (plazo: string, participaciones: unknown[], estado = "abierto") =>
+  ({ evento: { id: "ev", folio: "RFx-S", nombre: "[Sintético] Evento", shipper: "[Sintético] Shipper", estado, plazo }, rutas: [{ id: "r1", numero: 1, equipo: "Dry Van", participaciones }], avisos: [] }) as unknown as Detalle;
+const ev = (x: Partial<ResumenEvento>): ResumenEvento => ({ id: "e", folio: "RFx-1", nombre: "Evento", shipper: "[Sintético]", estado: "abierto", plazo: HOY, prueba: false, rutas: [], ofertas: 0, participaciones: 4, ...x });
+const f = (iso: string | null) => iso ?? "—";
+
+describe("urgencia del plazo", () => {
+  it("solo los abiertos con plazo hoy o vencido", () => {
+    expect(urgenciaDePlazo("abierto", "2026-12-04T23:59:00Z", HOY)).toBe("hoy");
+    expect(urgenciaDePlazo("abierto", "2026-12-01", HOY)).toBe("vencido");
+    expect(urgenciaDePlazo("abierto", "2026-12-05", HOY)).toBeNull();
+    expect(urgenciaDePlazo("cerrado", "2026-12-01", HOY)).toBeNull();
+    expect(urgenciaDePlazo("abierto", null, HOY)).toBeNull();
+    expect(urgenciaDePlazo("abierto", "2026-12-01", undefined)).toBeNull();
+  });
+});
+
+describe("página del evento: el reloj manda", () => {
+  it("cierra hoy con ofertas: revisar y cerrar, aunque falte invitar a alguien", () => {
+    const r = recorrido(detalle(HOY, [conOferta("a"), part("b"), part("c", { estado: "preseleccionada" })]), ctx());
+    expect(r.siguiente.accion).toBe("Cierra hoy: revisa 1 oferta");
+    expect(r.siguiente.teToca).toBe(true);
+    expect(r.siguiente.urgente).toBe(true);
+    expect(r.siguiente.clave).toBe("cierre");
+    expect(r.siguiente.porque).toMatch(/cierra a ofertas/);
+  });
+  it("vencido sin ofertas: extender o archivar", () => {
+    const r = recorrido(detalle("2026-12-01", [part("a"), part("b")]), ctx());
+    expect(r.siguiente.accion).toBe("El plazo venció sin ofertas");
+    expect(r.siguiente.clave).toBe("ofertas");
+  });
+  it("con plazo futuro no cambia nada", () => {
+    const r = recorrido(detalle("2026-12-20", [conOferta("a"), part("b")]), ctx());
+    expect(r.siguiente.urgente).toBeUndefined();
+    expect(r.siguiente.accion).toBe("Esperar ofertas");
+  });
+  it("al Operador no le toca cerrar", () => {
+    expect(recorrido(detalle(HOY, [conOferta("a"), part("b")]), ctx("operator")).siguiente.teToca).toBe(false);
+  });
+});
+
+describe("Hoy y Eventos: mismo criterio", () => {
+  it("cierra hoy con ofertas sube a «te toca» y el botón dice cuántas revisar", () => {
+    const e = ev({ ofertas: 31, participaciones: 344 });
+    expect(siguiente(e, HOY).accion).toBe(ACCION_CIERRA_HOY);
+    expect(grupoDe(e, HOY, true)).toBe("te_toca");
+    expect(botonFila(e, HOY)).toBe("Revisar 31 ofertas");
+    expect(quePasa(e, f, HOY)).toBe("31 ofertas de 344 invitaciones · cierra hoy.");
+  });
+  it("sin ofertas el botón es extender; vencido con ofertas es cerrar", () => {
+    expect(siguiente(ev({ ofertas: 0 }), HOY).accion).toBe(ACCION_EXTENDER);
+    expect(botonFila(ev({ ofertas: 0 }), HOY)).toBe("Extender plazo");
+    expect(siguiente(ev({ ofertas: 2, plazo: "2026-12-01" }), HOY).accion).toBe("Cerrar a ofertas");
+    expect(quePasa(ev({ ofertas: 2, plazo: "2026-12-01" }), f, HOY)).toBe("2 ofertas de 4 invitaciones · el plazo venció el 2026-12-01.");
+  });
+  it("quien no es Administrador lo sigue viendo esperando a los carriers", () => {
+    expect(grupoDe(ev({ ofertas: 3 }), HOY, false)).toBe("carriers");
+  });
+  it("lo que cierra hoy va antes que publicar o cerrar con plazo futuro", () => {
+    const xs = [ev({ id: "pub", estado: "borrador", plazo: "2026-12-10" }), ev({ id: "cierra", ofertas: 1 }), ev({ id: "lleno", ofertas: 4, plazo: "2026-12-20" })].sort(porUrgenciaEn(HOY));
+    expect(xs.map((x) => x.id)).toEqual(["cierra", "lleno", "pub"]);
+  });
+  it("sin «hoy» se comporta como antes", () => {
+    expect(siguiente(ev({ ofertas: 1 })).accion).toBe("Esperar ofertas");
+  });
+});
+
+describe("el riel cuenta carriers, no ofertas por ruta", () => {
+  it("un carrier con dos rutas cotizadas cuenta una vez («12 de 6» ya no sale)", () => {
+    const dos = (id: string) => [conOferta(id), conOferta(id)].map((x, i) => ({ ...x, id: `${x.id}-${i}` }));
+    const d = { ...detalle("2026-12-20", []), rutas: [{ id: "r1", numero: 1, equipo: "Dry Van", participaciones: [dos("a")[0], part("b")] }, { id: "r2", numero: 2, equipo: "Dry Van", participaciones: [dos("a")[1], part("b", { id: "p-b2" })] }] } as unknown as Detalle;
+    expect(recorrido(d, ctx()).pasos.find((x) => x.clave === "ofertas")?.detalle).toBe("1 de 2 respondieron");
+  });
+});
