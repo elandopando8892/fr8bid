@@ -385,11 +385,26 @@ function PestanasEvento({ pestanas, abierta, onAbrir }: { pestanas: PestanaEvent
     if (abierta && !vistas.includes(abierta)) setVistas((v) => [...v, abierta]);
   }, [abierta, vistas]);
   const activa = pestanas.find((x) => x.clave === abierta);
+  const panel = useRef<HTMLElement>(null);
+  // Panel modal: el foco entra al abrir, Tab no sale de él, Esc lo cierra y el
+  // foco regresa a la ficha que lo abrió.
   useEffect(() => {
     if (!activa) return;
-    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") onAbrir(activa.clave); };
+    const origen = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    panel.current?.focus();
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { onAbrir(activa.clave); return; }
+      if (e.key !== "Tab" || !panel.current) return;
+      const dentro = [...panel.current.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex='-1'])")].filter((x) => x.offsetParent !== null);
+      if (!dentro.length) { e.preventDefault(); return; }
+      const primero = dentro[0];
+      const ultimo = dentro[dentro.length - 1];
+      const enPanel = panel.current.contains(document.activeElement);
+      if (e.shiftKey && (!enPanel || document.activeElement === primero || document.activeElement === panel.current)) { e.preventDefault(); ultimo.focus(); }
+      else if (!e.shiftKey && (!enPanel || document.activeElement === ultimo)) { e.preventDefault(); primero.focus(); }
+    };
     window.addEventListener("keydown", tecla);
-    return () => window.removeEventListener("keydown", tecla);
+    return () => { window.removeEventListener("keydown", tecla); origen?.focus(); };
   }, [activa?.clave]);
   return (
     <div className="pestanas-evento" id="pestanas-evento">
@@ -401,7 +416,7 @@ function PestanasEvento({ pestanas, abierta, onAbrir }: { pestanas: PestanaEvent
         ))}
       </div>
       {activa && <div className="panel-lateral-fondo" onClick={() => onAbrir(activa.clave)} aria-hidden />}
-      <aside className="panel-lateral" hidden={!activa} aria-label={activa?.titulo}>
+      <aside ref={panel} className="panel-lateral" hidden={!activa} role="dialog" aria-modal="true" aria-label={activa?.titulo} tabIndex={-1}>
         <header className="panel-lateral-cabecera">
           <h2>{activa?.titulo}</h2>
           <button type="button" className="btn-chico" onClick={() => activa && onAbrir(activa.clave)} aria-label="Cerrar el panel">Cerrar ✕</button>

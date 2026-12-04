@@ -773,3 +773,4 @@ button.pill:hover { filter: brightness(0.96); }
   .fichas-evento::-webkit-scrollbar { display: none; }
   .ficha { flex: none; }
 }
+.panel-lateral:focus { outline: none; }
