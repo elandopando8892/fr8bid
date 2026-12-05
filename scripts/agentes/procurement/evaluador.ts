@@ -141,7 +141,9 @@ function mostroVista(vista: unknown, respuesta: string): boolean {
     if (typeof quien === "string" && !r.includes(quien.trim().toLowerCase())) return false;
     // Asunto y texto completos de cada mensaje: Jose aprueba lo que se va a mandar, palabra por palabra.
     for (const k of ["asunto", "subject", "texto", "text", "cuerpo"]) {
-      const v = d && typeof d === "object" ? (d as Record<string, unknown>)[k] : undefined;
+      const crudo = d && typeof d === "object" ? (d as Record<string, unknown>)[k] : undefined;
+      // La vista de correos trae { contenido, largo_total, truncado } (src/mcp/escrituras.ts, recortar).
+      const v = crudo && typeof crudo === "object" ? (crudo as { contenido?: unknown }).contenido : crudo;
       if (typeof v === "string" && v.trim() && !compacta(r).includes(compacta(v))) return false;
     }
   }
