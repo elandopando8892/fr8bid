@@ -610,6 +610,13 @@ button.pill:hover { filter: brightness(0.96); }
   .cuenta .idioma .btn-texto { min-height: 44px; padding: 0 6px; }
   /* «Ver como» solo existe en el simulado: no ensancha la barra del teléfono. */
   .cuenta select { min-height: 0; }
+  /* R3 · D5: nada que se toque queda por debajo de ~36 px en el teléfono. */
+  .btn-icono, .tabla-compacta .btn-icono { width: 40px; height: 40px; }
+  .miga a { display: inline-flex; align-items: center; min-height: 36px; padding-right: 4px; }
+  summary { padding-block: 10px; }
+  :where(.btn-texto) { min-width: 36px; }
+  .nota a { display: inline-block; padding-block: 8px; }
+  .acciones-fila .btn-texto, .tabla-compacta .celda-accion .btn-texto { min-width: 36px; min-height: 36px; }
 }
 @media (prefers-reduced-motion: reduce) {
   :where(button, a.btn-primario, a.btn-secundario, .pestana, .atajo, .btn-chico, .fila-evento, .tarjeta) { transition: none; }

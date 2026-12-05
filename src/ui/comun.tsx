@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ErrorApi } from "../cliente/api";
 import { USUARIOS_SIMULADOS, useSesion } from "./sesion";
@@ -299,7 +299,7 @@ function Idioma() {
     document.documentElement.lang = lang;
   }, [lang]);
   return (
-    <div className="idioma" role="group" aria-label={lang === "es" ? "Idioma del equipo" : "Team language"}>
+    <div className="idioma" role="group" aria-label={lang === "es" ? "Idioma de los módulos de Bidware" : "Language of the Bidware modules"} title={lang === "es" ? "Cambia el idioma de los módulos de Bidware; la página del evento sigue en español." : "Changes the language of the Bidware modules; the event page stays in Spanish."}>
       {(["es", "en"] as const).map((op) => (
         <button key={op} type="button" className="btn-texto" aria-pressed={lang === op} onClick={() => setLang(op)}>
           {op.toUpperCase()}
@@ -405,7 +405,8 @@ export function Confirmar({
   clase = "btn-primario",
   icono,
   firma,
-  enCurso: textoEnCurso
+  enCurso: textoEnCurso,
+  porQueNo
 }: {
   etiqueta: string;
   icono?: ReactNode;
@@ -417,19 +418,25 @@ export function Confirmar({
   firma?: string;
   /** Texto del botón mientras corre; «Enviando…» solo cuando de verdad se envía algo (D4). */
   enCurso?: string;
+  /** Qué falta cuando el botón está apagado: un botón apagado sin razón es fricción (R3 · D1). */
+  porQueNo?: string | null;
 }) {
   const [paso, setPaso] = useState<"inicio" | "confirmar" | "enviando">("inicio");
   const enCurso = useRef(false);
   const alAbrir = useRef<string | undefined>(undefined);
+  const idRazon = useId();
   useEffect(() => {
     if (paso === "confirmar" && !confirmacionVigente(alAbrir.current, firma)) setPaso("inicio");
   }, [paso, firma]);
   if (paso === "inicio")
     return (
-      <button className={clase} disabled={deshabilitado} onClick={() => { alAbrir.current = firma; setPaso("confirmar"); }}>
-        {icono}
-        {etiqueta}
-      </button>
+      <>
+        <button className={clase} disabled={deshabilitado} aria-describedby={deshabilitado && porQueNo ? idRazon : undefined} onClick={() => { alAbrir.current = firma; setPaso("confirmar"); }}>
+          {icono}
+          {etiqueta}
+        </button>
+        {deshabilitado && porQueNo && <p id={idRazon} className="tenue ayuda">{porQueNo}</p>}
+      </>
     );
   return (
     <div className="confirmar">

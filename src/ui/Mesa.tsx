@@ -2179,6 +2179,7 @@ function ResumenOfertas({ d, ctx, accion, onVerRuta }: { d: Detalle; ctx: Contex
           <Confirmar
             etiqueta={`Adjudicar ${plural(lote.length, "ruta")} como primario`}
             deshabilitado={!lote.length || !m.motivo || faltaVersion || adjudicacion.pendiente}
+            porQueNo={!lote.length ? "Marca al menos una ruta." : !m.motivo ? "Elige un motivo (un clic basta) para continuar." : null}
             firma={JSON.stringify([m.motivo, lote.map((x) => [x.ruta.id, x.p!.id, versionVigente(x.p!)?.huella ?? null, x.p!.actualizadaEn])])}
             advertencia={<>Se adjudican {lote.map((x) => { const v = versionVigente(x.p!)!; return `ruta ${x.ruta.numero} a ${x.p!.carrier} por ${dineroOferta(v.tarifaAllIn, v.moneda)} (versión ${v.numero})`; }).join(", ")}. No se envía nada al carrier; el aviso se desbloquea con el recibo de Rateware. {ADVERTENCIA_REAL(s, d)}</>}
             onConfirmar={() =>
@@ -2386,6 +2387,7 @@ function CerrarSinAdjudicar({ d, accion }: { d: Detalle; accion: Props["accion"]
               etiqueta={`Declarar desiertas ${plural(rutas.length, "ruta")}`}
               clase="btn-secundario"
               deshabilitado={!m.motivo}
+              porQueNo={!m.motivo ? "Elige un motivo (un clic basta) para continuar." : null}
               advertencia={<>Nadie gana {rutas.length === 1 ? "esa ruta" : "esas rutas"}. No se avisa a ningún carrier: los avisos se generan después, en su paso. Se puede reabrir una ruta mientras no entregues a Rateware. Motivo: «{m.motivo}». {ADVERTENCIA_REAL(s, d)}</>}
               onConfirmar={() => accion(() => s.api.declararDesiertas(d.evento.id, rutas.map((r) => r.id), m.motivo), `${plural(rutas.length, "ruta desierta", "rutas desiertas")}. Sigue en «Entrega a Rateware» para cerrar el evento.`)}
             />
@@ -2426,6 +2428,7 @@ function RutaDesierta({ d, ruta, accion }: { d: Detalle; ruta: Ruta; accion: Pro
             etiqueta="Declarar desierta"
             clase="btn-secundario"
             deshabilitado={!m.motivo}
+            porQueNo={!m.motivo ? "Elige un motivo (un clic basta) para continuar." : null}
             advertencia={<>Nadie gana la ruta {ruta.numero}. No se avisa a ningún carrier. Se puede reabrir mientras no entregues a Rateware. Motivo: «{m.motivo}». {ADVERTENCIA_REAL(s, d)}</>}
             onConfirmar={() => accion(() => s.api.declararDesiertas(d.evento.id, [ruta.id], m.motivo), `Ruta ${ruta.numero} desierta.`)}
           />
@@ -2447,6 +2450,7 @@ function RechazarOferta({ p, d, accion }: { p: Participacion; d: Detalle; accion
         etiqueta="Rechazar oferta"
         clase="btn-secundario"
         deshabilitado={!m.motivo}
+        porQueNo={!m.motivo ? "Elige un motivo (un clic basta) para continuar." : null}
         advertencia={<>Rateware quita la oferta de {p.carrier} en esta ruta y lo deja como «declinó». No se avisa al carrier y no se puede deshacer desde aquí. Motivo: «{m.motivo}». {ADVERTENCIA_REAL(s, d)}</>}
         onConfirmar={() => accion(() => s.api.rechazarOferta(d.evento.id, p.id, m.motivo, p.actualizadaEn), `Oferta de ${p.carrier} rechazada.`)}
       />
@@ -2567,6 +2571,12 @@ function FormAdjudicar({ d, ruta, sel, rol, ctx, accion }: { d: Detalle; ruta: R
       <Confirmar
         etiqueta={`${revalidar ? "Revalidar" : "Adjudicar"} como ${rol}`}
         deshabilitado={!v || !sel.actualizadaEn || !puedeAdjudicar(candados, confirmaVigencia) || !motivo || adjudicacion.pendiente}
+        porQueNo={
+          !v || !sel.actualizadaEn ? "Recarga el evento: falta la versión de esta oferta."
+          : !puedeAdjudicar(candados, confirmaVigencia) ? (candados.some((c) => c.confirmable && !c.ok) && candados.every((c) => c.ok || c.confirmable) ? "Marca la confirmación de arriba para adjudicar sin vigencia declarada." : "Hay un candado sin cumplir arriba.")
+          : !motivo ? "Elige un motivo (un clic basta) para continuar."
+          : null
+        }
         firma={JSON.stringify([d.evento.id, sel.id, rol, sel.actualizadaEn, v?.huella, motivo, confirmaVigencia])}
         advertencia={<>{revalidar ? "Se revalida" : "Se adjudica"} la oferta v{v?.numero} de {sel.carrier} por {dineroOferta(v?.tarifaAllIn, v?.moneda)} como {rol}. El aviso al carrier se desbloquea cuando Rateware entregue el recibo. {ADVERTENCIA_REAL(s, d)}</>}
         onConfirmar={() =>
@@ -2683,6 +2693,8 @@ function PanelEntrega({ d, ctx, accion, entrega, setEntrega, recibo, setRecibo }
   const adjudicadas = d.rutas.flatMap(activas).filter((p) => p.rol);
   const bloqueos = adjudicadas.map(bloqueoVersionEntrega);
   const faltaMoneda = bloqueos.includes("sin_moneda");
+  // R3 · D2: el respaldo es opcional pero irrepetible; entregar sin elegirlo se dice antes, no después.
+  const rutasSinRespaldo = d.rutas.filter((x) => respaldosDisponibles(x)).length;
   const bloqueoVersion = bloqueos.some(Boolean);
   const candadosEntrega = [
     { regla: "I4", ok: decidido, texto: decidido ? "Todas las rutas decididas" : "Faltan rutas por decidir" },
@@ -2746,6 +2758,7 @@ function PanelEntrega({ d, ctx, accion, entrega, setEntrega, recibo, setRecibo }
                 advertencia={
                   <>
                     {respaldoPendiente && <b>Abriste el respaldo de {respaldoPendiente.carrier} y no lo adjudicaste: si entregas ahora, va sin ese respaldo y ya no se puede agregar. </b>}
+                    {!respaldoPendiente && rutasSinRespaldo > 0 && <b>{plural(rutasSinRespaldo, "ruta")} {rutasSinRespaldo === 1 ? "podría llevar" : "podrían llevar"} respaldo y va sin él: después de entregar ya no se puede agregar. </b>}
                     Rateware guarda {plural(prims.length, "tarifa")} en Tarifas (Por revisar) y devuelve el recibo. {ADVERTENCIA_REAL(s, d)}
                   </>
                 }
