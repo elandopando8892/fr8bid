@@ -6,8 +6,8 @@ description: Rutina de lunes a viernes para un agente sin persona presente (rol 
 # Rutina diaria de Procurement
 
 1. Usa el MCP **Fr8Bid** (OAuth). Si no está conectado o falla, reporta el error y termina; no uses datos recordados.
-2. Llama `eventos(estado="abierto")` y sigue `siguiente_offset` hasta el final.
-3. Por evento llama `evento`, `seguimiento_evento`, `respuestas_evento`, `ofertas_evento` y `whatsapp_pendientes`; pagina hasta terminar. Usa la fecha y hora de Monterrey.
+2. Llama `eventos(estado="abierto")` y `eventos(estado="cerrado")`; sigue `siguiente_offset` hasta el final en los dos. Los cerrados solo cuentan para «esperan adjudicación».
+3. Por evento abierto llama `evento`, `seguimiento_evento`, `respuestas_evento`, `ofertas_evento` y `whatsapp_pendientes`; pagina hasta terminar. Usa la fecha y hora de Monterrey.
 4. Junta solo lo accionable:
    - plazos que vencen hoy o mañana;
    - intentos vencidos según la cadencia que calcula Fr8Bid;

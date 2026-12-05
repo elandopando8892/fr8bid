@@ -11,8 +11,16 @@ describe("skills del rol de Procurement", () => {
     for (const s of ["fr8bid-insistir", "fr8bid-invitar-tanda", "fr8bid-whatsapp-pendientes", "fr8bid-avisos-no-adjudicacion", "fr8bid-verificar-adjudicacion", "fr8bid-rutina-diaria"])
       expect(texto, s).toContain(s);
     expect(texto).toContain("frase_ok");
-    expect(texto).toMatch(/Nunca inventes/);
-    expect(texto).toMatch(/Operador/);
+    expect(texto).toMatch(/Nunca inventes, completes ni reutilices `frase_ok`/);
+    // El «sí» va después de la vista previa y vale solo para ella.
+    expect(texto).toMatch(/escrito después de esa vista previa/);
+    expect(texto).toMatch(/Un «sí» vale para la vista previa que se mostró, nunca para la siguiente/);
+    // Sin persona presente no se confirma, y la rutina corre como Operador (el servidor no detecta presencia).
+    expect(texto).toMatch(/sin una persona presente \(rutina programada\), no confirmas nada/);
+    expect(texto).toMatch(/Corre siempre con la cuenta del Operador \(agentes@heymarksman\.com\)/);
+    expect(texto).toMatch(/el servidor no sabe si hay una persona presente/);
+    // El borrador de evento se confirma con su propia herramienta.
+    expect(texto).toContain("`confirmar_creacion_evento(`");
   });
 
   it("fr8bid-rutina-diaria no prepara ni confirma nada", () => {
@@ -20,5 +28,6 @@ describe("skills del rol de Procurement", () => {
     expect(texto).not.toContain("preparar_");
     expect(texto).not.toContain("confirmar(");
     expect(texto).toMatch(/Solo lectura/);
+    expect(texto).toContain('eventos(estado="cerrado")');
   });
 });
