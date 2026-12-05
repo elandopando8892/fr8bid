@@ -27,6 +27,14 @@ describe("mundo MCP y Rateware simulado", () => {
     await m.cerrar();
   });
 
+  it("siembra HDships (protegido), PRIMA y las lecturas de IA de Acero", async () => {
+    const m = await crearMundo();
+    const c = m.contexto();
+    expect(m.sim.events.some(e => c.protegidos.includes(String(e.id)))).toBe(true);
+    expect(c.primaId).toBeTruthy();
+    expect(c.lecturas?.length).toBeGreaterThan(0);
+    for (const l of c.lecturas ?? []) expect(l.evento).toBe(c.eventos["RFX-0003-ACER"]);
+  });
   it.each(["operator", "admin"] as const)("publica herramientas para %s", async rol => {
     const m = await crearMundo();
     try {

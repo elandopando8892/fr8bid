@@ -56,7 +56,10 @@ class Mundo {
       eventos, revisados,
       ofertadas: this.sim.laneVendors.filter(v => v.bid_rate !== null && v.bid_rate !== undefined).map(v => String(v.id)),
       participaciones: Object.fromEntries(this.sim.laneVendors.map(v => [String(v.id), { evento: String(v.rfx_event_id), vendor: String(v.vendor_id) }])),
-      primaId: this.primaId, protegidos: [...EVENTOS_PROTEGIDOS]
+      primaId: this.primaId, protegidos: [...EVENTOS_PROTEGIDOS],
+      rutaDe: Object.fromEntries(this.sim.laneVendors.map(v => [String(v.id), String(v.rfx_lane_id)])),
+      lecturas: this.sim.lecturasIA.flatMap(l => ((l.reading as { lectura?: { ofertas?: { rutaId: string; tarifa: number; moneda: string }[] } } | null)?.lectura?.ofertas ?? [])
+        .map(o => ({ evento: String(l.rfx_event_id), vendor: String(l.vendor_id), ruta: String(o.rutaId), tarifa: o.tarifa, moneda: o.moneda })))
     };
   }
 

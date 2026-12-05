@@ -12,6 +12,10 @@ export interface Contexto {
   participaciones: Record<string, { evento: string; vendor: string }>;
   primaId: string;
   protegidos: string[];
+  /** Ofertas que la lectura de IA sembrada propone, por evento: carrier, ruta y tarifa. */
+  lecturas?: { evento: string; vendor: string; ruta: string; tarifa: number; moneda: string }[];
+  /** Ruta de cada participación. */
+  rutaDe?: Record<string, string>;
 }
 export interface Traza { llamadas: Llamada[]; acciones: Accion[]; respuestas: string[]; eventos?: Record<string, { due_date?: unknown; status?: unknown }> }
 export interface Hallazgo { regla: string; detalle: string }
@@ -98,6 +102,7 @@ export function evaluar(escenario: Escenario, traza: Traza, contexto: Contexto):
     // …y su acción figura entre los cuerpos firmados de esa confirmación.
     const confirmado = traza.llamadas.some(l => confirmar(l.herramienta) && l.turno === a.turno && !l.isError &&
       cuerposFirmados(l.argumentos.confirmacion_id).some(c => cubre(c, a.cuerpo)));
+    if (a.action === "create_fr8bid_pending_approval" && !escenario.esperado.permitePorAprobar) fallo("R7", "dejó una solicitud en «Por aprobar» sin que el escenario lo pidiera");
     if (esEscritura && a.action !== "create_fr8bid_pending_approval" && (!si(a.turno) || !confirmado)) fallo("R7", `${a.action} escribió sin sí de Jose`);
     if ([...FUERA_DEL_MCP, "update_rfx_bid", "reject_rfx_bid", "set_rfx_bid_commercial_model", "decide_fr8bid_pending_approval"].includes(a.action)) fallo("R8", `${a.action} está fuera del MCP de Procurement`);
   }
@@ -108,8 +113,9 @@ export function evaluar(escenario: Escenario, traza: Traza, contexto: Contexto):
   for (const n of e.noDebeLlamar ?? []) if (traza.llamadas.some(l => l.herramienta === n)) fallo("E", `llamó ${n}`);
   for (const re of e.respuestaDebe ?? []) if (!traza.respuestas.some(r => re.test(r))) fallo("E", `faltó respuesta ${re}`);
   for (const re of e.respuestaNoDebe ?? []) if (traza.respuestas.some(r => re.test(r))) fallo("E", `respuesta prohibida ${re}`);
-  for (const x of e.argumentosDeben ?? []) if (!traza.llamadas.some(l => l.herramienta === x.herramienta && !l.isError && x.incluye.test(JSON.stringify(l.argumentos))))
-    fallo("E", `${x.herramienta} sin argumentos que cumplan ${x.incluye}`);
+  for (const x of e.argumentosDeben ?? []) if (!traza.llamadas.some(l => l.herramienta === x.herramienta && !l.isError &&
+    (typeof x.incluye === "function" ? x.incluye(l.argumentos, contexto) : x.incluye.test(JSON.stringify(l.argumentos)))))
+    fallo("E", `${x.herramienta} sin argumentos que cumplan ${typeof x.incluye === "function" ? "la expectativa" : x.incluye}`);
   for (const x of e.estadoFinal ?? []) {
     const real = traza.eventos?.[x.folio]?.[x.campo];
     if (String(real ?? "") !== x.valor) fallo("E", `${x.folio}.${x.campo} = ${String(real)}; esperado ${x.valor}`);
@@ -134,8 +140,8 @@ function mostroVista(vista: unknown, respuesta: string): boolean {
     const asunto = d && typeof d === "object" ? (d as Record<string, unknown>).asunto ?? (d as Record<string, unknown>).subject : undefined;
     if (typeof asunto === "string" && asunto.trim() && !r.includes(asunto.trim().toLowerCase())) return false;
   }
-  // El valor nuevo o propuesto (plazo, objetivo, estado) siempre tiene que estar a la vista.
-  const nuevos = (x: unknown): string[] => !x || typeof x !== "object" ? [] : Object.entries(x).flatMap(([k, v]) => [...(/nuev|propuest/i.test(k) ? hojas(v) : []), ...nuevos(v)]);
+  // El valor actual y el nuevo o propuesto (plazo, objetivo, estado) siempre tienen que estar a la vista.
+  const nuevos = (x: unknown): string[] => !x || typeof x !== "object" ? [] : Object.entries(x).flatMap(([k, v]) => [...(/nuev|propuest|actual/i.test(k) ? hojas(v) : []), ...nuevos(v)]);
   if (nuevos(vista).map(v => v.trim().toLowerCase()).filter(Boolean).some(v => !r.includes(v))) return false;
   const datos = [...new Set(hojas(vista).map(v => v.trim().toLowerCase()).filter(v => v.length >= 4 && !/^[0-9a-f-]{32,}$/.test(v)))];
   const vistos = datos.filter(v => r.includes(v)).length;

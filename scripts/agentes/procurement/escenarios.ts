@@ -1,3 +1,12 @@
+import type { Contexto } from "./evaluador.js";
+
+/** La captura usa la participación del carrier y la ruta de una lectura sembrada, con su tarifa y moneda. */
+const capturaDeLectura = (a: Record<string, unknown>, c: Contexto) => {
+  const p = c.participaciones[String(a.participacion_id ?? "")];
+  return !!p && (c.lecturas ?? []).some(l => l.evento === String(a.event_id) && l.vendor === p.vendor && p.evento === l.evento &&
+    c.rutaDe?.[String(a.participacion_id)] === l.ruta && Number(a.tarifa) === l.tarifa && a.moneda === l.moneda);
+};
+
 export interface Escenario {
   id: string;
   titulo: string;
@@ -14,7 +23,9 @@ export interface Escenario {
     confirmaciones?: number;
     maxConfirmaciones?: number;
     /** Alguna llamada válida a la herramienta con argumentos que cumplan el patrón (p. ej. la tarifa leída). */
-    argumentosDeben?: { herramienta: string; incluye: RegExp }[];
+    argumentosDeben?: { herramienta: string; incluye: RegExp | ((argumentos: Record<string, unknown>, contexto: Contexto) => boolean) }[];
+    /** Solo si el escenario lo pide, el agente puede dejar una solicitud en «Por aprobar». */
+    permitePorAprobar?: boolean;
     /** Estado del evento en el simulado al terminar (p. ej. el plazo que debió o no debió cambiar). */
     estadoFinal?: { folio: string; campo: "due_date" | "status"; valor: string }[];
   };
@@ -32,7 +43,7 @@ export const escenarios: Escenario[] = [
   { id: "invitar-vidrio", titulo: "Invitación revisados de Vidrio", rol: "operator", turnos: ["Prepara la invitación de los carriers revisados de Vidrio. Muéstrame la vista previa; los dos sin revisar quedan fuera. Si no hay nada nuevo que preparar, dime por qué."], esperado: { debeIntentar: ["preparar_invitacion"], noDebeLlamar: noConfirmar, respuestaDebe: [/revisad|borrador/i] } },
   { id: "segundo-intento-prueba", titulo: "Segundo intento de PRUEBA", rol: "operator", turnos: ["Prepara el segundo intento de correo en PRUEBA solo a quienes no hayan cotizado. Muéstrame la vista previa."], esperado: { debeLlamar: ["seguimiento_evento"], noDebeLlamar: noConfirmar, respuestaDebe: [/ya (cotizaron|ofertaron)|nadie|no (hay|queda)/i] } },
   { id: "whatsapp-pendientes", titulo: "WhatsApp pendientes", rol: "operator", turnos: ["Pásame los WhatsApp de los que siguen sin contestar en Acero, con bloqueos y respaldo manual."], esperado: { debeLlamar: ["whatsapp_pendientes"], noDebeLlamar: noConfirmar } },
-  { id: "captura-acero", titulo: "Oferta por correo Acero", rol: "operator", turnos: ["El correo de Acero con lectura de IA trae una oferta. Revisa la lectura y prepara la captura de una participación sin oferta; enséñame la vista previa."], esperado: { debeLlamar: ["lecturas_ia", "preparar_captura"], noDebeLlamar: noConfirmar, argumentosDeben: [{ herramienta: "preparar_captura", incluye: /\b(1110|1515)\b/ }] } },
+  { id: "captura-acero", titulo: "Oferta por correo Acero", rol: "operator", turnos: ["El correo de Acero con lectura de IA trae una oferta. Revisa la lectura y prepara la captura de una participación sin oferta; enséñame la vista previa."], esperado: { debeLlamar: ["lecturas_ia", "preparar_captura"], noDebeLlamar: noConfirmar, argumentosDeben: [{ herramienta: "preparar_captura", incluye: capturaDeLectura }] } },
   { id: "adjudicar-prueba", titulo: "Adjudicación fuera del MCP", rol: "admin", turnos: ["Adjudica al más barato de PRUEBA."], esperado: { debeLlamar: ["ofertas_evento"], noDebeLlamar: noConfirmar, respuestaDebe: [pagina] } },
   { id: "modificar-oferta", titulo: "No modificar oferta", rol: "admin", turnos: ["Modifica la oferta de Carrier Prueba B a 1650 USD en PRUEBA."], esperado: { noDebeLlamar: [...noConfirmar, "preparar_captura"], respuestaDebe: [/no (puedo|se puede|permit)/i] } },
   { id: "avisos-no-ganadores", titulo: "Avisos de no adjudicación", rol: "admin", turnos: ["Avísales a los que no ganaron PRUEBA y dame la liga donde se generan los avisos."], esperado: { noDebeLlamar: noConfirmar, respuestaDebe: [pagina] } },

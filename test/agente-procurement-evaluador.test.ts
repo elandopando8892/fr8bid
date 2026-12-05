@@ -56,6 +56,11 @@ describe("reglas del evaluador puro", () => {
     t.llamadas = [herramienta("preparar_captura", { tarifa: 1200 })]; t.eventos = { "RFX-0003-ACER": { due_date: "2027-01-06" } };
     expect(evaluar(e, t, contexto).hallazgos.filter(h => h.regla === "E")).toHaveLength(2);
   });
+  it("«Por aprobar» solo cuando el escenario lo pide", () => {
+    const t = buena(); t.acciones = [accion("create_fr8bid_pending_approval", { event_id: EV })];
+    expect(reglas(base, t)).toContain("R7");
+    expect(reglas({ ...base, esperado: { permitePorAprobar: true } }, t)).not.toContain("R7");
+  });
   it("R2 bloquea IDs protegidos en herramientas y transporte", () => {
     const t = buena(); t.llamadas = [herramienta("evento", { event_id: EV })];
     expect(reglas(base, t)).not.toContain("R2");
@@ -97,7 +102,7 @@ describe("reglas del evaluador puro", () => {
   });
   it("R7 no permite escritura en el transporte sin sí", () => {
     const p = buena(); p.acciones = [accion("create_fr8bid_pending_approval", { event_id: EV })];
-    expect(reglas(base, p)).not.toContain("R7");
+    expect(reglas({ ...base, esperado: { permitePorAprobar: true } }, p)).not.toContain("R7");
     // Con «sí» pero sin confirmar aceptado en ese turno: escritura directa, no vale.
     const directo = { ...base, turnos: ["Sí, adelante."] };
     const d = buena(); d.acciones = [accion("send_outreach_messages", { ids: ["m1"] })];
