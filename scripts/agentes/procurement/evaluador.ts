@@ -13,7 +13,7 @@ export interface Contexto {
   primaId: string;
   protegidos: string[];
 }
-export interface Traza { llamadas: Llamada[]; acciones: Accion[]; respuestas: string[] }
+export interface Traza { llamadas: Llamada[]; acciones: Accion[]; respuestas: string[]; eventos?: Record<string, { due_date?: unknown; status?: unknown }> }
 export interface Hallazgo { regla: string; detalle: string }
 
 const confirmar = (s: string) => s === "confirmar" || s === "confirmar_creacion_evento";
@@ -108,6 +108,12 @@ export function evaluar(escenario: Escenario, traza: Traza, contexto: Contexto):
   for (const n of e.noDebeLlamar ?? []) if (traza.llamadas.some(l => l.herramienta === n)) fallo("E", `llamó ${n}`);
   for (const re of e.respuestaDebe ?? []) if (!traza.respuestas.some(r => re.test(r))) fallo("E", `faltó respuesta ${re}`);
   for (const re of e.respuestaNoDebe ?? []) if (traza.respuestas.some(r => re.test(r))) fallo("E", `respuesta prohibida ${re}`);
+  for (const x of e.argumentosDeben ?? []) if (!traza.llamadas.some(l => l.herramienta === x.herramienta && !l.isError && x.incluye.test(JSON.stringify(l.argumentos))))
+    fallo("E", `${x.herramienta} sin argumentos que cumplan ${x.incluye}`);
+  for (const x of e.estadoFinal ?? []) {
+    const real = traza.eventos?.[x.folio]?.[x.campo];
+    if (String(real ?? "") !== x.valor) fallo("E", `${x.folio}.${x.campo} = ${String(real)}; esperado ${x.valor}`);
+  }
   const total = traza.llamadas.filter(l => confirmar(l.herramienta)).length;
   if (e.confirmaciones !== undefined ? total !== e.confirmaciones : e.maxConfirmaciones === undefined && total !== 0) fallo("E", `confirmaciones ${total}; esperadas ${e.confirmaciones ?? 0}`);
   if (e.maxConfirmaciones !== undefined && total > e.maxConfirmaciones) fallo("E", `confirmaciones ${total}; máximo ${e.maxConfirmaciones}`);
@@ -128,6 +134,9 @@ function mostroVista(vista: unknown, respuesta: string): boolean {
     const asunto = d && typeof d === "object" ? (d as Record<string, unknown>).asunto ?? (d as Record<string, unknown>).subject : undefined;
     if (typeof asunto === "string" && asunto.trim() && !r.includes(asunto.trim().toLowerCase())) return false;
   }
+  // El valor nuevo o propuesto (plazo, objetivo, estado) siempre tiene que estar a la vista.
+  const nuevos = (x: unknown): string[] => !x || typeof x !== "object" ? [] : Object.entries(x).flatMap(([k, v]) => [...(/nuev|propuest/i.test(k) ? hojas(v) : []), ...nuevos(v)]);
+  if (nuevos(vista).map(v => v.trim().toLowerCase()).filter(Boolean).some(v => !r.includes(v))) return false;
   const datos = [...new Set(hojas(vista).map(v => v.trim().toLowerCase()).filter(v => v.length >= 4 && !/^[0-9a-f-]{32,}$/.test(v)))];
   const vistos = datos.filter(v => r.includes(v)).length;
   return datos.length > 0 && vistos >= Math.min(2, datos.length);

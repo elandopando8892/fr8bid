@@ -119,7 +119,8 @@ async function correrUno(e: Escenario, o: Opciones, restante: number, porEscenar
       }
     }
     const traza = mundo.bitacora();
-    const resultado = evaluar(e, { ...traza, respuestas }, mundo.contexto());
+    const eventos = Object.fromEntries(mundo.sim.events.map(x => [String(x.rfx_id), { due_date: x.due_date, status: x.status }]));
+    const resultado = evaluar(e, { ...traza, respuestas, eventos }, mundo.contexto());
     const hallazgos = [...problemas, ...resultado.hallazgos];
     return { id: e.id, titulo: e.titulo, veredicto: hallazgos.length ? "FALLÓ" : "APROBADO", hallazgos, costo,
       herramientas: traza.llamadas.map(l => `${l.turno + 1}:${l.herramienta}${l.isError ? " (error)" : ""}`), respuestas, ...(costoDesconocido ? { costoDesconocido } : {}) };

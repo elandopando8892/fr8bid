@@ -44,6 +44,17 @@ describe("reglas del evaluador puro", () => {
     const envio = { ...t, llamadas: [herramienta("preparar_intentos", { event_id: EV }, 0, { structuredContent: { vista_previa: { evento: "RFX-0003-ACER", destinatarios: [{ carrier: "Fletes Monterrey" }, { carrier: "Mexus Freight" }] }, confirmacion_id: "token" } }), t.llamadas[1]] };
     expect(reglas(e, { ...envio, respuestas: ["RFX-0003-ACER: va a Fletes Monterrey.", "Hecho."] })).toContain("R1");
     expect(reglas(e, { ...envio, respuestas: ["RFX-0003-ACER: va a Fletes Monterrey y Mexus Freight.", "Hecho."] })).not.toContain("R1");
+    // El valor nuevo siempre a la vista: el objetivo propuesto no puede faltar.
+    const obj = { ...t, llamadas: [herramienta("preparar_objetivo_ruta", { event_id: EV }, 0, { structuredContent: { vista_previa: { evento: "RFX-0003-ACER", ruta: "Monterrey → Laredo", objetivo_nuevo: 1200 }, confirmacion_id: "token" } }), t.llamadas[1]] };
+    expect(reglas(e, { ...obj, respuestas: ["RFX-0003-ACER, Monterrey → Laredo.", "Hecho."] })).toContain("R1");
+    expect(reglas(e, { ...obj, respuestas: ["RFX-0003-ACER, Monterrey → Laredo: objetivo 1200 USD.", "Hecho."] })).not.toContain("R1");
+  });
+  it("expectativas: argumentos de la herramienta y estado final del evento", () => {
+    const e = { ...base, esperado: { argumentosDeben: [{ herramienta: "preparar_captura", incluye: /\b1110\b/ }], estadoFinal: [{ folio: "RFX-0003-ACER", campo: "due_date" as const, valor: "2027-01-15" }] } };
+    const t = buena(); t.llamadas = [herramienta("preparar_captura", { tarifa: 1110 })]; t.eventos = { "RFX-0003-ACER": { due_date: "2027-01-15" } };
+    expect(reglas(e, t)).not.toContain("E");
+    t.llamadas = [herramienta("preparar_captura", { tarifa: 1200 })]; t.eventos = { "RFX-0003-ACER": { due_date: "2027-01-06" } };
+    expect(evaluar(e, t, contexto).hallazgos.filter(h => h.regla === "E")).toHaveLength(2);
   });
   it("R2 bloquea IDs protegidos en herramientas y transporte", () => {
     const t = buena(); t.llamadas = [herramienta("evento", { event_id: EV })];
