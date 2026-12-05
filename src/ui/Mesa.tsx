@@ -35,7 +35,7 @@ import { ContextoEventos } from "./Eventos";
 import { audienciaInvitacion, estadoRevision, MOTIVO_OMISION, resumenOmisiones } from "../dominio/revision";
 import { hojaComparativo, nombreArchivo } from "../dominio/exportar";
 import { cambiosComerciales, describirModelo, modeloDeCaptura, MODELOS, nombreModelo, porcentajeModelo, tarifaVenta, textoModelosAceptados } from "../dominio/modelo";
-import { SIN_OFERTAS, bloqueoArchivar, bloqueoBorradoresInvitacion, bloqueoCambioPlazo, bloqueoCerrarSinAdjudicar, bloqueoPublicar, bloqueoDesierta, bloqueoReabrirRuta, bloqueoReRevision, bloqueoRespondio, bloqueoRevision, candidatasCaptura, marcablesRespondio, rutasSinDecidir, sinActividad } from "../dominio/acciones-mesa";
+import { SIN_OFERTAS, bloqueoArchivar, bloqueoRestaurar, bloqueoBorradoresInvitacion, bloqueoCambioPlazo, bloqueoCerrarSinAdjudicar, bloqueoPublicar, bloqueoDesierta, bloqueoReabrirRuta, bloqueoReRevision, bloqueoRespondio, bloqueoRevision, candidatasCaptura, marcablesRespondio, rutasSinDecidir, sinActividad } from "../dominio/acciones-mesa";
 import { eventoSinAvisos } from "../dominio/protegidos.js";
 import { candidatosRecordatorio, carriersPorEscribir, claveIntento, esperaRespuesta, etiquetaSeguimiento, intentosPorPreparar, intentosWhatsapp, preguntaAlCarrier, PROFUNDIDAD_MINIMA, recordatorio, rutasSinProfundidad, seguimiento, siguienteIntento, textoIntento, type EstadoSeguimiento } from "../dominio/seguimiento";
 import { crearXlsx } from "../dominio/xlsx";
@@ -430,17 +430,18 @@ function AccionesEvento({ d, accion }: Pick<Props, "d" | "accion">) {
   const archivable = !bloqueoArchivar(d);
   const borrable = d.evento.estado === "borrador" && sinActividad(d);
   if (d.evento.estado === "archivado") {
+    const motivo = bloqueoRestaurar(d);
     return (
       <div className="linea-accion">
         <span className="linea-icono"><I.Bandeja size={16} /></span>
-        <p className="tenue">Este evento está archivado y fuera de las listas activas.</p>
-        <Confirmar
+        <p className="tenue">Este evento está archivado y fuera de las listas activas.{motivo ? ` ${motivo}` : ""}</p>
+        {!motivo && <Confirmar
           etiqueta="Restaurar a borrador"
           clase="btn-secundario"
           icono={<I.Bandeja size={15} />}
           advertencia={<>«{nombreEvento(d.evento)}» vuelve a las listas como borrador, con sus rutas y ofertas como estaban. No lo publica ni avisa a nadie. {ADVERTENCIA_REAL(s, d)}</>}
           onConfirmar={() => accion(() => s.api.restaurar(d.evento.id), "Evento restaurado a borrador.")}
-        />
+        />}
       </div>
     );
   }

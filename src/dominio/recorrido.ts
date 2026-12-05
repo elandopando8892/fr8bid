@@ -468,7 +468,9 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
     siguiente.accion = ACCION_ARCHIVADO;
     siguiente.quien = "Nadie";
     siguiente.teToca = false;
-    siguiente.porque = "Está fuera de las listas activas. Restáuralo a borrador si se vuelve a necesitar.";
+    // Con rutas decididas no se restaura (bloqueoRestaurar): no se promete.
+    const decidido = rutas.some((r) => r.desiertaMotivo || r.participaciones.some((p) => p.rol));
+    siguiente.porque = decidido ? "Está fuera de las listas activas." : "Está fuera de las listas activas. Restáuralo a borrador si se vuelve a necesitar.";
     delete siguiente.clave;
   }
   // El reloj manda (4-dic, comparación con Fr8Link): abierto con el plazo hoy o

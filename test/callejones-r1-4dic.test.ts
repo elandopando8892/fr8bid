@@ -14,7 +14,7 @@ import {
   recorrido,
   type Contexto
 } from "../src/dominio/recorrido";
-import { bloqueoArchivar, bloqueoPublicar, MOTIVO_ARCHIVAR_ADJUDICADO } from "../src/dominio/acciones-mesa";
+import { bloqueoArchivar, bloqueoPublicar, bloqueoRestaurar, MOTIVO_ARCHIVAR_ADJUDICADO, MOTIVO_ARCHIVAR_DESIERTA, MOTIVO_RESTAURAR_DECIDIDO } from "../src/dominio/acciones-mesa";
 import { resumenes } from "../src/cliente/mapear";
 import { avisoSiguiente, grupoDe, siguiente } from "../src/ui/eventosVista";
 import type { Detalle } from "../src/dominio/tipos";
@@ -80,6 +80,17 @@ describe("A5 · archivar solo donde el servidor lo acepta, con un mensaje que s�
     expect(r).toMatchObject({ code: "EVENTO_CON_ADJUDICACION", escribio: false });
     expect(r.mensaje).toBe(MOTIVO_ARCHIVAR_ADJUDICADO);
     expect(r.mensaje).not.toMatch(/entr[eé]g/i);
+  });
+  it("con una ruta desierta tampoco (revisión de Codex): restaurado quedaría sin salida", async () => {
+    const det = { event: { id: EV, status: "open" }, lanes: [{ id: "l1", no_award_reason: "[Sintético] sin cobertura", invitations: [] }] };
+    expect(await pasa(archivar, det)).toMatchObject({ code: "EVENTO_CON_DESIERTAS", mensaje: MOTIVO_ARCHIVAR_DESIERTA, escribio: false });
+    expect(await pasa(archivar, { ...det, lanes: [{ id: "l1", no_award_at: "2026-12-04T10:00:00Z", invitations: [] }] })).toMatchObject({ code: "EVENTO_CON_DESIERTAS", escribio: false });
+  });
+  it("un archivado con rutas decididas no se restaura; sin ellas, sí", async () => {
+    const restaurar = { action: "update_rfx_event", event_id: EV, patch: { status: "draft" }, expected_status: "archived" };
+    expect(await pasa(restaurar, { event: { id: EV, status: "archived" }, lanes: [{ id: "l1", no_award_reason: "x", invitations: [] }] })).toMatchObject({ code: "RESTAURAR_CON_DECISIONES", mensaje: MOTIVO_RESTAURAR_DECIDIDO, escribio: false });
+    expect(await pasa(restaurar, { event: { id: EV, status: "archived" }, lanes: [{ id: "l1", invitations: [{ id: "lv", award_role: "backup" }] }] })).toMatchObject({ code: "RESTAURAR_CON_DECISIONES", escribio: false });
+    expect(await pasa(restaurar, { event: { id: EV, status: "archived" }, lanes: [{ id: "l1", invitations: [{ id: "lv", award_role: null }] }] })).toMatchObject({ status: 200, escribio: true });
   });
 });
 
@@ -165,7 +176,14 @@ describe("D3 · restaurado con invitaciones enviadas pide publicar de nuevo", ()
 });
 
 describe("A5 · bloqueoArchivar sigue al servidor", () => {
-  it("con primario o respaldo, o entregado, no se archiva; con desierta o sin decidir, sí", () => {
+  it("con primario, respaldo, desierta o entregado no se archiva; sin decidir, sí", () => {
+    const desierta = { ...detalle("cerrado", "2026-12-03", [conOferta("a")]) } as Detalle;
+    desierta.rutas = [{ ...desierta.rutas[0], desiertaMotivo: "[Sintético] sin cobertura" }];
+    expect(bloqueoArchivar(desierta)).toBe(MOTIVO_ARCHIVAR_DESIERTA);
+    expect(bloqueoRestaurar({ ...desierta, evento: { ...desierta.evento, estado: "archivado" } } as Detalle)).toBe(MOTIVO_RESTAURAR_DECIDIDO);
+    expect(bloqueoRestaurar(detalle("archivado", "2026-12-03", [conOferta("a")]))).toBeNull();
+    const archivadoDecidido = recorrido({ ...desierta, evento: { ...desierta.evento, estado: "archivado" } } as Detalle, ctx());
+    expect(archivadoDecidido.siguiente.porque).not.toMatch(/Restáuralo/);
     expect(bloqueoArchivar(detalle("cerrado", "2026-12-03", [conOferta("a", { rol: "primario" })]))).toBe(MOTIVO_ARCHIVAR_ADJUDICADO);
     expect(bloqueoArchivar(detalle("cerrado", "2026-12-03", [conOferta("a", { rol: "respaldo" })]))).toBe(MOTIVO_ARCHIVAR_ADJUDICADO);
     expect(bloqueoArchivar(detalle("adjudicado", "2026-12-03", [conOferta("a")]))).toMatch(/entregado/);

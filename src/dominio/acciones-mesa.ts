@@ -147,11 +147,26 @@ export function bloqueoPublicar(d: Detalle, hoy: string): string | null {
 // texto en la página y en el servidor; entregar no lo destraba (A5).
 export const MOTIVO_ARCHIVAR_ADJUDICADO = "El evento tiene rutas adjudicadas: quita el primario y el respaldo de cada ruta antes de archivarlo.";
 export const MOTIVO_ARCHIVAR_ENTREGADO = "Un evento entregado a Rateware no se archiva desde Fr8Bid.";
+// Una ruta desierta tampoco: restaurado, el borrador no podría mover su plazo
+// ni reabrir la ruta, y quedaría sin salida (revisión de Codex).
+export const MOTIVO_ARCHIVAR_DESIERTA = "El evento tiene rutas desiertas: reábrelas antes de archivarlo, o entrégalo a Rateware.";
 export function bloqueoArchivar(d: Detalle): string | null {
   if (bloqueoEvento(d)) return bloqueoEvento(d);
   if (d.evento.estado === "archivado") return "El evento ya está archivado.";
   if (d.evento.estado === "adjudicado") return MOTIVO_ARCHIVAR_ENTREGADO;
   if (d.rutas.some((r) => r.participaciones.some((p) => p.rol))) return MOTIVO_ARCHIVAR_ADJUDICADO;
+  if (d.rutas.some((r) => r.desiertaMotivo)) return MOTIVO_ARCHIVAR_DESIERTA;
+  return null;
+}
+
+// Restaurar a borrador: solo sin rutas decididas. Con primario, respaldo o ruta
+// desierta, el borrador no podría mover su plazo ni volver a publicarse (un
+// archivado así viene de antes de este candado o de Rateware): se queda archivado.
+export const MOTIVO_RESTAURAR_DECIDIDO = "Tiene rutas adjudicadas o desiertas: restaurado a borrador quedaría sin salida, así que se queda archivado.";
+export function bloqueoRestaurar(d: Detalle): string | null {
+  if (bloqueoEvento(d)) return bloqueoEvento(d);
+  if (d.evento.estado !== "archivado") return "Solo se restaura un evento archivado.";
+  if (d.rutas.some((r) => r.desiertaMotivo || r.participaciones.some((p) => p.rol))) return MOTIVO_RESTAURAR_DECIDIDO;
   return null;
 }
 

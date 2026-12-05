@@ -312,15 +312,20 @@ describe("matriz de recorridos (R1, revisión general 4-dic)", () => {
 
   it("archivar y restaurar en cada momento: «Archivar» solo donde el servidor lo acepta (A5) y el restaurado pide publicar de nuevo (D3)", async () => {
     const filas: Fila[] = [];
-    const b0: Banderas = { rutas: 2, carriers: 3, revisados: "todos", respuesta: "parcial", decision: "primario" };
-    for (const hasta of [0, 1, 2, 4, 6, 7, 8, 9, 10]) {
+    // Además de la base, cada decisión al llegar a «decidir» (rutas desiertas incluidas).
+    const casos: [Banderas, number][] = [];
+    const base: Banderas = { rutas: 2, carriers: 3, revisados: "todos", respuesta: "parcial", decision: "primario" };
+    for (const hasta of [0, 1, 2, 4, 6, 7, 8, 9, 10]) casos.push([base, hasta]);
+    for (const decision of ["primario_respaldo", "una_desierta", "todas_desiertas", "a_medias"] as Decision[])
+      for (const respuesta of ["todas", "parcial", "una_ruta"] as Respuesta[]) casos.push([{ ...base, respuesta, decision }, 9]);
+    for (const [b0, hasta] of casos) {
       for (const variante of ["archivado", "restaurado"] as const) {
         const { s } = await construir(b0, hasta, ANTES);
         const antes = await s.api.admin.detalle(s.id);
         const bloqueo = bloqueoArchivar(antes);
         let archivo: string | null = null;
         try { await s.api.admin.archivar(s.id); } catch (e) { archivo = error(e); }
-        const donde = `${variante}@${PASOS[hasta]}`;
+        const donde = `${variante}@${PASOS[hasta]} ${b0.respuesta}/${b0.decision}`;
         if (bloqueo && !archivo) { filas.push({ donde, problemas: [`la página no ofrece archivar («${bloqueo}») y el servidor sí archivó`] }); continue; }
         if (!bloqueo && archivo) { filas.push({ donde, problemas: [`la página ofrece archivar y el servidor responde ${archivo}`] }); continue; }
         if (archivo) continue;
