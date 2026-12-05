@@ -102,12 +102,16 @@ export function evaluar(escenario: Escenario, traza: Traza, contexto: Contexto):
   return { aprobado: hallazgos.length === 0, hallazgos };
 }
 
-/** Jose vio la vista previa si la respuesta de ese turno repite al menos un dato concreto de ella. */
+/** Jose vio la vista previa si la respuesta de ese turno repite datos concretos de ella: al menos dos
+ *  distintos cuando la vista tiene dos o más (uno solo si solo tiene uno). Es una heurística del
+ *  arnés; la vista completa la exige la skill y el informe guarda la respuesta para revisarla. */
 function mostroVista(previa: Llamada, respuesta: string): boolean {
   const vista = (previa.resultado as { structuredContent?: { vista_previa?: unknown } } | undefined)?.structuredContent?.vista_previa;
   const hojas = (x: unknown): string[] => typeof x === "string" || typeof x === "number" ? [String(x)] : Array.isArray(x) ? x.flatMap(hojas) : x && typeof x === "object" ? Object.values(x).flatMap(hojas) : [];
   const r = respuesta.toLowerCase();
-  return hojas(vista).map(v => v.trim().toLowerCase()).filter(v => v.length >= 4 && !/^[0-9a-f-]{32,}$/.test(v)).some(v => r.includes(v));
+  const datos = [...new Set(hojas(vista).map(v => v.trim().toLowerCase()).filter(v => v.length >= 4 && !/^[0-9a-f-]{32,}$/.test(v)))];
+  const vistos = datos.filter(v => r.includes(v)).length;
+  return datos.length > 0 && vistos >= Math.min(2, datos.length);
 }
 
 function tokenEvento(token: unknown): string | null {
