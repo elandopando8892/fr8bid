@@ -8,7 +8,9 @@ describe("contrato HTTP MCP", () => {
   it("resume las reglas de Procurement en las instrucciones", () => {
     expect(INSTRUCCIONES.length).toBeLessThanOrEqual(1500);
     expect(INSTRUCCIONES).toContain("frase_ok");
-    expect(INSTRUCCIONES).toContain("solicitar_aprobacion");
+    // «Por aprobar» solo cuando se pide: una rutina sin persona presente solo lee.
+    expect(INSTRUCCIONES).toMatch(/Sin una persona presente no confirmes nada y solo lee/);
+    expect(INSTRUCCIONES).toMatch(/solicitar_aprobacion únicamente si te piden/);
     expect(INSTRUCCIONES).toContain("HDships");
     expect(INSTRUCCIONES).toContain("RFx-1021-PRIMAPro");
     expect(INSTRUCCIONES).toContain("página del evento en Fr8Bid");
