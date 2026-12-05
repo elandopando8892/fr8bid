@@ -38,6 +38,7 @@ export const ACCION_RECORRIDO_COMPLETO = "Recorrido completo";
 export const porInvitar = (a: AvanceEvento) => a.sinInvitarRevisados ?? a.sinInvitar;
 export const sinRevisar = (a: AvanceEvento) => (a.sinInvitarRevisados === null ? 0 : Math.max(0, a.sinInvitar - a.sinInvitarRevisados));
 const cuentaContactos = (n: number) => `Revisar ${n} ${n === 1 ? "contacto" : "contactos"}`;
+const sinCarriersActivos = (a: AvanceEvento | null) => Boolean(a && a.invitados + a.sinInvitar === 0);
 export const esRevisarContactos = (accion: string) => /^Revisar \d+ contactos?$/.test(accion);
 
 export function siguiente(e: ResumenEvento, hoy?: string): Siguiente {
@@ -46,7 +47,7 @@ export function siguiente(e: ResumenEvento, hoy?: string): Siguiente {
     case "borrador": {
       // Rutas y carriers son del Operador, como en la página del evento (el Administrador también puede).
       if (!cuantasRutas(e)) return { accion: ACCION_AGREGAR_RUTAS, quien: "Operador" };
-      if (!e.participaciones) return { accion: ACCION_ELEGIR_CARRIERS, quien: "Operador" };
+      if (!e.participaciones || sinCarriersActivos(av)) return { accion: ACCION_ELEGIR_CARRIERS, quien: "Operador" };
       const plazo = plazoParaPublicar(e.plazo, hoy ?? hoyMexico());
       if (plazo) return { accion: plazo === "vencido" ? ACCION_CAMBIAR_PLAZO : ACCION_PONER_PLAZO, quien: "Administrador" };
       if (av) {
@@ -68,7 +69,8 @@ export function siguiente(e: ResumenEvento, hoy?: string): Siguiente {
       }
       if (urgencia) return { accion: e.ofertas ? (urgencia === "hoy" ? ACCION_CIERRA_HOY : "Cerrar a ofertas") : urgencia === "hoy" ? ACCION_INSISTIR : ACCION_SIN_OFERTAS, quien: "Administrador" };
       // Sin ningún carrier elegido lo que sigue es elegirlos (antes decía «Esperar ofertas»).
-      if (av && !e.participaciones) return { accion: ACCION_ELEGIR_CARRIERS, quien: "Operador" };
+      // invitation_count cuenta también las participaciones archivadas: con los campos nuevos manda el conteo de carriers activos.
+      if (av && (!e.participaciones || sinCarriersActivos(av))) return { accion: ACCION_ELEGIR_CARRIERS, quien: "Operador" };
       if (av) {
         if (porInvitar(av) > 0) return { accion: ACCION_ENVIAR_INVITACIONES, quien: "Administrador" };
         if (av.invitados === 0 && sinRevisar(av) > 0) return { accion: cuentaContactos(sinRevisar(av)), quien: "Administrador" };

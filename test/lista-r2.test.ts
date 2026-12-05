@@ -110,6 +110,13 @@ describe("R2 · abierto: la lista dice lo que dice la página", () => {
   it("sin ningún carrier elegido lo que sigue es elegirlos", () => {
     expect(siguiente(evento({ participaciones: 0, avance: avance() }), HOY)).toEqual({ accion: "Elegir carriers", quien: "Operador" });
   });
+  it("participaciones archivadas no cuentan como carriers: se decide con los carriers activos del listado", () => {
+    const soloArchivadas = { participaciones: 3, avance: avance() };
+    expect(siguiente(evento(soloArchivadas), HOY)).toEqual({ accion: "Elegir carriers", quien: "Operador" });
+    expect(siguiente(evento({ ...soloArchivadas, estado: "borrador" }), HOY)).toEqual({ accion: "Elegir carriers", quien: "Operador" });
+    // Sin los campos nuevos, la lista cuenta como antes.
+    expect(siguiente(evento({ participaciones: 3 }), HOY).accion).toBe("Esperar ofertas");
+  });
   it("cierra hoy sin ofertas: invitar o revisar sigue siendo el paso; con invitados, insistir", () => {
     const hoy = evento({ plazo: HOY });
     expect(siguiente({ ...hoy, avance: avance({ sinInvitar: 2, sinInvitarRevisados: 2 }) }, HOY).accion).toBe(ACCION_HOY_POR_INVITAR);
