@@ -68,9 +68,12 @@ export async function porAprobar(body: unknown, autorizacion: string | undefined
     const decidir = async (decision: Decision, extra: { nota?: string | null; resultado?: Record<string, unknown> } = {}) => {
       const r = await t("rateware-api", { action: "decide_fr8bid_pending_approval", id, expected_version: s.version, decision,
         ...(extra.nota ? { note: extra.nota } : {}), ...(extra.resultado ? { result: extra.resultado } : {}) });
+      // Registrada solo si Rateware devuelve ESTA solicitud, en el estado pedido y con otra versión.
+      const fila = r.status === 200 ? aSolicitud(r.body?.approval) : null;
+      const ok = !!fila && fila.id === id && fila.estado === decision && fila.version > s.version;
       log.decision = decision;
-      log.registrada = r.status === 200;
-      return r.status === 200 ? aSolicitud(r.body?.approval) : null;
+      log.registrada = ok;
+      return ok ? fila : null;
     };
 
     if (s.estado !== "pending") return mal(409, "YA_DECIDIDA", "Esta solicitud ya está cerrada.", { solicitud: s });
@@ -99,7 +102,8 @@ export async function porAprobar(body: unknown, autorizacion: string | undefined
       // Lo que se haría hoy ya no es lo que vio el agente: la solicitud vence y el agente vuelve a pedirla.
       if (s.huella && h !== s.huella) {
         const vencida = await decidir("expired", { nota: "Cambió desde que el agente la preparó (otra vista previa)." });
-        return { status: 200, body: { estado: "cambio", solicitud: vencida ?? s, vista_previa: r.vista_previa, mesa_url: r.mesa_url ?? null } };
+        if (!vencida) return mal(409, "NO_REGISTRADA", "Cambió desde que el agente la preparó, pero la bandeja no la pudo marcar vencida. Vuelve a abrirla.");
+        return { status: 200, body: { estado: "cambio", solicitud: vencida, vista_previa: r.vista_previa, mesa_url: r.mesa_url ?? null } };
       }
       return { status: 200, body: { estado: "vista_previa", solicitud: s, vista_previa: r.vista_previa, confirmacion_id: r.confirmacion_id, vence_en: r.vence_en, mesa_url: r.mesa_url ?? null } };
     }

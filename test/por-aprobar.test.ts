@@ -18,7 +18,7 @@ const fila = (x: Record<string, unknown> = {}) => ({
   expires_at: "2026-12-08T12:00:00Z", created_at: "2026-12-05T12:00:00Z", event_name: "O-I", event_rfx_id: "RFx09302601", ...x
 });
 
-function montar(opciones: { fila?: Record<string, unknown> | null; usuario?: Partial<{ id: string; email: string; roles: string[] }> | null; escribir?: (n: string, a: Record<string, unknown>) => Promise<Record<string, any>> } = {}) {
+function montar(opciones: { decide?: (b: Record<string, unknown>) => Record<string, unknown>; fila?: Record<string, unknown> | null; usuario?: Partial<{ id: string; email: string; roles: string[] }> | null; escribir?: (n: string, a: Record<string, unknown>) => Promise<Record<string, any>> } = {}) {
   const llamadas: Record<string, unknown>[] = [];
   const escribir = vi.fn(opciones.escribir ?? (async () => ({ estado: "vista_previa", vista_previa: { carriers: 3 }, confirmacion_id: token({ act: "intentos", ev: EV, h: H }), vence_en: "x" })));
   const ctx: Record<string, unknown>[] = [];
@@ -27,7 +27,7 @@ function montar(opciones: { fila?: Record<string, unknown> | null; usuario?: Par
     transporte: () => async (_s, body) => {
       llamadas.push(body);
       if (body.action === "list_fr8bid_pending_approvals") return { status: 200, body: { approvals: opciones.fila === null ? [] : [fila(opciones.fila)], has_more: false }, headers: {} };
-      if (body.action === "decide_fr8bid_pending_approval") return { status: 200, body: { approval: fila({ status: body.decision, effective_status: body.decision, version: 2 }) }, headers: {} };
+      if (body.action === "decide_fr8bid_pending_approval") return { status: 200, body: opciones.decide ? opciones.decide(body) : { approval: fila({ status: body.decision, effective_status: body.decision, version: 2 }) }, headers: {} };
       return { status: 500, body: {}, headers: {} };
     },
     aprobadores: ["sales@heymarksman.com"],
@@ -145,6 +145,23 @@ describe("porAprobar en la sesión del propietario", () => {
     const buena = montar({ fila: sinHuella, escribir: preparar });
     expect((await porAprobar({ paso: "aprobar", id: ID, version: 1, confirmacion_id: guardada }, AUT, buena.deps)).body.estado).toBe("approved");
     expect(buena.escribir).toHaveBeenCalledWith("preparar_cambio_evento", { event_id: EV, nuevo_plazo: "2026-12-20" });
+  });
+});
+
+describe("registro de la decisión", () => {
+  it("un 200 que no trae esta solicitud en el estado pedido no cuenta como registrado", async () => {
+    const t = token({ act: "intentos", ev: EV, h: H });
+    for (const decide of [() => ({ approval: fila({ status: "pending", effective_status: "pending", version: 2 }) }), () => ({ approval: fila({ id: EV, status: "approved", effective_status: "approved", version: 2 }) }), () => ({})]) {
+      const m = montar({ decide, escribir: async (n) => n === "confirmar" ? { estado: "aplicada" } : {} });
+      const r = await porAprobar({ paso: "aprobar", id: ID, version: 1, confirmacion_id: t }, AUT, m.deps);
+      expect(r.body.aviso).toMatch(/no registró/);
+    }
+  });
+
+  it("si no se pudo marcar vencida, no dice que venció", async () => {
+    const m = montar({ decide: () => ({}), escribir: async () => ({ estado: "vista_previa", vista_previa: {}, confirmacion_id: token({ act: "intentos", ev: EV, h: "b".repeat(64) }) }) });
+    const r = await porAprobar({ paso: "revisar", id: ID }, AUT, m.deps);
+    expect(r.body.codigo).toBe("NO_REGISTRADA");
   });
 });
 
