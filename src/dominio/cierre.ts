@@ -12,9 +12,15 @@ export function diaAnterior(hoy: string): string {
   return d.toISOString().slice(0, 10);
 }
 
+// Una fecha AAAA-MM-DD que existe (una nota editada a mano puede traer 2026-99-99).
+const fechaReal = (dia: string) => {
+  const d = new Date(`${dia}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === dia;
+};
+
 export function leerCierre(notas: unknown): { el: string; plazoOriginal: string | null } | null {
   const m = MARCA.exec(String(notas ?? ""));
-  if (!m) return null;
+  if (!m || !fechaReal(m[1]) || (m[2] !== "sin plazo" && !fechaReal(m[2]))) return null;
   return { el: m[1], plazoOriginal: m[2] === "sin plazo" ? null : m[2] };
 }
 

@@ -645,12 +645,13 @@ export async function manejar(
       if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
       if (String(lectura.body?.event?.status || "").toLowerCase() === "awarded")
         return error(409, "EVENTO_ADJUDICADO", MOTIVO_ARCHIVAR_ENTREGADO);
+      const lanes = rutasCompletas(lectura.body);
+      if (!lanes) return error(504, "SIN_RESPUESTA", "No se pudieron comprobar las rutas del evento. No se archivó.");
       // Con una ruta ya adjudicada (aún sin entregar) tampoco: la adjudicación quedaría huérfana.
-      const conAdjudicacion = ((lectura.body?.lanes || []) as any[]).some((l) => (l.invitations || []).some((v: any) => v?.award_role === "primary" || v?.award_role === "backup"));
-      if (conAdjudicacion)
+      if (lanes.some(rutaAdjudicadaCruda))
         return error(409, "EVENTO_CON_ADJUDICACION", MOTIVO_ARCHIVAR_ADJUDICADO);
       // Ni con una ruta desierta: restaurado quedaría sin salida (ver bloqueoArchivar).
-      if (((lectura.body?.lanes || []) as any[]).some(rutaDesiertaCruda))
+      if (lanes.some(rutaDesiertaCruda))
         return error(409, "EVENTO_CON_DESIERTAS", MOTIVO_ARCHIVAR_DESIERTA);
     }
   }
@@ -1004,13 +1005,22 @@ async function guardaRestaurar(body: Record<string, unknown>, patch: Record<stri
   if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
   if (String(lectura.body?.event?.status || "").toLowerCase() !== "archived") return error(409, "NO_ARCHIVADO", "Solo se restaura un evento archivado.");
   // Con rutas decididas, el borrador no podría mover su plazo ni publicarse (bloqueoRestaurar).
-  const lanes = (lectura.body?.lanes || []) as any[];
-  if (lanes.some((l) => rutaDesiertaCruda(l) || (l?.invitations || []).some((v: any) => v?.award_role === "primary" || v?.award_role === "backup")))
+  const lanes = rutasCompletas(lectura.body);
+  if (!lanes) return error(504, "SIN_RESPUESTA", "No se pudieron comprobar las rutas del evento. No se restauró.");
+  if (lanes.some((l) => rutaDesiertaCruda(l) || rutaAdjudicadaCruda(l)))
     return error(409, "RESTAURAR_CON_DECISIONES", MOTIVO_RESTAURAR_DECIDIDO);
   return null;
 }
 // Lo mismo que lee mapear.ts como ruta desierta.
 const rutaDesiertaCruda = (l: any) => Boolean(l?.no_award_reason || l?.no_award_at);
+const rutaAdjudicadaCruda = (l: any) => (l.invitations as any[]).some((v) => v?.award_role === "primary" || v?.award_role === "backup");
+// Archivar y restaurar deciden por las rutas: sin la lista de rutas, o sin la de
+// invitaciones de alguna, no se sabe si hay decisiones y se falla cerrado.
+function rutasCompletas(detalle: any): any[] | null {
+  const lanes = detalle?.lanes;
+  if (!Array.isArray(lanes) || lanes.some((l) => !l || typeof l !== "object" || !Array.isArray(l.invitations))) return null;
+  return lanes;
+}
 
 // Ruta desierta o reabierta: rutas de este evento, confirmación explícita, motivo al
 // declarar, y las mismas reglas que la página del evento (evento cerrado a ofertas,

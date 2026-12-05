@@ -262,3 +262,25 @@ describe("Codex ronda 3 · la fecha de cierre es la del cierre actual", () => {
     expect(cierreVigente(segunda, "2026-12-09")).toEqual({ el: "2026-12-10", plazoOriginal: "2026-12-20" });
   });
 });
+
+describe("Codex ronda 4 · fallar cerrado con datos incompletos", () => {
+  const archivar = { action: "archive_rfx_event", id: EV, confirmed: true, confirmation_action: "archive_rfx_event" };
+  const restaurar = { action: "update_rfx_event", event_id: EV, patch: { status: "draft" }, expected_status: "archived" };
+  it("sin la lista de rutas o de invitaciones no se archiva ni se restaura", async () => {
+    for (const lanes of [undefined, null, "x", [{ id: "l1" }], [{ id: "l1", invitations: null }]]) {
+      expect(await pasa(archivar, { event: { id: EV, status: "open", due_date: "2026-12-01" }, lanes })).toMatchObject({ status: 504, code: "SIN_RESPUESTA", escribio: false });
+      expect(await pasa(restaurar, { event: { id: EV, status: "archived", due_date: "2026-12-01" }, lanes })).toMatchObject({ status: 504, code: "SIN_RESPUESTA", escribio: false });
+    }
+    const completo = { lanes: [{ id: "l1", invitations: [] }] };
+    expect(await pasa(archivar, { event: { id: EV, status: "open", due_date: "2026-12-01" }, ...completo })).toMatchObject({ status: 200, escribio: true });
+    expect(await pasa(restaurar, { event: { id: EV, status: "archived", due_date: "2026-12-01" }, ...completo })).toMatchObject({ status: 200, escribio: true });
+  });
+  it("una marca de cierre con fechas que no existen se ignora sin romper la lista", () => {
+    expect(cierreVigente("[Fr8Bid] Cerrado a ofertas el 2026-99-99 · plazo original 2026-12-14", "2026-12-03")).toBeNull();
+    expect(cierreVigente("[Fr8Bid] Cerrado a ofertas el 2026-12-04 · plazo original 2026-02-30", "2026-12-03")).toBeNull();
+    const fila = { id: "x", rfx_id: "RFx-S", name: "[Sintético] Nota editada", customer: "[Sintético]", status: "open", due_date: "2026-12-03", bid_count: 0, invitation_count: 3, notes: "[Fr8Bid] Cerrado a ofertas el 2026-99-99 · plazo original sin plazo" };
+    expect(resumenes({ rows: [fila] }, HOY)[0].cierre).toBeNull();
+    // Cerrar con una marca dañada la reemplaza por la buena.
+    expect(notasConCierre(fila.notes, "2026-12-04", "2026-12-14")).toBe("[Fr8Bid] Cerrado a ofertas el 2026-12-04 · plazo original 2026-12-14");
+  });
+});

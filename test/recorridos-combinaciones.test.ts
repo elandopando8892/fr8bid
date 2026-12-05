@@ -13,6 +13,7 @@ import {
   ACCION_PONER_PLAZO,
   ACCION_PUBLICAR_DE_NUEVO,
   ACCION_SIN_OFERTAS,
+  ACCION_HOY_SIN_OFERTAS,
   ACCION_TODOS_DECLINARON,
   candadosAdjudicacion,
   plazoParaPublicar,
@@ -155,6 +156,9 @@ async function intentar(s: Estado, clave: string, rolClave: string, d: Detalle, 
     }
     if (r.siguiente.accion === ACCION_PUBLICAR_DE_NUEVO) { await api.publicar(s.id); return null; }
     if (r.siguiente.accion === ACCION_TODOS_DECLINARON) { await api.archivar(s.id); return null; }
+    // Solo lectura: «Cierra hoy sin ofertas» abre Seguimiento y Respuestas por correo;
+    // insistir manda correo y tiene sus propias pruebas. Cualquier otro paso sin caso falla.
+    if (r.siguiente.accion === ACCION_HOY_SIN_OFERTAS) return null;
     switch (r.siguiente.clave) {
       case "evento": await api.importarRutas(s.id, [{ origin_city: "Monterrey", destination_city: "Dallas", equipment: "Dry Van" }]); return null;
       case "carriers": await api.preseleccionar(d.rutas[0].id, [s.vend.A.id]); return null;
@@ -206,7 +210,7 @@ async function intentar(s: Estado, clave: string, rolClave: string, d: Detalle, 
         await api.enviarAvisos(s.id, av);
         return null;
       }
-      default: return null;
+      default: return `PASO SIN EJERCICIO ${String(r.siguiente.clave)} (${r.siguiente.accion})`;
     }
   } catch (e) {
     return e instanceof ErrorApi ? `${e.status} ${e.code}: ${e.message}` : `EXCEPCIÓN ${(e as Error).message}`;
