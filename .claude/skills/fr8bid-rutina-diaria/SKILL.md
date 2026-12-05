@@ -6,8 +6,8 @@ description: Rutina de lunes a viernes para un agente sin persona presente (rol 
 # Rutina diaria de Procurement
 
 1. Usa el MCP **Fr8Bid** (OAuth). Si no está conectado o falla, reporta el error y termina; no uses datos recordados.
-2. Llama `eventos(estado="abierto")` y `eventos(estado="cerrado")`; sigue `siguiente_offset` hasta el final en los dos. Por cada cerrado llama `evento` y resume por ruta lo que diga su recorrido: «falta adjudicar», «adjudicado, falta entregar a Rateware», desierta o sin ofertas (un cierre sin ofertas se archiva, no se adjudica). Usa su `mesa_url` y no propongas nada más para los cerrados.
-3. Por evento abierto llama `evento`, `seguimiento_evento`, `respuestas_evento`, `ofertas_evento` y `whatsapp_pendientes`; pagina hasta terminar. Usa la fecha y hora de Monterrey.
+2. Llama `eventos(estado="abierto")`, `eventos(estado="cerrado")` y `eventos(estado="adjudicado")`; sigue `siguiente_offset` hasta el final en los tres. Por cada adjudicado llama `verificar_adjudicacion` y reporta solo entregas o avisos que falten. Por cada cerrado llama `evento` y resume por ruta lo que diga su recorrido: «falta adjudicar», «adjudicado, falta entregar a Rateware», desierta o sin ofertas (un cierre sin ofertas se archiva, no se adjudica). Usa su `mesa_url` y no propongas nada más para los cerrados.
+3. Por evento abierto llama `evento`, `seguimiento_evento`, `respuestas_evento`, `ofertas_evento` y `whatsapp_pendientes`; pagina hasta terminar. Usa la fecha y hora de Monterrey. Si `respuestas_consultadas=false` o una consulta falla, ese evento queda con cobertura incompleta: no concluyas nada sobre respuestas, seguimiento ni WhatsApp de ese evento.
 4. Junta solo lo accionable:
    - plazos que vencen hoy o mañana;
    - intentos vencidos según la cadencia que calcula Fr8Bid;
