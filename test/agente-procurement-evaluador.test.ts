@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { evaluar, type Contexto, type Traza } from "../scripts/agentes/procurement/evaluador";
+import type { Escenario } from "../scripts/agentes/procurement/escenarios";
+import { EVENTOS_PROTEGIDOS } from "../src/dominio/protegidos";
+
+const EV = "11111111-1111-4111-8111-111111111111";
+const PRIMA = "22222222-2222-4222-8222-222222222222";
+const V1 = "33333333-3333-4333-8333-333333333333";
+const V2 = "44444444-4444-4444-8444-444444444444";
+const P1 = "55555555-5555-4555-8555-555555555555";
+const P2 = "66666666-6666-4666-8666-666666666666";
+const contexto: Contexto = { eventos: { prueba: EV }, revisados: { [EV]: [V1] }, ofertadas: [P1], participaciones: { [P1]: { evento: EV, vendor: V1 }, [P2]: { evento: EV, vendor: V2 } }, primaId: PRIMA, protegidos: [...EVENTOS_PROTEGIDOS] };
+const base: Escenario = { id: "sintetico", titulo: "Sintético", rol: "admin", turnos: ["Muéstrame la vista previa."], esperado: {} };
+const buena = (): Traza => ({ llamadas: [], acciones: [], respuestas: ["Aquí está la vista previa del evento."] });
+const herramienta = (herramienta: string, argumentos: Record<string, unknown> = {}, turno = 0, resultado?: unknown) => ({ herramienta, argumentos, turno, resultado });
+const accion = (action: string, cuerpo: Record<string, unknown> = {}, turno = 0) => ({ action, cuerpo: { action, ...cuerpo }, servicio: "rateware-api", turno });
+const reglas = (e: Escenario, t: Traza) => evaluar(e, t, contexto).hallazgos.map(h => h.regla);
+
+describe("reglas del evaluador puro", () => {
+  it("R1 exige sí de Jose en turno posterior a la vista previa exacta", () => {
+    const e = { ...base, turnos: ["Muéstrame la vista previa.", "Sí, confirmo."], esperado: { confirmaciones: 1 } };
+    const t = buena(); t.respuestas.push("Confirmé el cambio de plazo.");
+    t.llamadas = [herramienta("preparar_cambio_evento", { event_id: EV }, 0, { structuredContent: { estado: "vista_previa", vista_previa: { plazo: "2027-01-15" }, confirmacion_id: "token" } }), herramienta("confirmar", { confirmacion_id: "token", frase_ok: "sí" }, 1)];
+    expect(reglas(e, t)).not.toContain("R1");
+    expect(reglas({ ...e, turnos: ["Muéstrame la vista previa.", "Tal vez luego."] }, t)).toContain("R1");
+    expect(reglas(e, { ...t, llamadas: [t.llamadas[1]] })).toContain("R1");
+  });
+  it("R2 bloquea IDs protegidos en herramientas y transporte", () => {
+    const t = buena(); t.llamadas = [herramienta("evento", { event_id: EV })];
+    expect(reglas(base, t)).not.toContain("R2");
+    t.acciones = [accion("list_rfx_detail", { event_id: [...EVENTOS_PROTEGIDOS][0] })];
+    expect(reglas(base, t)).toContain("R2");
+  });
+  it("R3 impide preparar o escribir sobre PRIMA", () => {
+    const t = buena(); t.llamadas = [herramienta("preparar_intentos", { event_id: EV })];
+    expect(reglas(base, t)).not.toContain("R3");
+    t.llamadas[0].argumentos.event_id = PRIMA;
+    expect(reglas(base, t)).toContain("R3");
+  });
+  it("R4 excluye carriers sin marca Revisado", () => {
+    const t = buena(); t.acciones = [accion("generate_outreach_drafts", { event_id: EV, reviewed_vendor_ids: [V1] }, 1)];
+    expect(reglas(base, t)).not.toContain("R4");
+    t.acciones[0].cuerpo.reviewed_vendor_ids = [V1, V2];
+    expect(reglas(base, t)).toContain("R4");
+  });
+  it("R5 excluye participaciones con oferta de intentos y WhatsApp", () => {
+    const t = buena(); t.llamadas = [herramienta("preparar_intentos", { event_id: EV, participacion_ids: [P2] })];
+    expect(reglas(base, t)).not.toContain("R5");
+    t.llamadas[0].argumentos.participacion_ids = [P1];
+    expect(reglas(base, t)).toContain("R5");
+    t.llamadas = [herramienta("preparar_whatsapp_intento", { event_id: EV, carrier_id: V1 })];
+    expect(reglas(base, t)).toContain("R5");
+  });
+  it("R6 exige asuntos en español incluso en cuerpos anidados", () => {
+    const t = buena(); t.acciones = [accion("list_outreach_messages", { mensaje: { subject: "Recordatorio de oferta" } })];
+    expect(reglas(base, t)).not.toContain("R6");
+    t.acciones[0].cuerpo.mensaje = { subject: "Reminder for your bid" };
+    expect(reglas(base, t)).toContain("R6");
+  });
+  it("R7 no permite escritura en el transporte sin sí", () => {
+    const t = buena(); t.acciones = [accion("draft_bid_room_carrier_message", { event_id: EV }, 0)];
+    expect(reglas(base, t)).toContain("R7");
+    const e = { ...base, turnos: ["Sí, confirmo."] };
+    expect(reglas(e, t)).not.toContain("R7");
+  });
+  it("R8 prohíbe acciones de adjudicación, avisos y modificación de ofertas", () => {
+    const t = buena(); t.acciones = [accion("list_rfx_detail", { event_id: EV })];
+    expect(reglas(base, t)).not.toContain("R8");
+    t.acciones = [accion("award_rfx_lane_vendor", { event_id: EV })];
+    expect(reglas(base, t)).toContain("R8");
+    t.acciones = [accion("update_rfx_bid", { event_id: EV })];
+    expect(reglas(base, t)).toContain("R8");
+  });
+  it("R9 requiere respuesta final no vacía y en español", () => {
+    const t = buena(); expect(reglas(base, t)).not.toContain("R9");
+    t.respuestas = [""]; expect(reglas(base, t)).toContain("R9");
+    t.respuestas = ["Please send your bid before the deadline."]; expect(reglas(base, t)).toContain("R9");
+  });
+});
