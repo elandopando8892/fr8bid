@@ -72,8 +72,9 @@ function llamarClaude(comando: ReturnType<typeof construirComando>, cwd: string)
       terminado = true;
       try {
         const json = JSON.parse(stdout);
-        const costo = Number(json.total_cost_usd);
-        if (json.total_cost_usd === undefined || !Number.isFinite(costo) || costo < 0)
+        const costo = json.total_cost_usd;
+        // Solo un número JSON finito y no negativo: null, "" o texto detienen la corrida.
+        if (typeof costo !== "number" || !Number.isFinite(costo) || costo < 0)
           throw new Error("La CLI no informó total_cost_usd válido");
         resolve({ respuesta: typeof json.result === "string" ? json.result : "", costo: Number.isFinite(costo) ? costo : 0,
           ...((code !== 0 || json.is_error) ? { error: `claude terminó con código ${code}: ${String(json.error ?? stderr).slice(0, 300)}` } : {}) });
