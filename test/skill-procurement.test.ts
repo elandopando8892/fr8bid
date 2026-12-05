@@ -30,6 +30,7 @@ describe("skills del rol de Procurement", () => {
     expect(texto).not.toContain("preparar_");
     expect(texto).not.toContain("confirmar(");
     expect(texto).toMatch(/Solo lectura/);
+    expect(texto).toMatch(/no prueba que estén todos los eventos/);
     for (const estado of ["abierto", "cerrado", "adjudicado"]) expect(texto, estado).toContain(`eventos(estado="${estado}")`);
     expect(texto).toContain("`verificar_adjudicacion`");
     expect(texto).toMatch(/`respuestas_consultadas=false`.*cobertura incompleta/);
