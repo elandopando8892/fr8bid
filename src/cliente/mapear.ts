@@ -23,6 +23,7 @@ import type {
   Participacion,
   Recibo,
   RespuestaCarrier,
+  AvanceEvento,
   ResumenEvento,
   RubroEstado,
   Ruta
@@ -358,6 +359,27 @@ export function filasListado(crudo: Fila, anterior: "events" | "messages"): Fila
   return filas;
 }
 
+// Campos nuevos del listado de Rateware (rateware #253). Si falta alguno, el
+// listado es el de antes: la lista no inventa ceros (null = «no se sabe»).
+const numeroONull = (x: unknown): number | null => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : null);
+export function avanceDelListado(e: Fila): AvanceEvento | null {
+  const declinaron = numeroONull(e.declined_count);
+  const sinResponder = numeroONull(e.pending_response_count);
+  const invitados = numeroONull(e.invited_carrier_count);
+  const sinInvitar = numeroONull(e.uninvited_carrier_count);
+  if (declinaron === null || sinResponder === null || invitados === null || sinInvitar === null || typeof e.can_close !== "boolean") return null;
+  return {
+    declinaron,
+    sinResponder,
+    puedeCerrar: e.can_close,
+    invitados,
+    sinInvitar,
+    sinInvitarRevisados: numeroONull(e.uninvited_reviewed_carrier_count),
+    entregado: typeof e.handoff_confirmed === "boolean" ? e.handoff_confirmed : null,
+    avisosPendientes: numeroONull(e.award_notice_pending_count)
+  };
+}
+
 export function resumenes(crudo: Fila, hoy: string = hoyMexico()): ResumenEvento[] {
   // rateware-api devuelve `rows`; sin `lanes_preview`, solo `lane_count`.
   return filasListado(crudo, "events")
@@ -374,6 +396,7 @@ export function resumenes(crudo: Fila, hoy: string = hoyMexico()): ResumenEvento
       numRutas: Number(e.lane_count ?? (Array.isArray(e.lanes_preview) ? e.lanes_preview.length : 0)) || 0,
       ofertas: Number(e.bid_count || 0),
       participaciones: Number(e.invitation_count || 0),
-      cierre: estadoEvento(e, hoy) === "cerrado" ? cierreVigente(e.notes, e.due_date) : null
+      cierre: estadoEvento(e, hoy) === "cerrado" ? cierreVigente(e.notes, e.due_date) : null,
+      avance: avanceDelListado(e)
     }));
 }

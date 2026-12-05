@@ -17,6 +17,7 @@ import {
   sameRequirement
 } from "../dominio/condiciones-r1.js";
 import { coincideRetiroVisto, UUID_RATEWARE } from "../dominio/operacion.js";
+import { aviso } from "../cliente/mapear.js";
 import {
   acceptedCommercialModels,
   acceptedCommercialModelsChangeDenial,
@@ -253,7 +254,8 @@ export class RatewareSimulado {
           lane_count: this.lanes.filter((l) => l.rfx_event_id === e.id).length,
           invitation_count: this.laneVendors.filter((lv) => lv.rfx_event_id === e.id).length,
           bid_count: this.laneVendors.filter((lv) => lv.rfx_event_id === e.id && lv.bid_rate !== null).length,
-          lanes_preview: this.lanes.filter((l) => l.rfx_event_id === e.id).map((l) => `${l.origin_city} → ${l.destination_city} · ${l.equipment}`)
+          lanes_preview: this.lanes.filter((l) => l.rfx_event_id === e.id).map((l) => `${l.origin_city} → ${l.destination_city} · ${l.equipment}`),
+          ...(this.sinCamposDeAvance ? {} : this.avanceDelListado(e))
         }));
         return ok({ rows: events });
       }
@@ -1473,6 +1475,45 @@ export class RatewareSimulado {
     this.mensajes.push(m);
     this.bitacorar("sistema", "outreach.draft", "outreach_messages", m.id, null, "drafted", { notice_type: "rfx_invitation" });
     return m;
+  }
+
+  // Como los campos nuevos de list_rfx_events (rateware #253): conteos por carrier y por
+  // participación, sin tratar lo desconocido como cero.
+  sinCamposDeAvance = false;
+  private avanceDelListado(event: Fila): Fila {
+    const filas = this.laneVendors.filter((lv) => lv.rfx_event_id === event.id && lv.invitation_status !== "archived");
+    const sinEnviar = (lv: Fila) => ["drafted", "shortlisted"].includes(lv.invitation_status);
+    const declino = (lv: Fila) => ["declined", "withdrawn"].includes(lv.invitation_status);
+    const conOferta = (lv: Fila) => lv.bid_rate !== null && lv.bid_rate !== undefined;
+    const carriers = (xs: Fila[]) => new Set(xs.map((lv) => lv.vendor_id));
+    const invitados = carriers(filas.filter((lv) => !sinEnviar(lv)));
+    const sinInvitar = [...carriers(filas.filter(sinEnviar))].filter((v) => !invitados.has(v));
+    // La marca vigente de cada carrier es la última por fecha, como revisionesVigentes.
+    const vigente = new Map<string, Fila>();
+    for (const r of this.revisionesCarrier.filter((x) => x.rfx_event_id === event.id).sort((a, b) => String(a.reviewed_at).localeCompare(String(b.reviewed_at)))) vigente.set(r.vendor_id, r);
+    const revisados = sinInvitar.filter((v) => vigente.get(v)?.reviewed === true);
+    const pendientes = filas.filter((lv) => !sinEnviar(lv) && !declino(lv) && !conOferta(lv)).length;
+    const entregado = event.status === "awarded";
+    // Aceptado = lo que la página llama «aceptado» (aviso() de mapear): sin rebote, fallo, supresión ni estado incierto.
+    const aceptadoMsg = (m: Fila) => aviso(m).estado === "aceptado";
+    const avisos = this.mensajes.filter((m) => m.rfx_event_id === event.id && m.metadata?.notice_type === "rfx_award_closeout");
+    const aceptado = (lv: Fila) => avisos.some((m) => (m.metadata.rfx_lane_vendor_ids || []).includes(lv.id) && aceptadoMsg(m));
+    const primarios = filas.filter((lv) => lv.award_role === "primary");
+    // Todas las rutas desiertas: no hay primarios; cuentan los avisos sin aceptar o, sin avisos, los carriers que ofertaron.
+    const pendientesAviso = !entregado ? 0
+      : primarios.length ? primarios.filter((lv) => !aceptado(lv)).length
+      : avisos.length ? avisos.filter((m) => !aceptadoMsg(m)).length
+      : carriers(filas.filter(conOferta)).size;
+    return {
+      declined_count: filas.filter(declino).length,
+      pending_response_count: pendientes,
+      can_close: revisados.length === 0 && invitados.size > 0 && pendientes === 0 && filas.some(conOferta),
+      invited_carrier_count: invitados.size,
+      uninvited_carrier_count: sinInvitar.length,
+      uninvited_reviewed_carrier_count: revisados.length,
+      handoff_confirmed: entregado,
+      award_notice_pending_count: pendientesAviso
+    };
   }
 
   private avisoAdjudicacion(event: Fila, grupo: Fila[]): Fila {

@@ -1,10 +1,10 @@
 // Inicio del equipo, como «Hoy» de Fr8Growth: un siguiente paso grande, lo
 // demás que te espera y lo que está en manos de los carriers.
-import { ACCION_CAMBIAR_PLAZO, ACCION_PONER_PLAZO, ACCION_PUBLICAR_E_INVITAR, ACCION_SIN_OFERTAS, hoyMexico, urgenciaDePlazo } from "../dominio/recorrido";
+import { ACCION_CAMBIAR_PLAZO, ACCION_PONER_PLAZO, ACCION_PUBLICAR_DE_NUEVO, ACCION_HOY_POR_INVITAR, ACCION_HOY_REVISAR, ACCION_PUBLICAR_E_INVITAR, ACCION_SIN_OFERTAS, ACCION_TODOS_DECLINARON, hoyMexico, urgenciaDePlazo } from "../dominio/recorrido";
 import type { ResumenEvento } from "../dominio/tipos";
 import { Desactualizado, EstadoVista, fecha, ir, Liga, plural, Prueba } from "./comun";
 import { useEventosCompartidos, useReleerAlVolver } from "./Eventos";
-import { ACCION_AGREGAR_RUTAS, ACCION_CIERRA_HOY, ACCION_ELEGIR_CARRIERS, ACCION_INSISTIR, ACCION_INVITAR_URGENTE, cuantasRutas, folioCorto, grupoDe, nombreEvento, porUrgenciaEn, resumenRutas, shipperAparte, siguiente } from "./eventosVista";
+import { ACCION_AGREGAR_RUTAS, ACCION_CIERRA_HOY, ACCION_ELEGIR_CARRIERS, ACCION_ENVIAR_INVITACIONES, ACCION_INSISTIR, ACCION_INVITAR_URGENTE, cuantasRutas, esRevisarContactos, folioCorto, grupoDe, nombreEvento, porUrgenciaEn, resumenRutas, shipperAparte, siguiente } from "./eventosVista";
 import * as I from "./Iconos";
 import { useSesion } from "./sesion";
 import { useBandeja } from "./Respuestas";
@@ -104,11 +104,19 @@ const detalleRutas = (e: ResumenEvento) => {
 function porQue(e: ResumenEvento, hoy: string): string {
   const s = siguiente(e, hoy).accion;
   if (s === ACCION_CIERRA_HOY) return `Cierra hoy con ${plural(e.ofertas, "oferta")}. Compara por ruta y cierra a ofertas para adjudicar.`;
+  if (s === ACCION_HOY_POR_INVITAR) return "Cierra hoy, nadie ha ofertado y todavía hay carriers por invitar. Abre el evento para enviar las invitaciones.";
+  if (s === ACCION_HOY_REVISAR) return "Cierra hoy y los carriers elegidos no están revisados, así que no se invitan. Revisa sus contactos.";
   if (s === ACCION_INVITAR_URGENTE) return "Cierra hoy y no hay ningún carrier invitado. En la página del evento ves si falta elegirlos o enviar las invitaciones.";
   if (s === ACCION_INSISTIR) return "Cierra hoy y no ha llegado ninguna oferta. Abre el evento para ver qué falta: invitar, revisar contactos, insistir o capturar una respuesta por correo.";
   if (s === ACCION_SIN_OFERTAS) return "Cerró sin ofertas: no hay nada que adjudicar ni entregar. Archívalo para sacarlo de tu lista.";
   if (s === "Adjudicar y entregar") return `Cerrado a ofertas con ${plural(e.ofertas, "oferta")}. Elige primario y respaldo por ruta y entrégalo a Rateware.`;
-  if (s === "Cerrar a ofertas") return `Ya llegaron todas las ofertas (${e.ofertas} de ${e.participaciones} invitaciones por ruta). Puedes cerrar antes del plazo.`;
+  if (s === "Cerrar a ofertas") return e.avance
+    ? `Ya respondieron todos los carriers invitados (${plural(e.ofertas, "oferta")}). Puedes cerrar antes del plazo.`
+    : `Ya llegaron todas las ofertas (${e.ofertas} de ${e.participaciones} invitaciones por ruta). Puedes cerrar antes del plazo.`;
+  if (s === ACCION_ENVIAR_INVITACIONES) return "Hay carriers elegidos que todavía no reciben la invitación. Abre el evento para revisar y enviarla.";
+  if (esRevisarContactos(s)) return "Hay carriers elegidos sin revisar: revisa sus contactos para poder invitarlos.";
+  if (s === ACCION_TODOS_DECLINARON) return "Todos los carriers invitados declinaron y no llegó ninguna oferta. Suma carriers o archiva el evento.";
+  if (s === ACCION_PUBLICAR_DE_NUEVO) return "Restaurado con invitaciones ya enviadas: los carriers no pueden ofertar hasta publicarlo de nuevo.";
   if (s === "Avisar a los carriers") return "Entregado a Rateware. Falta aprobar los avisos a los carriers.";
   if (s === ACCION_PUBLICAR_E_INVITAR) return `Sigue en borrador; el plazo es el ${fecha(e.plazo)}. Los carriers no pueden ofertar hasta publicarlo.`;
   if (s === ACCION_CAMBIAR_PLAZO) return `Sigue en borrador y su plazo (${fecha(e.plazo)}) ya pasó: muévelo antes de publicarlo.`;
