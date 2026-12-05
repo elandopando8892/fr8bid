@@ -667,6 +667,10 @@ export class MesaApi {
   async cerrarAOfertas(eventId: string) {
     const actual = await this.rw({ action: "list_rfx_detail", event_id: eventId });
     const e = actual?.event || {};
+    // Ya cerrado a ofertas (otra pestaña, un reintento al día siguiente): no se vuelve
+    // a mover el plazo, que dejaría la marca de cierre sin coincidir con él.
+    const plazo = typeof e.due_date === "string" ? e.due_date.slice(0, 10) : null;
+    if (plazo && plazo < this.hoy()) return { ok: true, ya_cerrado: true };
     const notes = notasConCierre(e.notes, this.hoy(), e.due_date || null);
     return this.rw({ action: "update_rfx_event", event_id: eventId, patch: { due_date: diaAnterior(this.hoy()), notes } });
   }

@@ -49,9 +49,10 @@ export function useEventos(activo = true) {
   return { carga, leer, refrescar };
 }
 
-// Al volver a Hoy o Eventos se relee sin «Cargando…» si la lectura ya tiene un
-// rato: otra persona o el chat pudo cambiar algo (A3).
-export const RELEER_AL_VOLVER_MS = 30_000;
+// Al volver a Hoy o Eventos se relee sin «Cargando…»: otra persona, el chat o
+// una pantalla de Bidware pudo cambiar algo (A3). Solo se salta si la lectura es
+// de hace unos segundos (la que acaba de hacer una acción del evento).
+export const RELEER_AL_VOLVER_MS = 3_000;
 export function useReleerAlVolver({ carga, refrescar }: LecturaEventos) {
   const leidoEn = carga.tipo === "ok" ? carga.leidoEn : null;
   useEffect(() => {
