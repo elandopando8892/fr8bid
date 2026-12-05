@@ -71,10 +71,14 @@ export function crearAprobaciones(lectura: Transporte, escritura?: Transporte, c
     const r = await escritura("rateware-api", { action: "create_fr8bid_pending_approval", event_id: eventId,
       tool: herramienta, args: argumentos, reason: motivo, request_key: requestKey,
       preview, ...(previewHash ? { preview_hash: previewHash } : {}), client: ctx.clientId });
+    const incierta = (codigo: string) => ({ estado: "incierta", escrito: null, codigo, request_key: requestKey,
+      instruccion: "No se sabe si quedó en Por aprobar. Consulta por_aprobar o repite la misma solicitud con esta clave: no se duplica." });
+    if (r.status >= 400 && r.status < 500) throw rechazar(codigoRateware(r.body, r.status), "No se pudo dejar la solicitud en Por aprobar.", r.status);
+    if (r.status >= 500 || r.body?.incierta === true) return incierta(codigoRateware(r.body, r.status));
     if (r.status < 200 || r.status >= 300) throw rechazar(codigoRateware(r.body, r.status), "No se pudo dejar la solicitud en Por aprobar.", r.status);
     const approval = r.body?.approval;
-    if (typeof approval?.id !== "string" || !approval.id || typeof approval.expires_at !== "string" || typeof r.body?.already !== "boolean")
-      throw rechazar("RESPUESTA_INVALIDA", "Rateware no confirmó la solicitud.", 502);
+    if (typeof approval?.id !== "string" || !approval.id || typeof approval.expires_at !== "string" || !approval.expires_at || typeof r.body?.already !== "boolean")
+      return incierta("RESPUESTA_INVALIDA");
     return { estado: "solicitada", escrito: true, id: approval.id, ya_existia: r.body.already,
       vence_en: approval.expires_at, liga: LIGA_POR_APROBAR, que_hace: QUE_HACE[herramienta],
       ...(!puedePreparar ? { vista_previa: null, aviso: "Tu rol no permite preparar esta acción; el propietario la revisará sin vista previa." } : {}),

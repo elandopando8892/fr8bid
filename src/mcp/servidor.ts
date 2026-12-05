@@ -44,7 +44,7 @@ export function crearServidor(t: Transporte, rol: Rol, ahora?: () => Date, escri
     }, async (args: Record<string, unknown>) => {
       try {
         const result = await ejecutar(nombre, args);
-        return { ...(result.estado === "rechazada" ? { isError: true } : {}), content: [{ type: "text" as const, text: JSON.stringify(result) }], structuredContent: result };
+        return { ...(result.estado === "rechazada" || result.estado === "incierta" ? { isError: true } : {}), content: [{ type: "text" as const, text: JSON.stringify(result) }], structuredContent: result };
       } catch (e) {
         const codigo = e instanceof Rechazo ? e.codigo : e instanceof z.ZodError ? "ARGUMENTOS" : "NO_COMPLETADO";
         const result = { estado: "rechazada", escrito: false, codigo,
