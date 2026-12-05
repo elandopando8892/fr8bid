@@ -7,6 +7,7 @@ import type { Rol } from "../dominio/tipos.js";
 import { ErrorApi } from "../cliente/api.js";
 import { ACTOS_CONTACTOS, actoDe, crearContactos, herramientasContactos, type TransporteContactos } from "./contactos.js";
 import { ACTOS_LISTAS, crearListas, herramientasListas } from "./listas.js";
+import { crearAprobaciones, herramientasAprobaciones } from "./aprobaciones.js";
 
 /** Escrituras: transporte de escritura propio (ESCRITURAS_MCP) y la identidad OAuth de la sesión. */
 export type OpcionesEscritura = Omit<ContextoEscrituras, "rol" | "ahora"> & { t: Transporte; tc?: TransporteContactos; tl?: Transporte };
@@ -35,11 +36,30 @@ export function crearServidor(t: Transporte, rol: Rol, ahora?: () => Date, escri
       }
     });
   }
+  const registrarAprobacion = (nombre: keyof typeof herramientasAprobaciones, ejecutar: ReturnType<typeof crearAprobaciones>) => {
+    const h = herramientasAprobaciones[nombre];
+    servidor.registerTool(nombre, {
+      description: h.descripcion, inputSchema: h.schema.shape,
+      annotations: { readOnlyHint: nombre === "por_aprobar", destructiveHint: false, idempotentHint: true, openWorldHint: true }
+    }, async (args: Record<string, unknown>) => {
+      try {
+        const result = await ejecutar(nombre, args);
+        return { ...(result.estado === "rechazada" ? { isError: true } : {}), content: [{ type: "text" as const, text: JSON.stringify(result) }], structuredContent: result };
+      } catch (e) {
+        const codigo = e instanceof Rechazo ? e.codigo : e instanceof z.ZodError ? "ARGUMENTOS" : "NO_COMPLETADO";
+        const result = { estado: "rechazada", escrito: false, codigo,
+          mensaje: e instanceof Rechazo ? e.message : "No se pudo completar. Revisa los parámetros o la sesión." };
+        return { isError: true, content: [{ type: "text" as const, text: `${codigo}: ${result.mensaje}` }], structuredContent: result };
+      }
+    });
+  };
+  registrarAprobacion("por_aprobar", crearAprobaciones(t));
   // preparar_* y confirmar solo para Operador/Administrador; el rol se vuelve a
   // comprobar al preparar y al confirmar (según la acción).
   if (escrituras && rol !== "viewer") {
     const { t: te, tc, tl, ...identidad } = escrituras;
     const escribir = crearEscrituras(te, { ...identidad, rol, ahora });
+    registrarAprobacion("solicitar_aprobacion", crearAprobaciones(t, te, { ...identidad, rol, ahora }));
     // Contactos (carrier-contacts-api por /api/contactos-empresa) y listas (vendor_segments por
     // /api/rateware). confirmar se enruta por el acto del confirmacion_id; cada módulo verifica
     // firma, sesión, rol y propietario completos.
