@@ -4,10 +4,11 @@ import { herramientas } from "../src/mcp/lecturas";
 import { herramientasEscritura } from "../src/mcp/escrituras";
 import { herramientasContactos } from "../src/mcp/contactos";
 import { herramientasListas } from "../src/mcp/listas";
+import { herramientasAprobaciones } from "../src/mcp/aprobaciones";
 
 // Los skills operativos de Fr8Bid se apoyan en el MCP: cada llamada que nombran
 // (`herramienta(`) debe existir, y el vocabulario es el que reconoce Jose.
-const catalogo = new Set([herramientas, herramientasEscritura, herramientasContactos, herramientasListas].flatMap(Object.keys));
+const catalogo = new Set([herramientas, herramientasEscritura, herramientasContactos, herramientasListas, herramientasAprobaciones].flatMap(Object.keys));
 const skills = readdirSync(".claude/skills").filter(n => n.startsWith("fr8bid-"));
 
 describe("skills de Fr8Bid", () => {
