@@ -84,11 +84,10 @@ export async function sembrarDemo(base = crearSimulado(), f: FechasDemo = FECHAS
 // Para la vista local: además del evento de D5, un segundo evento en borrador
 // con varias rutas y una docena de carriers, como O-I, para ver Hoy, Eventos
 // y la invitación con volumen real. Las pruebas usan solo sembrarDemo().
-export async function sembrarDemoAmplia() {
+export async function sembrarDemoAmplia(base = crearSimulado()) {
   // El evento de D5 cierra ayer: sus ofertas se capturan una semana «antes» del
   // plazo para que la vista local muestre comparar y adjudicar con datos. Las
   // demás fechas salen de hoy (E1): nada de la demo nace vencido.
-  const base = crearSimulado();
   const reloj = base.sim.hoy;
   const f = fechasDesde(reloj());
   base.sim.hoy = () => sumarDias(reloj(), -7);
