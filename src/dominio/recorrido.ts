@@ -539,11 +539,17 @@ export const ACCION_ARCHIVADO = "Archivado";
 // salida desde la página (revisión general 4-dic, A1 y C1): primero se mueve el
 // plazo. Las fechas son AAAA-MM-DD de Ciudad de México, como en mapear.ts.
 export type MotivoPlazoPublicar = "sin_plazo" | "vencido";
+// El plazo leído de Rateware puede traer hora; el que se escribe es solo la fecha (esFecha).
 export function plazoParaPublicar(plazo: unknown, hoy: string): MotivoPlazoPublicar | null {
   const dia = typeof plazo === "string" ? plazo.trim().slice(0, 10) : "";
-  const f = /^\d{4}-\d{2}-\d{2}$/.test(dia) ? new Date(`${dia}T12:00:00Z`) : null;
-  if (!f || Number.isNaN(f.getTime()) || f.toISOString().slice(0, 10) !== dia) return "sin_plazo";
+  if (!esFecha(dia)) return "sin_plazo";
   return dia < hoy ? "vencido" : null;
+}
+// AAAA-MM-DD completo y que existe en el calendario (nada de 2026-02-30 ni «2026-12-11basura»).
+export function esFecha(dia: unknown): dia is string {
+  if (typeof dia !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dia)) return false;
+  const f = new Date(`${dia}T12:00:00Z`);
+  return !Number.isNaN(f.getTime()) && f.toISOString().slice(0, 10) === dia;
 }
 export const TEXTO_PLAZO_PUBLICAR: Record<MotivoPlazoPublicar, string> = {
   sin_plazo: "El evento no tiene plazo: ponle uno con «Poner plazo» antes de publicarlo. Sin plazo nunca cierra solo.",

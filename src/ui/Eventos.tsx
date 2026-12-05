@@ -171,7 +171,7 @@ export function Eventos() {
             const hoyAccion = esAdmin ? hoy : undefined;
             const sig = siguiente(e, hoyAccion);
             const urgente = urgenciaDePlazo(e.estado, e.plazo, hoy);
-            const tuyo = sig.quien === "Administrador" && esAdmin;
+            const tuyo = (sig.quien === "Administrador" || sig.quien === "Operador") && esAdmin;
             const etapa = etapaDe(e, hoy);
             const n = cuantasRutas(e);
             const rutas = resumenRutas(e.rutas);

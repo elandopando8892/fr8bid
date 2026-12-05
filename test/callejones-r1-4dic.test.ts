@@ -16,7 +16,7 @@ import {
 } from "../src/dominio/recorrido";
 import { bloqueoArchivar, bloqueoPublicar, MOTIVO_ARCHIVAR_ADJUDICADO } from "../src/dominio/acciones-mesa";
 import { resumenes } from "../src/cliente/mapear";
-import { avisoSiguiente, grupoDe } from "../src/ui/eventosVista";
+import { avisoSiguiente, grupoDe, siguiente } from "../src/ui/eventosVista";
 import type { Detalle } from "../src/dominio/tipos";
 
 const EV = "11111111-1111-4111-8111-111111111111";
@@ -57,7 +57,13 @@ describe("A1 y C1 · el servidor no publica sin plazo vigente", () => {
   it("si la misma escritura trae plazo, manda ese", async () => {
     expect(await pasa(publicar({ due_date: "2026-12-11" }), borrador("2026-12-01"))).toMatchObject({ status: 200, escribio: true });
     expect(await pasa(publicar({ due_date: "2026-12-01" }), borrador("2026-12-11"))).toMatchObject({ code: "PLAZO_VENCIDO", escribio: false });
-    expect(await pasa(publicar({ due_date: null }), borrador("2026-12-11"))).toMatchObject({ code: "SIN_PLAZO", escribio: false });
+
+  });
+  it("el plazo que se escribe es una fecha completa (revisión de Codex)", async () => {
+    for (const due_date of ["2026-12-11basura", "2026-12-11T00:00:00Z", "11/12/2026", null, 20261211])
+      expect(await pasa(publicar({ due_date }), borrador("2026-12-11")), String(due_date)).toMatchObject({ status: 400, code: "PLAZO_INVALIDO", escribio: false });
+    // También al cerrar a ofertas (plazo a ayer y nota), aunque no publique.
+    expect(await pasa({ action: "update_rfx_event", event_id: EV, patch: { due_date: "2026-12-03x" } }, borrador("2026-12-11"))).toMatchObject({ code: "PLAZO_INVALIDO", escribio: false });
   });
   it("la regla es la misma para la página", () => {
     expect(plazoParaPublicar("2026-12-03", HOY)).toBe("vencido");
@@ -176,6 +182,13 @@ describe("B5 y B6 · listas", () => {
     expect(e.cierre).toEqual({ el: "2026-12-04", plazoOriginal: "2026-12-14" });
     const [sinNota] = resumenes({ rows: [{ ...fila, notes: null }] }, HOY);
     expect(sinNota.cierre).toBeNull();
+  });
+  it("rutas y carriers de un borrador son del Operador, como en la página; el Administrador también los ve en «Te toca»", () => {
+    const base = { id: "e", folio: "RFx-1", nombre: "[Sintético] Borrador", shipper: "[Sintético]", estado: "borrador" as const, plazo: "2026-12-11", prueba: false, rutas: [], ofertas: 0, participaciones: 0 };
+    expect(siguiente(base, HOY)).toEqual({ accion: "Agregar rutas", quien: "Operador" });
+    expect(siguiente({ ...base, numRutas: 2 }, HOY)).toEqual({ accion: "Elegir carriers", quien: "Operador" });
+    expect(grupoDe(base, HOY, true)).toBe("te_toca");
+    expect(siguiente({ ...base, numRutas: 2, participaciones: 3 }, HOY)).toEqual({ accion: ACCION_PUBLICAR_E_INVITAR, quien: "Administrador" });
   });
   it("archivado va a «Archivados», aunque sea de prueba", () => {
     const base = { id: "e", folio: "RFx-1", nombre: "[Sintético] PRUEBA", shipper: "[Sintético]", plazo: HOY, rutas: [], ofertas: 0, participaciones: 0 };

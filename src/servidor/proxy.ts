@@ -18,7 +18,7 @@ import { bloqueoCambioPlazo, bloqueoDesierta, bloqueoReabrirRuta, MOTIVO_ARCHIVA
 import { textoModelosAceptados } from "../dominio/modelo.js";
 import { huellaPropuesta, lanesParaRateware, propuestaDelEvento, rutasDelEvento, textoFaltan } from "../dominio/propuesta.js";
 import { parseAcceptedCommercialModels, teamDefinedCommercialModel } from "../dominio/modelosAceptados.js";
-import { activas, avisoEnviable, bloqueoVersionEntrega, candadosAdjudicacion, hoyMexico, plazoParaPublicar, primario, puedeAdjudicar, TEXTO_PLAZO_PUBLICAR } from "../dominio/recorrido.js";
+import { activas, avisoEnviable, bloqueoVersionEntrega, candadosAdjudicacion, esFecha, hoyMexico, plazoParaPublicar, primario, puedeAdjudicar, TEXTO_PLAZO_PUBLICAR } from "../dominio/recorrido.js";
 import { revisionesVigentes } from "../dominio/revision.js";
 import { MAX_REGISTROS } from "../dominio/contactos.js";
 import { CAJAS_FAMILIA, POR_PAGINA } from "../dominio/segmento.js";
@@ -523,6 +523,9 @@ export async function manejar(
     // ofertas (plazo y nota) y los modelos que acepta. Nada de shipper, rutas ni dueño.
     const ajenos = Object.keys(patch).filter((k) => !CAMPOS_EVENTO.has(k));
     if (ajenos.length) return error(400, "CAMPOS_NO_PERMITIDOS", `Desde Fr8Bid no se cambia ${ajenos.join(", ")} del evento.`);
+    // El plazo que se escribe es una fecha AAAA-MM-DD completa (cerrar a ofertas la
+    // manda así): nada de «2026-12-11basura» que el candado del plazo recortaría.
+    if ("due_date" in patch && !esFecha(patch.due_date)) return error(400, "PLAZO_INVALIDO", "El plazo debe ser una fecha AAAA-MM-DD.");
     if ("status" in patch && !["open", "draft"].includes(String(patch.status ?? "").trim().toLowerCase()) && !ESTADOS_DE_CIERRE.has(String(patch.status ?? "").trim().toLowerCase()))
       return error(400, "ESTADO_INVALIDO", "El evento solo se publica o se restaura desde aquí.");
     if (ESTADOS_DE_CIERRE.has(String(patch.status ?? "").trim().toLowerCase())) {

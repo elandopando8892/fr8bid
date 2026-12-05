@@ -4,7 +4,7 @@ import { ACCION_CAMBIAR_PLAZO, ACCION_PONER_PLAZO, ACCION_PUBLICAR_DE_NUEVO, ACC
 import type { EstadoEvento, ResumenEvento } from "../dominio/tipos";
 import type { EstadoSeguimiento } from "../dominio/seguimiento";
 
-export type Siguiente = { accion: string; quien: "Administrador" | "Carriers" | "—" };
+export type Siguiente = { accion: string; quien: "Administrador" | "Operador" | "Carriers" | "—" };
 
 // Abierto con el plazo hoy (4-dic): le toca al Administrador revisar
 // y cerrar; sin ofertas, revisar seguimiento hoy o archivar si ya venció. Solo acciones que
@@ -30,8 +30,9 @@ export const ACCION_ELEGIR_CARRIERS = "Elegir carriers";
 export function siguiente(e: ResumenEvento, hoy?: string): Siguiente {
   switch (e.estado) {
     case "borrador": {
-      if (!cuantasRutas(e)) return { accion: ACCION_AGREGAR_RUTAS, quien: "Administrador" };
-      if (!e.participaciones) return { accion: ACCION_ELEGIR_CARRIERS, quien: "Administrador" };
+      // Rutas y carriers son del Operador, como en la página del evento (el Administrador también puede).
+      if (!cuantasRutas(e)) return { accion: ACCION_AGREGAR_RUTAS, quien: "Operador" };
+      if (!e.participaciones) return { accion: ACCION_ELEGIR_CARRIERS, quien: "Operador" };
       const plazo = plazoParaPublicar(e.plazo, hoy ?? hoyMexico());
       if (plazo) return { accion: plazo === "vencido" ? ACCION_CAMBIAR_PLAZO : ACCION_PONER_PLAZO, quien: "Administrador" };
       return { accion: ACCION_PUBLICAR_E_INVITAR, quien: "Administrador" };
@@ -92,7 +93,8 @@ export function grupoDe(e: ResumenEvento, hoy: string, esAdmin: boolean): Exclud
   // El plazo solo reordena el trabajo del Administrador; los demás ven lo de antes.
   const sig = siguiente(e, esAdmin ? hoy : undefined);
   if (e.estado === "abierto" && sig.quien === "Carriers") return "carriers";
-  if (esAdmin && sig.quien === "Administrador") return "te_toca";
+  // El Administrador también hace lo del Operador (misma regla que «te toca» en la página).
+  if (esAdmin && (sig.quien === "Administrador" || sig.quien === "Operador")) return "te_toca";
   return null;
 }
 
