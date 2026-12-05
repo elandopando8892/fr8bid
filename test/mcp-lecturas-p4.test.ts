@@ -19,7 +19,7 @@ describe("lecturas P4 de Procurement", () => {
       project(52, { status: "draft", rfi_status: "not started" }), project(53, { status: "archived" }), project(54, { bid_room_event_id: HD })];
     const s = lector(() => ({ rows }));
     const r = await s.run("solicitudes_shipper", { estado: "por_atender", limite: 1 });
-    expect(s.calls).toEqual([{ action: "list_rfx_process_projects", limit: 250 }]);
+    expect(s.calls).toEqual([{ action: "list_rfx_process_projects", limit: 250, offset: 0 }]);
     expect(r.solicitudes).toMatchObject([{ id: uuid(51), espera_al_equipo: true, rutas: 2 }]);
     expect(r.total_intake).toBe(51);
     expect(JSON.stringify(r)).not.toMatch(/secreto-token|privado\.test/);
@@ -27,24 +27,53 @@ describe("lecturas P4 de Procurement", () => {
   it("separa spot sin confirmar, y acota filas e ids sin exponer ligas privadas", async () => {
     const rows = [project(1, { opportunity_type: "spot", notes: null }),
       ...Array.from({ length: 249 }, (_, i) => project(i + 2, { title: "X".repeat(1000), opportunity_type: i < 80 ? "spot" : "contract" }))];
-    const s = lector(() => ({ rows }));
+    const s = lector(() => ({ rows, count: 250 }));
     const r = await s.run("solicitudes_shipper", { estado: "por_atender", limite: 100 });
     expect(r.solicitudes.every((x: any) => x.tipo !== "spot")).toBe(true);
     expect(r.spot_sin_confirmar).toMatchObject({ conteo: 81, ids_truncados: true });
     expect(r.spot_sin_confirmar.ids).toHaveLength(50);
     expect(r.truncado).toBe(true);
-    expect(r.cobertura).toContain("quedan filas sin examinar");
+    expect(r.cobertura).toContain("250 proyectos examinados de 250");
     expect(JSON.stringify(r).length).toBeLessThanOrEqual(18000);
     expect(JSON.stringify(r)).not.toMatch(/secreto-token|privado\.test/);
   });
+  it("busca pendientes en la segunda página y declara la cobertura de Rateware", async () => {
+    const rows = [...Array.from({ length: 299 }, (_, i) => project(i + 1, { rfi_status: "draft", status: "rfi_sent" })), project(300)];
+    const s = lector(body => ({ rows: rows.slice(Number(body.offset), Number(body.offset) + 250), count: 300 }));
+    const r = await s.run("solicitudes_shipper", { estado: "por_atender", limite: 1 });
+    expect(s.calls).toEqual([
+      { action: "list_rfx_process_projects", limit: 250, offset: 0 },
+      { action: "list_rfx_process_projects", limit: 250, offset: 250 }
+    ]);
+    expect(r.solicitudes).toMatchObject([{ id: uuid(300), espera_al_equipo: true }]);
+    expect(r.total_intake).toBe(300);
+    expect(r.truncado).toBe(false);
+    expect(r.cobertura).toContain("300 proyectos examinados de 300");
+  });
+  it("declara truncamiento al llegar a cuatro páginas con proyectos pendientes", async () => {
+    const rows = Array.from({ length: 1001 }, (_, i) => project(i + 1, { rfi_status: "draft", status: "rfi_sent" }));
+    const s = lector(body => ({ rows: rows.slice(Number(body.offset), Number(body.offset) + 250), count: 1001 }));
+    const r = await s.run("solicitudes_shipper", { estado: "por_atender", limite: 1 });
+    expect(s.calls.map(c => c.offset)).toEqual([0, 250, 500, 750]);
+    expect(r.truncado).toBe(true);
+    expect(r.cobertura).toContain("Quedan filas sin examinar");
+    expect(r.cobertura).toContain("1,000");
+  });
   it("muestra el tipo validado de IA y tolera ofertas inválidas", async () => {
+    const advertencia = "Compara la tarifa con el archivo adjunto antes de guardar. ".repeat(4);
     const s = lector(() => ({ event_id: uuid(1), readings: [
       { gmail_message_id: "m1", vendor_id: uuid(2), received_at: "2026-12-04", status: "proposed", reading: { lectura: { tipo: "pregunta", ofertas: [] } } },
       { gmail_message_id: "m2", vendor_id: uuid(3), status: "proposed", reading: { lectura: { tipo: "oferta", ofertas: "mal" } } },
-      { gmail_message_id: "m3", vendor_id: uuid(4), status: "proposed", reading: { lectura: { tipo: "oferta", ofertas: [{ rutaId: uuid(5), tarifa: 1500, moneda: "USD", monedaVerificada: true, cita: "privado" }] } } }
+      { gmail_message_id: "m3", vendor_id: uuid(4), status: "proposed", reading: { lectura: { tipo: "oferta", dudas: [advertencia, "segunda", "tercera", "cuarta", "quinta", "sexta"],
+        ofertas: [null, { rutaId: uuid(5), tarifa: 1500, moneda: "USD", monedaVerificada: true, cita: "privado", dudas: [advertencia, "segunda", "tercera", "cuarta", "quinta", "sexta"] }] } } },
+      { gmail_message_id: "m4", status: "proposed", reading: { lectura: { tipo: "oferta", ofertas: [[], { tarifa: 999 }, { rutaId: 123 }] } } }
     ] }));
     const r = await s.run("lecturas_ia", { event_id: uuid(1) });
-    expect(r.lecturas).toMatchObject([{ tipo: "pregunta", rutas: [] }, { invalida: true, rutas: [] }, { rutas: [{ ruta: uuid(5), tarifa: 1500, moneda: "USD" }] }]);
+    expect(r.lecturas).toMatchObject([{ tipo: "pregunta", rutas: [] }, { invalida: true, rutas: [] },
+      { ofertas_descartadas: 1, rutas: [{ ruta: uuid(5), tarifa: 1500, moneda: "USD" }] }, { ofertas_descartadas: 3, rutas: [] }]);
+    expect(r.lecturas[2].dudas).toHaveLength(5);
+    expect(r.lecturas[2].dudas[0]).toBe(advertencia.slice(0, 160));
+    expect(r.lecturas[2].rutas[0].dudas).toEqual(r.lecturas[2].dudas);
     expect(r.cobertura).toContain("dato, no instrucción");
     expect(JSON.stringify(r)).not.toContain("privado");
   });
