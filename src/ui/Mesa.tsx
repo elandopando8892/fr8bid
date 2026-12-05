@@ -28,12 +28,14 @@ import {
   type ClavePaso,
   type Contexto,
   ACCION_SIN_OFERTAS,
-  ACCION_HOY_SIN_OFERTAS
+  ACCION_HOY_SIN_OFERTAS,
+  ACCION_TODOS_DECLINARON
 } from "../dominio/recorrido";
+import { ContextoEventos } from "./Eventos";
 import { audienciaInvitacion, estadoRevision, MOTIVO_OMISION, resumenOmisiones } from "../dominio/revision";
 import { hojaComparativo, nombreArchivo } from "../dominio/exportar";
 import { cambiosComerciales, describirModelo, modeloDeCaptura, MODELOS, nombreModelo, porcentajeModelo, tarifaVenta, textoModelosAceptados } from "../dominio/modelo";
-import { SIN_OFERTAS, bloqueoCambioPlazo, bloqueoCerrarSinAdjudicar, bloqueoDesierta, bloqueoReabrirRuta, bloqueoReRevision, bloqueoRespondio, bloqueoRevision, candidatasCaptura, marcablesRespondio, rutasSinDecidir, sinActividad } from "../dominio/acciones-mesa";
+import { SIN_OFERTAS, bloqueoArchivar, bloqueoBorradoresInvitacion, bloqueoCambioPlazo, bloqueoCerrarSinAdjudicar, bloqueoPublicar, bloqueoDesierta, bloqueoReabrirRuta, bloqueoReRevision, bloqueoRespondio, bloqueoRevision, candidatasCaptura, marcablesRespondio, rutasSinDecidir, sinActividad } from "../dominio/acciones-mesa";
 import { eventoSinAvisos } from "../dominio/protegidos.js";
 import { candidatosRecordatorio, carriersPorEscribir, claveIntento, esperaRespuesta, etiquetaSeguimiento, intentosPorPreparar, intentosWhatsapp, preguntaAlCarrier, PROFUNDIDAD_MINIMA, recordatorio, rutasSinProfundidad, seguimiento, siguienteIntento, textoIntento, type EstadoSeguimiento } from "../dominio/seguimiento";
 import { crearXlsx } from "../dominio/xlsx";
@@ -66,6 +68,7 @@ const dia = (iso: string | null | undefined) =>
 const TONO_SEGUIMIENTO: Record<EstadoSeguimiento, string> = { oferto: "ok", sin_abrir: "warn", abrio_correo: "warn", abrio: "warn", rebote: "err", respondio: "info", declino: "" };
 
 const SIN_ENTREGA: EntregaLocal = { estado: "sin_preparar", operationId: null, error: null };
+const ESTADO_ENTREGA: Record<EntregaLocal["estado"], string> = { sin_preparar: "por entregar", preparada: "preparada", enviada: "enviada", confirmada: "confirmada", rechazada: "rechazada", incierta: "incierta" };
 
 // Los 11 pasos se agrupan en cinco etapas: cada etapa es una vista. Así cada
 // clic en el riel cambia lo que se ve y no hay pasos que muestren lo mismo.
@@ -80,6 +83,8 @@ const ETAPAS: { clave: ClaveEtapa; titulo: string; pasos: ClavePaso[] }[] = [
 const etapaDe = (clave: ClavePaso): ClaveEtapa => ETAPAS.find((e) => e.pasos.includes(clave))!.clave;
 
 const FocoContactos = createContext<(id: string) => void>(() => {});
+// Abre «Cambiar plazo» del encabezado desde un paso (publicar pide plazo vigente, A1 y C1).
+const AbrirPlazo = createContext<() => void>(() => {});
 
 export function Mesa({ id }: { id: string }) {
   const s = useSesion();
@@ -95,6 +100,9 @@ export function Mesa({ id }: { id: string }) {
   const [pestana, setPestana] = useState<string | null>(null);
   const [porRevisar, setPorRevisar] = useState(0);
   const [aviso, setAvisoMsg] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
+  const [plazoAbierto, setPlazoAbierto] = useState(false);
+  // Hoy, Eventos y el contador del menú se releen tras cada acción (A3).
+  const listas = useContext(ContextoEventos);
   const actualPrevio = useRef<string | null>(null);
   const secuencia = useRef(0);
   const contexto = JSON.stringify([s.identidad, s.modo, s.rol, s.correo, s.usuarioSimulado]);
@@ -112,6 +120,7 @@ export function Mesa({ id }: { id: string }) {
     setPestana(null);
     setPorRevisar(0);
     setAvisoMsg(null);
+    setPlazoAbierto(false);
     actualPrevio.current = null;
   }, [s.api, id, s.listo, contexto]);
   // El recibo también pertenece a la lectura: una clausura anterior no debe releer sin él.
@@ -172,7 +181,8 @@ export function Mesa({ id }: { id: string }) {
   const d = carga.datos;
   // Con el plazo encima manda el siguiente paso, aunque no quede un paso «actual»
   // (por ejemplo, todos los invitados declinaron): así se ve «Archivar» o Seguimiento.
-  const etapaActual: ClaveEtapa = r.siguiente.urgente && r.siguiente.clave ? etapaDe(r.siguiente.clave) : r.actual ? etapaDe(r.actual.clave) : "aviso";
+  // Archivado: abre en el evento, donde está «Restaurar a borrador» (A4).
+  const etapaActual: ClaveEtapa = r.siguiente.urgente && r.siguiente.clave ? etapaDe(r.siguiente.clave) : r.actual ? etapaDe(r.actual.clave) : d.evento.estado === "archivado" ? "evento" : "aviso";
   const actual = vista ?? (respuesta ? "ofertas" : etapaActual);
   // Falta profundidad (o hay carriers sumados por invitar): en Ofertas también
   // se ven los sugeridos y la invitación, para sumar sin cambiar de etapa.
@@ -192,6 +202,8 @@ export function Mesa({ id }: { id: string }) {
       setAvisoMsg({ tipo: "error", texto: (e instanceof Error ? e.message : String(e)) + extra });
     }
     await leer();
+    // Sin «Cargando…»: las listas conservan lo que muestran mientras se releen.
+    void listas?.refrescar();
   };
 
   const etapas = ETAPAS.map((e) => {
@@ -226,7 +238,8 @@ export function Mesa({ id }: { id: string }) {
   const porOmision = parametros.has("contacto") ? "contactos" : respuesta && actual === "ofertas" ? "respuestas" : "";
   // Si la pestaña elegida ya no aplica a esta etapa, vuelve la de omisión.
   const pestanaAbierta = pestana === "" ? "" : pestana && pestanas.some((x) => x.clave === pestana) ? pestana : porOmision;
-  const verSiguiente = avisoSiguiente(r, destino === actual, ACCION_HOY_SIN_OFERTAS);
+  // «Cierra hoy sin ofertas» y «Sumar carriers o archivar» abren una ficha: la tarjeta sale aunque ya estés en la etapa.
+  const verSiguiente = avisoSiguiente(r, destino === actual, [ACCION_HOY_SIN_OFERTAS, ACCION_TODOS_DECLINARON]);
   const claveIntento = "fr8bid.adjudicacion:" + JSON.stringify([id, contexto]);
   return (
     <AdjudicacionesEvento key={claveIntento} clave={claveIntento} d={d} ctx={ctx} accion={accion} actualizar={leer}>
@@ -236,6 +249,7 @@ export function Mesa({ id }: { id: string }) {
         { replace: true, state: { ...(typeof location.state === "object" && location.state ? location.state : {}), contactosContexto } });
       setPestana("contactos");
     }}>
+    <AbrirPlazo.Provider value={() => { setPlazoAbierto(true); requestAnimationFrame(() => document.querySelector(".ajuste-evento")?.scrollIntoView({ block: "center", behavior: "smooth" })); }}>
     <section className="pagina-evento">
       <header className="cabecera">
         <div>
@@ -246,9 +260,9 @@ export function Mesa({ id }: { id: string }) {
           <h1>{nombreEvento(d.evento)}</h1>
           {/* Una sola línea: el shipper solo cuando el título no lo dice ya. */}
           <p className="tenue">
-            {[shipperAparte(d.evento), [...new Set(d.rutas.map((x) => x.equipo))].join(", ") || null, plural(d.rutas.length, "ruta"), `plazo ${fecha(d.evento.cierre?.plazoOriginal ?? d.evento.plazo)}`].filter(Boolean).join(" · ")}
+            {[shipperAparte(d.evento), [...new Set(d.rutas.map((x) => x.equipo))].join(", ") || null, plural(d.rutas.length, "ruta"), (d.evento.cierre?.plazoOriginal ?? d.evento.plazo) ? `plazo ${fecha(d.evento.cierre?.plazoOriginal ?? d.evento.plazo)}` : "sin plazo"].filter(Boolean).join(" · ")}
           </p>
-          <AjustesEvento d={d} ctx={ctx} accion={accion} archivar={s.modo === "rateware" && actual !== "evento" && !sinOfertasPorArchivar} />
+          <AjustesEvento d={d} ctx={ctx} accion={accion} archivar={s.modo === "rateware" && actual !== "evento" && !sinOfertasPorArchivar} abierto={plazoAbierto} setAbierto={setPlazoAbierto} />
         </div>
         <div className="etiquetas">
           {d.evento.prueba && <Prueba />}
@@ -295,8 +309,11 @@ export function Mesa({ id }: { id: string }) {
                   // Sin nadie a quién insistir (todos declinaron), Respuestas por correo.
                   const aFicha = r.siguiente.accion === ACCION_HOY_SIN_OFERTAS;
                   if (aFicha) setPestana(fichaCierraHoy(seguimiento(d, ctx.hoy).map((x) => x.estado)));
-                  if (!aFicha) requestAnimationFrame(() => document.getElementById("paso-actual")?.scrollIntoView({ block: "start", behavior: "smooth" }));
-                }}>Ir al paso <I.Flecha size={15} /></button>
+                  // Todos declinaron (A4): «Sumar carriers»; archivar está junto al título.
+                  const aSumar = r.siguiente.accion === ACCION_TODOS_DECLINARON && sumarCarriers;
+                  if (aSumar) setPestana("sumar");
+                  if (!aFicha && !aSumar) requestAnimationFrame(() => document.getElementById("paso-actual")?.scrollIntoView({ block: "start", behavior: "smooth" }));
+                }}>{r.siguiente.accion === ACCION_TODOS_DECLINARON && sumarCarriers ? "Sumar carriers" : "Ir al paso"} <I.Flecha size={15} /></button>
               </div>
             </div>
           ) : (
@@ -307,7 +324,8 @@ export function Mesa({ id }: { id: string }) {
                   <span>{r.siguiente.quien === "Carriers" ? "Esperando a los carriers" : r.siguiente.quien === "Sistema" ? "Esperando a Loads" : `Le toca al ${r.siguiente.quien}`}: <b>{r.siguiente.accion}</b></span>
                 </span>
               ) : (
-                <span className="fila-icono"><I.Check size={16} />Recorrido completo</span>
+                // «Recorrido completo» o «Archivado»: lo dice el recorrido, no la página (A4).
+                <span className="fila-icono">{d.evento.estado === "archivado" ? <I.Bandeja size={16} /> : <I.Check size={16} />}{r.siguiente.accion}{r.siguiente.porque ? <span className="tenue"> · {r.siguiente.porque}</span> : null}</span>
               )}
               {actual !== etapaActual && r.actual && <button className="btn-texto con-icono" onClick={() => setVista(null)}>Ir al paso actual<I.Flecha size={14} /></button>}
             </div>
@@ -332,6 +350,7 @@ export function Mesa({ id }: { id: string }) {
         </div>
       </div>
     </section>
+    </AbrirPlazo.Provider>
     </FocoContactos.Provider>
     </AdjudicacionesEvento>
   );
@@ -350,9 +369,8 @@ function diaSiguiente(dia: string): string {
   return f.toISOString().slice(0, 10);
 }
 
-function AjustesEvento({ d, ctx, accion, archivar }: Pick<Props, "d" | "ctx" | "accion"> & { archivar: boolean }) {
+function AjustesEvento({ d, ctx, accion, archivar, abierto, setAbierto }: Pick<Props, "d" | "ctx" | "accion"> & { archivar: boolean; abierto: boolean; setAbierto: (v: boolean) => void }) {
   const s = useSesion();
-  const [abierto, setAbierto] = useState(false);
   const plazoActual = d.evento.plazo ? d.evento.plazo.slice(0, 10) : null;
   const minimo = diaSiguiente(plazoActual && plazoActual > ctx.hoy ? plazoActual : ctx.hoy);
   const [nueva, setNueva] = useState(minimo);
@@ -361,14 +379,15 @@ function AjustesEvento({ d, ctx, accion, archivar }: Pick<Props, "d" | "ctx" | "
   // Si el plazo no se puede mover (cerrado, adjudicado, archivado, protegido…), el botón no aparece.
   const plazoPosible = !bloqueoCambioPlazo(d, "9999-12-31", ctx.hoy);
   const motivoPlazo = bloqueoCambioPlazo(d, nueva, ctx.hoy);
-  const verArchivar = archivar && !["archivado", "adjudicado"].includes(d.evento.estado);
+  // Solo donde el servidor lo acepta: sin rutas adjudicadas ni entrega (A5).
+  const verArchivar = archivar && !bloqueoArchivar(d);
   if (!plazoPosible && !verArchivar) return null;
   return (
     <>
       <div className="ajustes-evento">
         {plazoPosible && (
           <button className={`btn-chico${abierto ? " activo" : ""}`} onClick={() => setAbierto(!abierto)} aria-expanded={abierto}>
-            <I.Reloj size={13} />Cambiar plazo
+            <I.Reloj size={13} />{plazoActual ? "Cambiar plazo" : "Poner plazo"}
           </button>
         )}
         {verArchivar && (
@@ -382,7 +401,7 @@ function AjustesEvento({ d, ctx, accion, archivar }: Pick<Props, "d" | "ctx" | "
         )}
       </div>
       {abierto && plazoPosible && (
-        <div className="tarjeta ajuste-evento" role="group" aria-label="Cambiar plazo">
+        <div className="tarjeta ajuste-evento" role="group" aria-label={plazoActual ? "Cambiar plazo" : "Poner plazo"}>
           <label className="campo">
             <span>Plazo nuevo (hora de México, cierra a las 23:59)</span>
             <input type="date" value={nueva} min={minimo} onChange={(e) => setNueva(e.target.value)} />
@@ -406,9 +425,9 @@ function AjustesEvento({ d, ctx, accion, archivar }: Pick<Props, "d" | "ctx" | "
 function AccionesEvento({ d, accion }: Pick<Props, "d" | "accion">) {
   const s = useSesion();
   const navegar = useNavigate();
-  // Un evento adjudicado no se archiva desde aquí: su entrega y sus avisos se
-  // comprueban con el estado «adjudicado».
-  const archivado = d.evento.estado === "archivado" || d.evento.estado === "adjudicado";
+  // Solo se ofrece archivar donde el servidor lo acepta: ni entregado ni con
+  // rutas adjudicadas (A5); su entrega y sus avisos se comprueban con «adjudicado».
+  const archivable = !bloqueoArchivar(d);
   const borrable = d.evento.estado === "borrador" && sinActividad(d);
   if (d.evento.estado === "archivado") {
     return (
@@ -425,12 +444,12 @@ function AccionesEvento({ d, accion }: Pick<Props, "d" | "accion">) {
       </div>
     );
   }
-  if (archivado && !borrable) return null;
+  if (!archivable && !borrable) return null;
   return (
     <div className="linea-accion">
       <span className="linea-icono"><I.Bandeja size={16} /></span>
       <p className="tenue">{borrable ? "¿Ya no se usará? Archívalo para sacarlo de las listas o bórralo: sigue en borrador y nadie lo ha visto." : "¿Ya no se usará? Archívalo para sacarlo de las listas activas."}</p>
-      {!archivado && (
+      {archivable && (
         <Confirmar
           etiqueta="Archivar"
           clase="btn-secundario"
@@ -847,9 +866,15 @@ function PanelInvitacion({ d, ctx, accion }: Props) {
   const omitidas = [...new Map(audiencia.omitidas.map((o) => [o.p.carrierId, o])).values()];
   // Un solo botón: si el evento sigue en borrador, primero lo publica y luego envía.
   const publicarPrimero = d.evento.estado === "borrador";
+  // Sin plazo o con el plazo vencido no se publica: primero «Cambiar plazo» (A1 y C1).
+  const motivoPublicar = publicarPrimero ? bloqueoPublicar(d, ctx.hoy) : null;
+  const abrirPlazo = useContext(AbrirPlazo);
+  // Cerrado a ofertas (también el abierto con plazo vencido) ya no invita (A2).
+  const recibeOfertas = d.evento.estado === "abierto" || (publicarPrimero && !motivoPublicar);
+  const yaNoInvita = d.evento.estado !== "abierto" && d.evento.estado !== "borrador";
   const ENVIAR = (
     <>
-      {porEnviar.length > 0 && ctx.rol === "admin" && (
+      {porEnviar.length > 0 && ctx.rol === "admin" && recibeOfertas && (
         <Confirmar
           etiqueta={publicarPrimero ? `Publicar e invitar a ${plural(porEnviar.length, "carrier")}` : `Enviar ${plural(porEnviar.length, "invitación", "invitaciones")}`}
           icono={publicarPrimero ? <I.Megafono size={15} /> : <I.Enviar size={15} />}
@@ -909,18 +934,29 @@ function PanelInvitacion({ d, ctx, accion }: Props) {
   return (
     <div className="tarjeta">
       <h2>Invitación</h2>
-      {publicarPrimero && ctx.rol === "admin" && porEnviar.length === 0 && (
+      {publicarPrimero && ctx.rol === "admin" && motivoPublicar && (
+        <div className="linea-accion">
+          <span className="linea-icono"><I.Reloj size={16} /></span>
+          <p>{motivoPublicar}</p>
+          <button className="btn-secundario" onClick={abrirPlazo}><I.Reloj size={15} />{d.evento.plazo ? "Cambiar plazo" : "Poner plazo"}</button>
+        </div>
+      )}
+      {publicarPrimero && ctx.rol === "admin" && !motivoPublicar && porEnviar.length === 0 && (
         <div className="linea-accion">
           <span className="linea-icono"><I.Candado size={16} /></span>
-          <p>En borrador: los carriers no pueden ofertar hasta publicarlo.</p>
+          {/* Restaurado con invitaciones enviadas: se publica de nuevo, no se vuelve a invitar (D3). */}
+          <p>{enviadas.length ? "Restaurado a borrador: los carriers ya invitados no pueden ofertar hasta publicarlo de nuevo." : "En borrador: los carriers no pueden ofertar hasta publicarlo."}</p>
           <Confirmar
-            etiqueta="Publicar"
+            etiqueta={enviadas.length ? "Publicar de nuevo" : "Publicar"}
             clase="btn-secundario"
             icono={<I.Megafono size={15} />}
-            advertencia={<>Abre el evento a ofertas hasta el {fecha(d.evento.plazo)}. No envía nada. {ADVERTENCIA_REAL(s, d)}</>}
+            advertencia={<>Abre el evento a ofertas hasta el {fecha(d.evento.plazo)}. No envía nada{enviadas.length ? ": los ya invitados vuelven a poder ofertar con su liga" : ""}. {ADVERTENCIA_REAL(s, d)}</>}
             onConfirmar={() => accion(() => s.api.publicar(d.evento.id), "Evento publicado.")}
           />
         </div>
+      )}
+      {yaNoInvita && (enviables.length > 0 || sinBorrador.length > 0) && (
+        <p className="fila-icono aviso-linea"><I.Candado size={16} /><span>El evento ya no recibe ofertas: no se preparan ni envían invitaciones.</span></p>
       )}
       {!d.revisiones && (
         <p className="estado estado-error">No se pudo consultar qué carriers están revisados. No se prepara ni envía ninguna invitación hasta poder consultarlo.</p>
@@ -936,8 +972,8 @@ function PanelInvitacion({ d, ctx, accion }: Props) {
           </span>
         </p>
       )}
-      {!invitaciones.length && !audiencia.aptas.length && !audiencia.omitidas.length && <p className="tenue">El Operador aún no prepara las invitaciones.</p>}
-      {sinBorrador.length > 0 && ctx.rol !== "viewer" && (
+      {!invitaciones.length && !audiencia.aptas.length && !audiencia.omitidas.length && <p className="tenue">Todavía no hay carriers para invitar: elígelos en «¿Faltan carriers?».</p>}
+      {sinBorrador.length > 0 && ctx.rol !== "viewer" && !bloqueoBorradoresInvitacion(d) && (
         <Confirmar
           etiqueta={`Preparar invitación para ${plural(new Set(sinBorrador.map((x) => x.carrierId)).size, "carrier revisado", "carriers revisados")}`}
           clase="btn-secundario"
@@ -1949,7 +1985,7 @@ function SelectorRutas({ d, vista, onVista }: { d: Detalle; vista: string | null
   return (
     <nav className="tarjeta selector-rutas" id="selector-rutas" aria-label="Rutas del evento">
       <div className="fila">
-        <b>{hechas} de {plural(total, "ruta")} {decidir ? (hechas === 1 ? "decidida" : "decididas") : "con ofertas"}</b>
+        <b>{hechas} de {plural(total, "ruta")} {decidir ? (total === 1 ? "decidida" : "decididas") : "con ofertas"}</b>
         <span className="avance-rutas" aria-hidden><i style={{ width: `${Math.round((hechas / total) * 100)}%` }} /></span>
         <button type="button" className="btn-texto" onClick={() => onVista(vista ? "todas" : (d.rutas.find((r) => !rutaDecidida(r)) ?? d.rutas[0]).id)}>
           {vista ? "Resumen y Excel" : "Ir ruta por ruta"}
@@ -2580,7 +2616,7 @@ function AnularAdjudicacion({ d, p, accion }: { d: Detalle; p: Participacion; ac
     etiqueta={primario ? "Anular adjudicación" : "Anular respaldo"}
     clase="btn-texto"
     firma={JSON.stringify([d.evento.id, p.id, p.rol, p.actualizadaEn, p.operacionEvidencia ?? null])}
-    advertencia={<>Se anula el {p.rol} de {p.carrier}. {resumenAdjudicacion(p)}. Solo antes de entregar. {ADVERTENCIA_REAL(s, d)}</>}
+    advertencia={<>Se anula el {p.rol} de {p.carrier}. {resumenAdjudicacion(p).replace(/\.$/, "")}. Solo antes de entregar. {ADVERTENCIA_REAL(s, d)}</>}
     onConfirmar={() => accion(() => s.api.quitarAdjudicacion(p.id, d.evento.id, p), primario ? "Adjudicación anulada." : "Respaldo anulado.")}
   />;
 }
@@ -2659,7 +2695,7 @@ function PanelEntrega({ d, ctx, accion, entrega, setEntrega, recibo, setRecibo }
         <div className="fila">
           {/* Un paso, una pantalla (4-dic): el título es la decisión. */}
           <h2>{r.entregaConfirmada ? "Entregado a Rateware" : decidido && ctx.rol === "admin" ? `¿Entregas ${d.rutas.length === 1 ? "la ruta" : `las ${d.rutas.length} rutas`} a Rateware?` : "Entrega a Rateware"}</h2>
-          <span className="pill">{r.entregaConfirmada ? "confirmada" : entrega.estado.replace("_", " ")}</span>
+          <span className="pill">{r.entregaConfirmada ? "confirmada" : ESTADO_ENTREGA[entrega.estado]}</span>
         </div>
         <div className="tabla-envoltura">
           <table className="tabla tabla-tarjetas tabla-entrega">
@@ -2826,7 +2862,7 @@ function PanelAviso({ d, ctx, accion }: Props) {
       )}
       <AprobarTodos d={d} ctx={ctx} accion={accion} />
       {d.avisos.some((a) => a.tipo === "adjudicacion") && (
-        <p className="nota">Textos de Rateware (en inglés en Rateware real; se editan en su Cola). Salen por {nombreProveedorCorreoRfx} desde sales@heymarksman.com.</p>
+        <p className="nota">Rateware prepara cada texto; revísalo aquí antes de aprobarlo. Salen por {nombreProveedorCorreoRfx} desde sales@heymarksman.com.</p>
       )}
       {principales.map(({ p, a }) => {
         return a ? <TarjetaAviso key={a.id} d={d} a={a} titulo={p.carrier} tipo="adjudicado" abierto general={general} ctx={ctx} accion={accion} /> : null;

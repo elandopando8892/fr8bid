@@ -4,7 +4,7 @@
 
 import { MOTIVO_SIN_AVISOS, esProtegido, eventoSinAvisos } from "./protegidos.js";
 import { estadoRevision } from "./revision.js";
-import { versionVigente } from "./recorrido.js";
+import { plazoParaPublicar, TEXTO_PLAZO_PUBLICAR, versionVigente } from "./recorrido.js";
 import type { SeguimientoCarrier } from "./seguimiento.js";
 import type { Detalle, Participacion, Ruta } from "./tipos.js";
 
@@ -130,6 +130,28 @@ export function bloqueoCambioPlazo(d: Detalle, nueva: string, hoy: string): stri
   if (nueva <= hoy) return "La fecha nueva debe ser posterior a hoy. Para cerrar hoy usa «Cerrar a ofertas».";
   const actual = d.evento.plazo ? d.evento.plazo.slice(0, 10) : null;
   if (actual && nueva <= actual) return `La fecha nueva debe ser posterior al plazo actual (${actual}). Para cerrar antes usa «Cerrar a ofertas».`;
+  return null;
+}
+
+// Publicar: solo un borrador con plazo de hoy en adelante (A1 y C1; la regla del
+// plazo vive en recorrido.ts, que también la usan las listas).
+export function bloqueoPublicar(d: Detalle, hoy: string): string | null {
+  if (bloqueoEvento(d)) return bloqueoEvento(d);
+  if (d.evento.estado !== "borrador") return "Solo se publica un evento en borrador.";
+  const motivo = plazoParaPublicar(d.evento.plazo, hoy);
+  return motivo ? TEXTO_PLAZO_PUBLICAR[motivo] : null;
+}
+
+// Archivar: Rateware no archiva un evento entregado, y Fr8Bid tampoco uno con
+// primario o respaldo en alguna ruta (la adjudicación quedaría huérfana). Mismo
+// texto en la página y en el servidor; entregar no lo destraba (A5).
+export const MOTIVO_ARCHIVAR_ADJUDICADO = "El evento tiene rutas adjudicadas: quita el primario y el respaldo de cada ruta antes de archivarlo.";
+export const MOTIVO_ARCHIVAR_ENTREGADO = "Un evento entregado a Rateware no se archiva desde Fr8Bid.";
+export function bloqueoArchivar(d: Detalle): string | null {
+  if (bloqueoEvento(d)) return bloqueoEvento(d);
+  if (d.evento.estado === "archivado") return "El evento ya está archivado.";
+  if (d.evento.estado === "adjudicado") return MOTIVO_ARCHIVAR_ENTREGADO;
+  if (d.rutas.some((r) => r.participaciones.some((p) => p.rol))) return MOTIVO_ARCHIVAR_ADJUDICADO;
   return null;
 }
 

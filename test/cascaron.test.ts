@@ -62,9 +62,16 @@ describe("búsqueda global", () => {
 
 describe("fila de Eventos: etapa, qué pasa y un botón", () => {
   it("la etapa sigue las cinco de la página del evento", () => {
-    expect(etapaDe(ev({ estado: "borrador" }))).toEqual({ n: 2, texto: "Invitar" });
+    // Revisión general 4-dic (B4): la etapa dice lo mismo que el botón de la fila.
+    expect(etapaDe(ev({ estado: "borrador" }))).toEqual({ n: 1, texto: "Rutas" });
+    expect(etapaDe(ev({ estado: "borrador", numRutas: 3 }))).toEqual({ n: 2, texto: "Carriers" });
+    expect(etapaDe(ev({ estado: "borrador", numRutas: 3, participaciones: 6 }))).toEqual({ n: 2, texto: "Invitar" });
+    expect(etapaDe(ev({ estado: "borrador", numRutas: 3, participaciones: 6 }), "2026-11-21")).toEqual({ n: 2, texto: "Plazo vencido" });
+    expect(etapaDe(ev({ estado: "borrador", numRutas: 3, participaciones: 6, plazo: null }), "2026-11-21")).toEqual({ n: 2, texto: "Sin plazo" });
+    expect(etapaDe(ev({ estado: "borrador", numRutas: 3, participaciones: 6 }), "2026-11-20")).toEqual({ n: 2, texto: "Invitar" });
     expect(etapaDe(ev({ estado: "abierto" }))).toEqual({ n: 3, texto: "Ofertas" });
-    expect(etapaDe(ev({ estado: "cerrado" }))).toEqual({ n: 3, texto: "Adjudicar" });
+    expect(etapaDe(ev({ estado: "cerrado", ofertas: 2 }))).toEqual({ n: 3, texto: "Adjudicar" });
+    expect(etapaDe(ev({ estado: "cerrado" }))).toEqual({ n: 3, texto: "Sin ofertas" });
     expect(etapaDe(ev({ estado: "adjudicado" }))).toEqual({ n: 4, texto: "Entrega y avisos" });
     expect(etapaDe(ev({ estado: "archivado" }))).toBeNull();
   });
@@ -74,13 +81,27 @@ describe("fila de Eventos: etapa, qué pasa y un botón", () => {
     expect(botonFila(ev({ ofertas: 3, participaciones: 8 }))).toBe("Ver ofertas");
     expect(quePasa(ev({ ofertas: 8, participaciones: 8 }), f)).toBe("8 ofertas de 8 invitaciones · puedes cerrar.");
     expect(botonFila(ev({ ofertas: 8, participaciones: 8 }))).toBe("Cerrar a ofertas");
-    expect(quePasa(ev({ estado: "cerrado", ofertas: 1 }), f)).toBe("1 oferta · plazo 2026-11-20. Elige primario y respaldo.");
-    expect(quePasa(ev({ estado: "cerrado" }), f)).toBe("Cerrado sin ofertas · plazo 2026-11-20.");
+    // El plazo de un cerrado a mano es el día anterior al cierre (B5): se dice
+    // la fecha de cierre de la nota, y sin nota no se inventa una.
+    expect(quePasa(ev({ estado: "cerrado", ofertas: 1 }), f)).toBe("1 oferta. Elige primario y respaldo.");
+    expect(quePasa(ev({ estado: "cerrado" }), f)).toBe("Cerrado sin ofertas.");
+    expect(quePasa(ev({ estado: "cerrado", plazo: "2026-12-03", cierre: { el: "2026-12-04", plazoOriginal: "2026-12-14" } }), f)).toBe("Cerrado sin ofertas · cerrado el 2026-12-04.");
+    expect(quePasa(ev({ estado: "cerrado", ofertas: 2, cierre: { el: "2026-12-04", plazoOriginal: null } }), f)).toBe("2 ofertas · cerrado el 2026-12-04. Elige primario y respaldo.");
+    // Sin plazo se dice (C1).
+    expect(quePasa(ev({ plazo: null, participaciones: 4 }), f)).toBe("0 ofertas de 4 invitaciones · sin plazo.");
     expect(quePasa(ev({ estado: "adjudicado" }), f)).toBe("Adjudicado. Confirma la entrega a Rateware y los avisos.");
     expect(botonFila(ev({ estado: "cerrado", ofertas: 2 }))).toBe("Adjudicar");
     // Sin ofertas no hay a quién adjudicar: el botón dice lo mismo que la página del evento.
     expect(botonFila(ev({ estado: "cerrado" }))).toBe("Archivar");
-    expect(botonFila(ev({ estado: "borrador" }))).toBe("Invitar");
+    // Borradores (B4, A1, C1): lo que la página del evento pide primero.
+    const hoy = "2026-11-18";
+    expect(botonFila(ev({ estado: "borrador" }), hoy)).toBe("Agregar rutas");
+    expect(botonFila(ev({ estado: "borrador", numRutas: 2 }), hoy)).toBe("Elegir carriers");
+    expect(botonFila(ev({ estado: "borrador", numRutas: 2, participaciones: 4 }), hoy)).toBe("Invitar");
+    expect(botonFila(ev({ estado: "borrador", numRutas: 2, participaciones: 4, plazo: "2026-11-17" }), hoy)).toBe("Cambiar plazo");
+    expect(botonFila(ev({ estado: "borrador", numRutas: 2, participaciones: 4, plazo: null }), hoy)).toBe("Poner plazo");
+    expect(quePasa(ev({ estado: "borrador", plazo: "2026-11-17" }), f, hoy)).toBe("Sin publicar. El plazo (2026-11-17) ya pasó.");
+    expect(quePasa(ev({ estado: "borrador", plazo: null }), f, hoy)).toBe("Sin publicar y sin plazo.");
     expect(botonFila(ev({ estado: "adjudicado" }))).toBe("Revisar");
   });
 });

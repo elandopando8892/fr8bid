@@ -404,7 +404,8 @@ export function Confirmar({
   deshabilitado,
   clase = "btn-primario",
   icono,
-  firma
+  firma,
+  enCurso: textoEnCurso
 }: {
   etiqueta: string;
   icono?: ReactNode;
@@ -414,6 +415,8 @@ export function Confirmar({
   clase?: string;
   /** Lo que se está confirmando: si cambia con la confirmación abierta, se cierra sin hacer nada. */
   firma?: string;
+  /** Texto del botón mientras corre; «Enviando…» solo cuando de verdad se envía algo (D4). */
+  enCurso?: string;
 }) {
   const [paso, setPaso] = useState<"inicio" | "confirmar" | "enviando">("inicio");
   const enCurso = useRef(false);
@@ -448,7 +451,7 @@ export function Confirmar({
             }
           }}
         >
-          {paso === "enviando" ? "Enviando…" : "Sí, confirmar"}
+          {paso === "enviando" ? (textoEnCurso ?? (/\b(enviar|invitar|invitaci)/i.test(etiqueta) ? "Enviando…" : "Guardando…")) : "Sí, confirmar"}
         </button>
         <button className="btn-texto" disabled={paso === "enviando"} onClick={() => setPaso("inicio")}>
           Cancelar

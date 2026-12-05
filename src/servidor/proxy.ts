@@ -14,11 +14,11 @@ import { coincideRetiroVisto, UUID_RATEWARE } from "../dominio/operacion.js";
 import { paginaTarifario } from "../mcp/tarifario.js";
 import { claveCampana, esPlantillaInvitacion } from "../dominio/invitacion.js";
 import { esProtegido, mencionaProtegido, sinClavesProtegidas } from "../dominio/protegidos.js";
-import { bloqueoCambioPlazo, bloqueoDesierta, bloqueoReabrirRuta } from "../dominio/acciones-mesa.js";
+import { bloqueoCambioPlazo, bloqueoDesierta, bloqueoReabrirRuta, MOTIVO_ARCHIVAR_ADJUDICADO, MOTIVO_ARCHIVAR_ENTREGADO } from "../dominio/acciones-mesa.js";
 import { textoModelosAceptados } from "../dominio/modelo.js";
 import { huellaPropuesta, lanesParaRateware, propuestaDelEvento, rutasDelEvento, textoFaltan } from "../dominio/propuesta.js";
 import { parseAcceptedCommercialModels, teamDefinedCommercialModel } from "../dominio/modelosAceptados.js";
-import { activas, avisoEnviable, bloqueoVersionEntrega, candadosAdjudicacion, hoyMexico, primario, puedeAdjudicar } from "../dominio/recorrido.js";
+import { activas, avisoEnviable, bloqueoVersionEntrega, candadosAdjudicacion, hoyMexico, plazoParaPublicar, primario, puedeAdjudicar, TEXTO_PLAZO_PUBLICAR } from "../dominio/recorrido.js";
 import { revisionesVigentes } from "../dominio/revision.js";
 import { MAX_REGISTROS } from "../dominio/contactos.js";
 import { CAJAS_FAMILIA, POR_PAGINA } from "../dominio/segmento.js";
@@ -539,6 +539,11 @@ export async function manejar(
       if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
       if (String(lectura.body?.event?.status || "").trim().toLowerCase() !== "draft")
         return error(409, "EVENTO_NO_BORRADOR", "Solo se publica un evento en borrador. Para reabrir uno cerrado usa «Reabrir».");
+      // Sin plazo o con el plazo vencido no se publica (A1 y C1): quedaría abierto
+      // para siempre o cerrado al instante. Si la misma escritura trae plazo, manda ese.
+      const plazo = "due_date" in patch ? patch.due_date : lectura.body?.event?.due_date;
+      const motivoPlazo = plazoParaPublicar(plazo, op.hoy?.() ?? hoyMexico());
+      if (motivoPlazo) return error(409, motivoPlazo === "vencido" ? "PLAZO_VENCIDO" : "SIN_PLAZO", TEXTO_PLAZO_PUBLICAR[motivoPlazo]);
       // Y en la misma escritura: si otra sesión lo publicó o archivó entretanto, Rateware no aplica el cambio.
       body!.expected_status = "draft";
     }
@@ -617,11 +622,11 @@ export async function manejar(
       if (lectura === "sin_respuesta") return error(504, "SIN_RESPUESTA", "No se pudo comprobar el evento. No se archivó.");
       if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
       if (String(lectura.body?.event?.status || "").toLowerCase() === "awarded")
-        return error(409, "EVENTO_ADJUDICADO", "Un evento adjudicado no se archiva desde Fr8Bid.");
+        return error(409, "EVENTO_ADJUDICADO", MOTIVO_ARCHIVAR_ENTREGADO);
       // Con una ruta ya adjudicada (aún sin entregar) tampoco: la adjudicación quedaría huérfana.
       const conAdjudicacion = ((lectura.body?.lanes || []) as any[]).some((l) => (l.invitations || []).some((v: any) => v?.award_role === "primary" || v?.award_role === "backup"));
       if (conAdjudicacion)
-        return error(409, "EVENTO_CON_ADJUDICACION", "El evento tiene rutas adjudicadas. Quita la adjudicación o entrégalo antes de archivarlo.");
+        return error(409, "EVENTO_CON_ADJUDICACION", MOTIVO_ARCHIVAR_ADJUDICADO);
     }
   }
 

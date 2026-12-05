@@ -1,0 +1,186 @@
+// Paquete R1 de la revisión general de recorridos (4-dic-2026): callejones sin
+// salida y listas al día. Datos [Sintético].
+import { describe, expect, it } from "vitest";
+import { manejar } from "../src/servidor/proxy";
+import {
+  ACCION_ARCHIVADO,
+  ACCION_CAMBIAR_PLAZO,
+  ACCION_PONER_PLAZO,
+  ACCION_PUBLICAR_DE_NUEVO,
+  ACCION_PUBLICAR_E_INVITAR,
+  ACCION_SIN_OFERTAS,
+  ACCION_TODOS_DECLINARON,
+  plazoParaPublicar,
+  recorrido,
+  type Contexto
+} from "../src/dominio/recorrido";
+import { bloqueoArchivar, bloqueoPublicar, MOTIVO_ARCHIVAR_ADJUDICADO } from "../src/dominio/acciones-mesa";
+import { resumenes } from "../src/cliente/mapear";
+import { avisoSiguiente, grupoDe } from "../src/ui/eventosVista";
+import type { Detalle } from "../src/dominio/tipos";
+
+const EV = "11111111-1111-4111-8111-111111111111";
+const HOY = "2026-12-04";
+
+// ——— Servidor ———
+function op(det: unknown, escritas: string[]) {
+  return {
+    permitirEscrituras: true,
+    real: true,
+    hoy: () => HOY,
+    enviar: async (_s: string, b: Record<string, unknown>) => {
+      if (b.action !== "list_rfx_detail") escritas.push(String(b.action));
+      return b.action === "list_rfx_detail" ? { status: 200, body: det, headers: {} } : { status: 200, body: { ok: true }, headers: {} };
+    }
+  } as any;
+}
+async function pasa(body: Record<string, unknown>, det: unknown) {
+  const escritas: string[] = [];
+  const r = await manejar("rateware-api", body, "Bearer x", op(det, escritas));
+  return { status: r.status, code: r.body?.code, mensaje: r.body?.error ?? r.body?.message, escribio: escritas.includes(String(body.action)) };
+}
+const borrador = (due_date: unknown) => ({ event: { id: EV, status: "draft", due_date }, lanes: [] });
+const publicar = (patch: Record<string, unknown> = {}) => ({ action: "update_rfx_event", event_id: EV, patch: { status: "open", ...patch } });
+
+describe("A1 y C1 · el servidor no publica sin plazo vigente", () => {
+  it("rechaza el plazo vencido y el borrador sin plazo, sin escribir", async () => {
+    expect(await pasa(publicar(), borrador("2026-12-01"))).toMatchObject({ status: 409, code: "PLAZO_VENCIDO", escribio: false });
+    expect(await pasa(publicar(), borrador("2026-12-03T23:59:00Z"))).toMatchObject({ code: "PLAZO_VENCIDO", escribio: false });
+    expect(await pasa(publicar(), borrador(null))).toMatchObject({ status: 409, code: "SIN_PLAZO", escribio: false });
+    expect(await pasa(publicar(), borrador(""))).toMatchObject({ code: "SIN_PLAZO", escribio: false });
+    expect(await pasa(publicar(), borrador("2026-02-30"))).toMatchObject({ code: "SIN_PLAZO", escribio: false });
+  });
+  it("publica con el plazo de hoy o posterior", async () => {
+    expect(await pasa(publicar(), borrador(HOY))).toMatchObject({ status: 200, escribio: true });
+    expect(await pasa(publicar(), borrador("2026-12-11"))).toMatchObject({ status: 200, escribio: true });
+  });
+  it("si la misma escritura trae plazo, manda ese", async () => {
+    expect(await pasa(publicar({ due_date: "2026-12-11" }), borrador("2026-12-01"))).toMatchObject({ status: 200, escribio: true });
+    expect(await pasa(publicar({ due_date: "2026-12-01" }), borrador("2026-12-11"))).toMatchObject({ code: "PLAZO_VENCIDO", escribio: false });
+    expect(await pasa(publicar({ due_date: null }), borrador("2026-12-11"))).toMatchObject({ code: "SIN_PLAZO", escribio: false });
+  });
+  it("la regla es la misma para la página", () => {
+    expect(plazoParaPublicar("2026-12-03", HOY)).toBe("vencido");
+    expect(plazoParaPublicar(HOY, HOY)).toBeNull();
+    expect(plazoParaPublicar(null, HOY)).toBe("sin_plazo");
+    expect(plazoParaPublicar(20261210, HOY)).toBe("sin_plazo");
+  });
+});
+
+describe("A5 · archivar solo donde el servidor lo acepta, con un mensaje que sí tiene salida", () => {
+  const archivar = { action: "archive_rfx_event", id: EV, confirmed: true, confirmation_action: "archive_rfx_event" };
+  it("con rutas adjudicadas el mensaje solo sugiere quitar la adjudicación", async () => {
+    const r = await pasa(archivar, { event: { id: EV, status: "open" }, lanes: [{ id: "l1", invitations: [{ id: "lv", award_role: "primary" }] }] });
+    expect(r).toMatchObject({ code: "EVENTO_CON_ADJUDICACION", escribio: false });
+    expect(r.mensaje).toBe(MOTIVO_ARCHIVAR_ADJUDICADO);
+    expect(r.mensaje).not.toMatch(/entr[eé]g/i);
+  });
+});
+
+// ——— Página del evento ———
+const ctx = (rol: Contexto["rol"] = "admin", hoy = HOY): Contexto => ({ rol, hoy, entrega: { estado: "sin_preparar", operationId: null, error: null } });
+const part = (carrierId: string, x: Record<string, unknown> = {}) => ({ id: `p-${carrierId}`, carrierId, carrier: `[Sintético] ${carrierId}`, estado: "invitada", versiones: [], rol: null, ...x });
+const conOferta = (carrierId: string, x: Record<string, unknown> = {}) => part(carrierId, { estado: "respondio", versiones: [{ numero: 1, tarifaAllIn: 1000, moneda: "USD" }], ...x });
+const detalle = (estado: string, plazo: string | null, participaciones: unknown[], x: Record<string, unknown> = {}) =>
+  ({ evento: { id: "ev", folio: "RFx-S", nombre: "[Sintético] Evento", shipper: "[Sintético] Shipper", estado, plazo }, rutas: [{ id: "r1", numero: 1, equipo: "Dry Van", participaciones }], avisos: [], ...x }) as unknown as Detalle;
+const preseleccionada = (c: string) => part(c, { estado: "preseleccionada" });
+
+describe("A1 y C1 · un borrador listo pide el plazo antes de publicar", () => {
+  it("plazo vencido: «Cambiar el plazo», al Administrador", () => {
+    const d = detalle("borrador", "2026-12-01", [preseleccionada("a")]);
+    const r = recorrido(d, ctx());
+    expect(r.actual?.clave).toBe("invitacion");
+    expect(r.siguiente).toMatchObject({ accion: ACCION_CAMBIAR_PLAZO, quien: "Administrador", teToca: true });
+    expect(r.pasos.find((p) => p.clave === "invitacion")?.detalle).toMatch(/Plazo vencido/);
+    expect(bloqueoPublicar(d, HOY)).toMatch(/Cambiar plazo/);
+    expect(recorrido(d, ctx("operator")).siguiente.teToca).toBe(false);
+  });
+  it("sin plazo: «Poner plazo»", () => {
+    const d = detalle("borrador", null, [preseleccionada("a")]);
+    expect(recorrido(d, ctx()).siguiente.accion).toBe(ACCION_PONER_PLAZO);
+    expect(bloqueoPublicar(d, HOY)).toMatch(/Poner plazo/);
+  });
+  it("con plazo vigente: «Publicar e invitar», como en Hoy y Eventos", () => {
+    const d = detalle("borrador", "2026-12-11", [preseleccionada("a")]);
+    expect(recorrido(d, ctx()).siguiente.accion).toBe(ACCION_PUBLICAR_E_INVITAR);
+    expect(bloqueoPublicar(d, HOY)).toBeNull();
+  });
+});
+
+describe("A2 · cerrado sin haber invitado ya no pide invitar", () => {
+  it("el paso actual es archivar, con una sola etapa en curso", () => {
+    const r = recorrido(detalle("cerrado", "2026-12-02", [preseleccionada("a"), preseleccionada("b")]), ctx());
+    expect(r.actual?.clave).toBe("adjudicar");
+    expect(r.siguiente.accion).toBe(ACCION_SIN_OFERTAS);
+    expect(r.siguiente.porque).toMatch(/chat de Fr8Bid/);
+    expect(r.pasos.filter((p) => p.estado === "actual").map((p) => p.clave)).toEqual(["adjudicar"]);
+    expect(r.pasos.find((p) => p.clave === "invitacion")).toMatchObject({ estado: "pendiente", detalle: "Nadie invitado · ya cerró a ofertas" });
+  });
+  it("cerrado sin rutas tampoco pide agregarlas", () => {
+    const d = { ...detalle("cerrado", "2026-12-02", []), rutas: [] } as Detalle;
+    expect(recorrido(d, ctx()).actual?.clave).toBe("adjudicar");
+  });
+});
+
+describe("A4 · todos declinaron o archivado no es «Recorrido completo»", () => {
+  it("abierto y todos declinaron: sumar carriers o archivar, en Ofertas", () => {
+    const r = recorrido(detalle("abierto", "2026-12-11", [part("a", { estado: "declino" }), part("b", { estado: "declino" })]), ctx());
+    expect(r.actual?.clave).toBe("ofertas");
+    expect(r.siguiente).toMatchObject({ accion: ACCION_TODOS_DECLINARON, quien: "Administrador", teToca: true });
+    expect(r.pasos.find((p) => p.clave === "ofertas")?.detalle).toBe("Los 2 invitados declinaron");
+  });
+  it("la tarjeta del siguiente paso sale aunque ya estés en Ofertas: la salida está en una ficha", () => {
+    const r = recorrido(detalle("abierto", "2026-12-11", [part("a", { estado: "declino" })]), ctx());
+    expect(avisoSiguiente(r, true, ["Cierra hoy sin ofertas", ACCION_TODOS_DECLINARON])).toBe("tarjeta");
+    expect(avisoSiguiente(recorrido(detalle("abierto", "2026-12-11", [part("a")]), ctx()), true, ["Cierra hoy sin ofertas", ACCION_TODOS_DECLINARON])).toBe("linea");
+  });
+  it("si cierra hoy manda el reloj, como antes", () => {
+    const r = recorrido(detalle("abierto", HOY, [part("a", { estado: "declino" })]), ctx());
+    expect(r.siguiente.urgente).toBe(true);
+    expect(r.siguiente.porque).toMatch(/Todos declinaron/);
+  });
+  it("archivado: lo dice, sin «te toca»", () => {
+    const r = recorrido(detalle("archivado", "2026-12-11", [conOferta("a")]), ctx());
+    expect(r.actual).toBeNull();
+    expect(r.siguiente).toMatchObject({ accion: ACCION_ARCHIVADO, quien: "Nadie", teToca: false });
+    expect(r.siguiente.clave).toBeUndefined();
+  });
+});
+
+describe("D3 · restaurado con invitaciones enviadas pide publicar de nuevo", () => {
+  it("dice «Publicar de nuevo» y no «0 por aprobar y enviar»", () => {
+    const r = recorrido(detalle("borrador", "2026-12-11", [conOferta("a"), part("b")]), ctx());
+    expect(r.siguiente.accion).toBe(ACCION_PUBLICAR_DE_NUEVO);
+    expect(r.pasos.find((p) => p.clave === "invitacion")?.detalle).toBe("2 carriers invitados · falta publicarlo de nuevo");
+  });
+  it("con el plazo vencido, primero el plazo", () => {
+    expect(recorrido(detalle("borrador", "2026-12-03", [conOferta("a")]), ctx()).siguiente.accion).toBe(ACCION_CAMBIAR_PLAZO);
+  });
+});
+
+describe("A5 · bloqueoArchivar sigue al servidor", () => {
+  it("con primario o respaldo, o entregado, no se archiva; con desierta o sin decidir, sí", () => {
+    expect(bloqueoArchivar(detalle("cerrado", "2026-12-03", [conOferta("a", { rol: "primario" })]))).toBe(MOTIVO_ARCHIVAR_ADJUDICADO);
+    expect(bloqueoArchivar(detalle("cerrado", "2026-12-03", [conOferta("a", { rol: "respaldo" })]))).toBe(MOTIVO_ARCHIVAR_ADJUDICADO);
+    expect(bloqueoArchivar(detalle("adjudicado", "2026-12-03", [conOferta("a")]))).toMatch(/entregado/);
+    expect(bloqueoArchivar(detalle("archivado", "2026-12-03", []))).toMatch(/ya está archivado/);
+    expect(bloqueoArchivar(detalle("cerrado", "2026-12-03", [conOferta("a")]))).toBeNull();
+    expect(bloqueoArchivar(detalle("abierto", "2026-12-11", [part("a")]))).toBeNull();
+  });
+});
+
+describe("B5 y B6 · listas", () => {
+  it("la fecha de cierre sale de la nota de Fr8Bid, no del plazo movido a ayer", () => {
+    const fila = { id: "x", rfx_id: "RFx-S", name: "[Sintético] Cerrado a mano", customer: "[Sintético]", status: "open", due_date: "2026-12-03", bid_count: 0, invitation_count: 3, notes: "[Fr8Bid] Cerrado a ofertas el 2026-12-04 · plazo original 2026-12-14" };
+    const [e] = resumenes({ rows: [fila] }, HOY);
+    expect(e.cierre).toEqual({ el: "2026-12-04", plazoOriginal: "2026-12-14" });
+    const [sinNota] = resumenes({ rows: [{ ...fila, notes: null }] }, HOY);
+    expect(sinNota.cierre).toBeNull();
+  });
+  it("archivado va a «Archivados», aunque sea de prueba", () => {
+    const base = { id: "e", folio: "RFx-1", nombre: "[Sintético] PRUEBA", shipper: "[Sintético]", plazo: HOY, rutas: [], ofertas: 0, participaciones: 0 };
+    expect(grupoDe({ ...base, estado: "archivado", prueba: true }, HOY, true)).toBe("archivados");
+    expect(grupoDe({ ...base, estado: "archivado", prueba: false }, HOY, false)).toBe("archivados");
+    expect(grupoDe({ ...base, estado: "abierto", prueba: true }, HOY, true)).toBe("pruebas");
+  });
+});

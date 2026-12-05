@@ -1,10 +1,10 @@
 // Inicio del equipo, como «Hoy» de Fr8Growth: un siguiente paso grande, lo
 // demás que te espera y lo que está en manos de los carriers.
-import { ACCION_SIN_OFERTAS, hoyMexico, urgenciaDePlazo } from "../dominio/recorrido";
+import { ACCION_CAMBIAR_PLAZO, ACCION_PONER_PLAZO, ACCION_PUBLICAR_E_INVITAR, ACCION_SIN_OFERTAS, hoyMexico, urgenciaDePlazo } from "../dominio/recorrido";
 import type { ResumenEvento } from "../dominio/tipos";
 import { Desactualizado, EstadoVista, fecha, ir, Liga, plural, Prueba } from "./comun";
-import { useEventosCompartidos } from "./Eventos";
-import { ACCION_CIERRA_HOY, ACCION_INSISTIR, ACCION_INVITAR_URGENTE, cuantasRutas, folioCorto, grupoDe, nombreEvento, porUrgenciaEn, resumenRutas, shipperAparte, siguiente } from "./eventosVista";
+import { useEventosCompartidos, useReleerAlVolver } from "./Eventos";
+import { ACCION_AGREGAR_RUTAS, ACCION_CIERRA_HOY, ACCION_ELEGIR_CARRIERS, ACCION_INSISTIR, ACCION_INVITAR_URGENTE, cuantasRutas, folioCorto, grupoDe, nombreEvento, porUrgenciaEn, resumenRutas, shipperAparte, siguiente } from "./eventosVista";
 import * as I from "./Iconos";
 import { useSesion } from "./sesion";
 import { useBandeja } from "./Respuestas";
@@ -110,13 +110,19 @@ function porQue(e: ResumenEvento, hoy: string): string {
   if (s === "Adjudicar y entregar") return `Cerrado a ofertas con ${plural(e.ofertas, "oferta")}. Elige primario y respaldo por ruta y entrégalo a Rateware.`;
   if (s === "Cerrar a ofertas") return `Ya llegaron todas las ofertas (${e.ofertas} de ${e.participaciones} invitaciones por ruta). Puedes cerrar antes del plazo.`;
   if (s === "Avisar a los carriers") return "Entregado a Rateware. Falta aprobar los avisos a los carriers.";
-  if (s === "Publicar e invitar") return `Sigue en borrador${e.plazo ? `; el plazo es el ${fecha(e.plazo)}` : ""}. Los carriers no pueden ofertar hasta publicarlo.`;
+  if (s === ACCION_PUBLICAR_E_INVITAR) return `Sigue en borrador; el plazo es el ${fecha(e.plazo)}. Los carriers no pueden ofertar hasta publicarlo.`;
+  if (s === ACCION_CAMBIAR_PLAZO) return `Sigue en borrador y su plazo (${fecha(e.plazo)}) ya pasó: muévelo antes de publicarlo.`;
+  if (s === ACCION_PONER_PLAZO) return "Sigue en borrador y sin plazo: ponle uno antes de publicarlo.";
+  if (s === ACCION_ELEGIR_CARRIERS) return "Sigue en borrador y sin carriers: elige a quién invitar.";
+  if (s === ACCION_AGREGAR_RUTAS) return "Sigue en borrador y sin rutas: agrégalas antes de elegir carriers.";
   return "";
 }
 
 export function Hoy() {
   const { rol, modo } = useSesion();
-  const { carga, leer } = useEventosCompartidos();
+  const lectura = useEventosCompartidos();
+  const { carga, leer } = lectura;
+  useReleerAlVolver(lectura);
   const eventos = carga.tipo === "ok" ? carga.datos : [];
   const hoy = hoyMexico();
   const esAdmin = rol === "admin";
@@ -126,7 +132,7 @@ export function Hoy() {
   const sinEvento = tarjetaSinEvento(bandeja.carga, rol !== "viewer");
   const enCarriers = eventos.filter((e) => grupoDe(e, hoy, esAdmin) === "carriers").sort((a, b) => (a.plazo || "9999").localeCompare(b.plazo || "9999"));
   const viejos = eventos.filter((e) => grupoDe(e, hoy, esAdmin) === "borradores_viejos").length;
-  const pruebas = eventos.filter((e) => e.prueba).length;
+  const pruebas = eventos.filter((e) => grupoDe(e, hoy, esAdmin) === "pruebas").length;
   const [primero, ...resto] = tuyos;
   const puedeCrear = modo === "rateware" && rol !== "viewer";
 
@@ -231,7 +237,7 @@ export function Hoy() {
                     <b>{nombreEvento(e)}</b>
                     <span className="tenue"> · {detalleRutas(e) || folioCorto(e.folio)}</span>
                   </span>
-                  <span className="mono tenue pendiente-dato">{plural(e.ofertas, "oferta")} · plazo {fecha(e.plazo)}</span>
+                  <span className="mono tenue pendiente-dato">{plural(e.ofertas, "oferta")} · {e.plazo ? `plazo ${fecha(e.plazo)}` : "sin plazo"}</span>
                 </Liga>
               ))}
           </div>
@@ -255,9 +261,10 @@ export function Hoy() {
           </div>
           {(viejos > 0 || pruebas > 0) && (
             <p className="nota">
-              <Liga a="/eventos" title="No cuentan como pendientes">
-                {[viejos ? plural(viejos, "borrador vencido", "borradores vencidos") : null, pruebas ? `${plural(pruebas, "evento")} de prueba` : null].filter(Boolean).join(" · ")}
-              </Liga>
+              {/* Cada liga abre su grupo en Eventos, no «Te toca» (B6). */}
+              {viejos > 0 && <Liga a="/eventos?grupo=borradores_viejos" title="No cuentan como pendientes">{plural(viejos, "borrador vencido", "borradores vencidos")}</Liga>}
+              {viejos > 0 && pruebas > 0 && " · "}
+              {pruebas > 0 && <Liga a="/eventos?grupo=pruebas" title="No cuentan como pendientes">{`${plural(pruebas, "evento")} de prueba`}</Liga>}
             </p>
           )}
         </div>
