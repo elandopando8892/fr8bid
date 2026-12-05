@@ -71,7 +71,7 @@ export interface Respuesta {
 export type Enviar = (servicio: Servicio, body: Record<string, unknown>, autorizacion: string | null) => Promise<Respuesta>;
 
 export const LECTURAS: Record<Servicio, Set<string>> = {
-  "rateware-api": new Set(["lookup_rfx_award_receipt", "list_carrier_tariff_candidates", "preview_rfx_event_creation", "preview_rfx_event_reopen", "list_rfx_events", "list_rfx_detail", "list_rfx_segment_confirmations", "list_outreach_messages", "list_rfx_condition_catalog", "list_rfx_lane_conditions", "list_rfx_invitation_wave_reviews", "carrier_recommendations", "list_rateware", "list_rfx_carrier_replies", "get_rfx_carrier_reply", "list_rfx_reply_readings", "list_rfx_reply_inbox", "list_outreach_campaigns", "list_outreach_templates", "list_vendors", "list_contact_history", "list_carrier_list_templates", "get_carrier_list_template", "get_rfx_shipper_proposal", "list_fr8bid_pending_approvals"]),
+  "rateware-api": new Set(["list_rfx_process_projects", "lookup_rfx_award_receipt", "list_carrier_tariff_candidates", "preview_rfx_event_creation", "preview_rfx_event_reopen", "list_rfx_events", "list_rfx_detail", "list_rfx_segment_confirmations", "list_outreach_messages", "list_rfx_condition_catalog", "list_rfx_lane_conditions", "list_rfx_invitation_wave_reviews", "carrier_recommendations", "list_rateware", "list_rfx_carrier_replies", "get_rfx_carrier_reply", "list_rfx_reply_readings", "list_rfx_reply_inbox", "list_outreach_campaigns", "list_outreach_templates", "list_vendors", "list_contact_history", "list_carrier_list_templates", "get_carrier_list_template", "get_rfx_shipper_proposal", "list_fr8bid_pending_approvals"]),
   "rfx-bid-api": new Set(["get_invitation"])
 };
 
@@ -289,7 +289,7 @@ function filtrarProtegidos(body: any): any {
   let limpio = body;
   for (const k of ["rows", "events", "readings", "approvals"]) {
     if (Array.isArray(body[k])) limpio = { ...limpio, [k]: body[k].filter((e: any) =>
-      k === "approvals" ? !mencionaProtegido(e) : !esProtegido(e?.id) && !esProtegido(e?.rfx_event_id)) };
+      k === "approvals" ? !mencionaProtegido(e) : !esProtegido(e?.id) && !esProtegido(e?.rfx_event_id) && !esProtegido(e?.event_id) && !esProtegido(e?.bid_room_event_id) && !esProtegido(e?.linked_rfx_event_id)) };
   }
   return sinClavesProtegidas(limpio);
 }
@@ -948,7 +948,9 @@ async function guardaRuta(body: Record<string, unknown>, autorizacion: string | 
   const evento = body.event_id, ruta = body.id;
   if (typeof evento !== "string" || !UUID.test(evento)) return error(400, "FALTA_EVENTO", "Indica el evento.");
   if (typeof ruta !== "string" || !UUID.test(ruta)) return error(400, "FALTA_RUTA", "Indica la ruta.");
-  if (Object.keys(body).some((k) => !["action", "id", "event_id", "patch"].includes(k))) return error(400, "CAMPO_EXTRA", "Corregir una ruta solo lleva id, event_id y patch.");
+  if (Object.keys(body).some((k) => !["action", "id", "event_id", "patch", "expected_updated_at"].includes(k))) return error(400, "CAMPO_EXTRA", "Corregir una ruta solo lleva id, event_id, patch y la versión opcional.");
+  if ("expected_updated_at" in body && (typeof body.expected_updated_at !== "string" || !Number.isFinite(Date.parse(body.expected_updated_at))))
+    return error(400, "VERSION_INVALIDA", "La versión de la ruta no es válida.");
   const patch = body.patch && typeof body.patch === "object" && !Array.isArray(body.patch) ? (body.patch as Record<string, unknown>) : null;
   const claves = patch ? Object.keys(patch) : [];
   if (!patch || !claves.length || claves.some((k) => !CAMPOS_RUTA.has(k))) return error(400, "CAMPOS_NO_PERMITIDOS", "Solo se corrigen datos de la ruta (origen, destino, caja, volumen, objetivo, notas).");
@@ -967,6 +969,8 @@ async function guardaRuta(body: Record<string, unknown>, autorizacion: string | 
   const lanes: any[] = Array.isArray(lectura.body?.lanes) ? lectura.body.lanes : [];
   const fila = lanes.find((l) => l?.id === ruta);
   if (!fila) return error(404, "NOT_FOUND", "La ruta no pertenece a este evento.");
+  if ("expected_updated_at" in body && body.expected_updated_at !== fila.updated_at)
+    return error(409, "RFX_LANE_STATE_CHANGED", "La ruta cambió desde la vista previa. Recárgala antes de corregirla.");
   if (fila.no_award_at) return error(409, "RUTA_DESIERTA", "La ruta está declarada desierta; reábrela antes de corregirla.");
   // Sin la lista de invitaciones no se puede comprobar que la ruta no esté adjudicada.
   if (!Array.isArray(fila.invitations)) return error(504, "SIN_RESPUESTA", "No se pudo comprobar la ruta. No se corrigió nada.");

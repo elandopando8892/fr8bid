@@ -3,6 +3,9 @@ import { pluralize } from "@/i18n/language";
 import { tr } from "@/i18n/shipper-intake-options";
 import { tr as intakeTr } from "@/i18n/shipper-intake";
 import { callRatewareApi, callQuotedeskApi } from "@/lib/api-client";
+import { type RfxProject, type RfxProjectType } from "./intake.reglas.js";
+export { awaitsTeam, isIntake, projectQuote, quoteFromNotes, responded } from "./intake.reglas.js";
+export type { RfxProject, RfxProjectType } from "./intake.reglas.js";
 /**
  * Shipper intake, on rateware's RFx process (the same records rateware manages):
  *   1. We open an RFx project for a CRM shipper and issue its private link,
@@ -13,17 +16,6 @@ import { callRatewareApi, callQuotedeskApi } from "@/lib/api-client";
  *      event (demand snapshot -> sourcing package -> event), still with no
  *      invitation sent.
  */
-
-/** rateware-api's RFX_PROCESS_OPPORTUNITY_TYPES. */
-export type RfxProjectType =
-  | "spot"
-  | "contract"
-  | "program"
-  | "dedicated"
-  | "capacity_addition"
-  | "new_provider"
-  | "benchmark"
-  | "backup";
 
 /**
  * A mini-bid is rateware's "contract"; a program (a long, many-lane RFx) is
@@ -40,28 +32,6 @@ export const RFX_PROJECT_TYPES: { value: RfxProjectType; label: string }[] = [
   { value: "benchmark", label: "Benchmark" },
   { value: "backup", get label() { return tr("option5"); } },
 ];
-
-/** A row of list_rfx_process_projects. */
-export interface RfxProject {
-  spot_quote?: { id: string; folio: string } | null;
-  id: string;
-  title: string;
-  customer_id: string | null;
-  customer_name: string | null;
-  customer_contact_name: string | null;
-  customer_contact_email: string | null;
-  opportunity_type: RfxProjectType | string;
-  status: string;
-  rfi_status: string;
-  lane_count: number;
-  bid_room_event_id: string | null;
-  bid_room_rfx_id: string | null;
-  bid_room_status: string | null;
-  due_date: string | null;
-  notes: string | null;
-  created_at: string;
-  updated_at: string;
-}
 
 export async function createShipperProject(input: {
   shipperId: string;
@@ -107,13 +77,6 @@ export async function shipperLink(projectId: string): Promise<{ link: string | n
   return { link, reused: Boolean(res.reused), message: res.message };
 }
 
-// Only projects that went through a shipper link: rateware's Ratebook sync also
-// opens a project for every event, and those don't belong in this queue.
-const INTAKE_STATUSES = new Set(["rfi_sent", "rfi_in_progress", "rfi_submitted", "demand_review"]);
-export const isIntake = (project: RfxProject) =>
-  project.status !== "archived" &&
-  (INTAKE_STATUSES.has(project.status) || Boolean(project.rfi_status && project.rfi_status !== "not started"));
-
 /**
  * An old or repeated request leaves the list (recorrido 26-nov). Only an
  * Administrador archives; the project stays in rateware, archived.
@@ -122,20 +85,12 @@ export async function archiveShipperProject(id: string): Promise<void> {
   await callRatewareApi<{ row: RfxProject }>("update_rfx_process_project", { id, patch: { status: "archived" } });
 }
 
-/** The shipper sent its request back. */
-export const responded = (project: RfxProject) => project.rfi_status === "submitted" || project.status === "rfi_submitted";
-
-/** A shipper's request the team hasn't acted on yet: it came back, and it's neither a quote nor an event. */
-export const awaitsTeam = (project: RfxProject) =>
-  isIntake(project) && responded(project) && !project.bid_room_event_id && !projectQuote(project);
-
 type QuoteRef = { id: string; folio: string };
 async function receiptRows(ids: string[]) {
   if (!ids.length) return [];
   const result = await callQuotedeskApi<{ rows: { source_project_id: string; quote: QuoteRef }[] }>("list_spot_request_quotes", { project_ids: ids });
   return result.rows;
 }
-export const projectQuote = (project: RfxProject) => project.spot_quote ?? quoteFromNotes(project.notes);
 
 export async function listShipperProjects(isCurrent: () => boolean = () => true): Promise<RfxProject[]> {
   const res = await callRatewareApi<{ rows?: RfxProject[] }>("list_rfx_process_projects", { limit: 100 });
@@ -175,15 +130,6 @@ export async function launchShipperProject(projectId: string): Promise<string> {
 }
 
 // ------------------------------------------------------------ spot -> QuoteDesk
-
-/** Where a spot request went in QuoteDesk, kept in the project's notes. */
-const QUOTE_MARK = /QuoteDesk (Q-\d+) · ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
-
-export function quoteFromNotes(notes: string | null | undefined): { folio: string; id: string } | null {
-  const match = String(notes ?? "").match(QUOTE_MARK);
-  return match ? { folio: match[1], id: match[2] } : null;
-}
-
 
 interface ProjectDetail {
   project: RfxProject;

@@ -5,7 +5,8 @@ import { ErrorApi, MesaApi, type Transporte } from "../cliente/api.js";
 import { LECTURAS, sinSecretos } from "../servidor/proxy.js";
 import { sinProtegidos } from "../servidor/paso.js";
 import { esPrima, esProtegido, eventoSinAvisos } from "../dominio/protegidos.js";
-import { avisoEnviable, hoyMexico, versionVigente } from "../dominio/recorrido.js";
+import { avisoEnviable, hoyMexico, plazoParaPublicar, versionVigente } from "../dominio/recorrido.js";
+import { COMMERCIAL_MODEL_KEYS, acceptedCommercialModels, parseAcceptedCommercialModels } from "../dominio/modelosAceptados.js";
 import { claveIntento, intentosPorPreparar, intentosWhatsapp, seguimiento, textoIntento } from "../dominio/seguimiento.js";
 import { BLOQUEO_SIN_AVISOS, bloqueosMeta, enmascarar, estadoPlantilla, MENSAJE_PLANTILLA_PENDIENTE, PLANTILLA_RECORDATORIO, recordatorioYaEnviado, textoRecordatorio, VENTANA_RATEWARE, variablesRecordatorio } from "../dominio/whatsapp-meta.js";
 import { audienciaInvitacion, estadoRevision, resumenOmisiones } from "../dominio/revision.js";
@@ -14,7 +15,7 @@ import { REMITENTE, campanaDelEvento, campanaFr8bid, elegirPlantilla } from "../
 import { MAXIMO_POR_LLAMADA, leerResultado, requiereAtencion } from "../dominio/tandas.js";
 import type { Aviso, Detalle, Participacion, Rol, Ruta } from "../dominio/tipos.js";
 import { firmar, huella, huellaCuerpos, verificar } from "./confirmacion.js";
-import { ESCRITURAS_MCP } from "./transporte.js";
+import { ESCRITURAS_MCP, escrituraAcotadaValida } from "./transporte.js";
 
 // Entrega 2 del MCP: cambios con vista previa y «sí» explícito. preparar_* solo
 // lee y firma la vista previa; confirmar escribe por el proxy (/api/rateware).
@@ -24,7 +25,7 @@ import { ESCRITURAS_MCP } from "./transporte.js";
 // oferta o un plazo que cambie entre preparar y confirmar da 409 y nunca «aplicada».
 // Intento por WhatsApp: prepare_whatsapp_rfx_reminder (borrador + aprobación de 15 min de
 // Rateware) y send_whatsapp_outreach_messages, con la plantilla de Meta rateware_rfx_reminder_es.
-// Fuera del MCP (se hacen en la Mesa, con su liga): adjudicar, limpiar
+// Fuera del MCP (se hacen en la página del evento en Fr8Bid): adjudicar, limpiar
 // adjudicación, entregar a Rateware y avisos de adjudicación.
 
 const APP = "https://fr8bid.heymarksman.com";
@@ -62,6 +63,14 @@ const vista = "Solo lee y devuelve una vista previa con confirmacion_id; no escr
 
 export const herramientasEscritura = {
   ...herramientasCrearEvento,
+  preparar_publicacion: { rol: "operator" as Rol, descripcion: `Publica un borrador con rutas y plazo vigente. Publicar no invita ni envía nada. ${vista}`,
+    schema: z.object({ event_id: id }).strict() },
+  preparar_modelos_aceptados: { rol: "operator" as Rol, descripcion: `Cambia los modelos comerciales aceptados; null acepta todos. No procede si hay adjudicaciones. ${vista}`,
+    schema: z.object({ event_id: id, modelos: z.array(z.enum(COMMERCIAL_MODEL_KEYS as ["brokerage", "cost_plus", "sell_share", "fee_plus"])).min(1).nullable() }).strict() },
+  preparar_objetivo_ruta: { rol: "operator" as Rol, descripcion: `Cambia o quita el objetivo de una ruta con la versión leída. ${vista}`,
+    schema: z.object({ event_id: id, ruta_id: id, objetivo: z.number().finite().positive().nullable() }).strict() },
+  preparar_archivar: { rol: "admin" as Rol, descripcion: `Archiva un borrador vencido o un evento cerrado a ofertas sin ninguna oferta. Se puede restaurar desde la página del evento. ${vista}`,
+    schema: z.object({ event_id: id }).strict() },
   preparar_intentos: { rol: "operator" as Rol, descripcion: `Seguimiento (2º/3º intento por correo) a carriers que no han contestado, según la cadencia; excluye a quien ya respondió u ofertó. Al confirmar quedan como BORRADOR en la Cola de Rateware (no se envían). ${vista}`,
     schema: z.object({ event_id: id, participacion_ids: ids.optional() }).strict() },
   preparar_ya_respondio: { rol: "operator" as Rol, descripcion: `Marca que un carrier respondió o rechazó sin tarifa (lo saca de los intentos). Indica carrier_id o participacion_ids. Nunca sobre una participación con oferta: Rateware solo lo aplica si sigue sin tarifa. ${vista}`,
@@ -85,6 +94,7 @@ export type NombreEscritura = keyof typeof herramientasEscritura;
 
 // Rol mínimo por acción firmada (se comprueba al preparar Y al confirmar).
 const ROL_ACCION: Record<string, Rol> = {
+  publicacion: "operator", modelos_aceptados: "operator", objetivo_ruta: "operator", archivar: "admin",
   intentos: "operator", ya_respondio: "operator", captura: "operator", revision: "admin",
   invitacion_borradores: "operator", invitacion_envio: "admin", cambio_evento: "admin",
   reapertura_evento: "admin", whatsapp_intento: "operator"
@@ -224,6 +234,17 @@ export function evaluarEfecto(body: Record<string, any>, b: any): Efecto {
     }
     case "extend_rfx_due_date_if_unchanged":
       return !("due_date" in row) ? sinVerificar(body.event_id) : String(row.due_date ?? "").slice(0, 10) === body.patch?.due_date ? completo : nulo(body.event_id, "Rateware no reflejó el plazo nuevo");
+    case "update_rfx_event":
+      if (body.patch?.status === "open") return row.status === "open" ? completo : nulo(body.event_id, "Rateware no reflejó la publicación");
+      if (!("rfx_master_package" in row)) return sinVerificar(body.event_id);
+      const esperado = parseAcceptedCommercialModels(body.patch?.accepted_commercial_models);
+      return "models" in esperado && JSON.stringify(acceptedCommercialModels(row)) === JSON.stringify(esperado.models)
+        ? completo : nulo(body.event_id, "Rateware no reflejó los modelos aceptados");
+    case "update_rfx_lane":
+      return "target_rate" in row && igualCampo("target_rate", body.patch?.target_rate, row.target_rate)
+        ? completo : nulo(body.id, "Rateware no reflejó el objetivo");
+    case "archive_rfx_event":
+      return row.status === "archived" ? completo : nulo(body.id, "Rateware no reflejó el archivo");
     case "generate_outreach_drafts": {
       const esperados: string[] = (body.reviewed_vendor_ids || []).map(String);
       const generados = new Set((Array.isArray(b.rows) ? b.rows : []).map((x: any) => String(x?.vendor_id ?? "")));
@@ -255,7 +276,8 @@ export function respuestaValida(action: string, b: any, enviados: number): boole
   switch (action) {
     case "draft_bid_room_carrier_message": return fila(b.outreach_message) && !!b.outreach_message.id;
     case "create_outreach_campaign": return fila(b.row) && !!b.row.id;
-    case "record_rfx_invitation_wave_review": case "capture_rfx_bid_if_empty": case "mark_rfx_replied_if_empty": case "extend_rfx_due_date_if_unchanged": return fila(b.row);
+    case "record_rfx_invitation_wave_review": case "capture_rfx_bid_if_empty": case "mark_rfx_replied_if_empty": case "extend_rfx_due_date_if_unchanged":
+    case "update_rfx_event": case "update_rfx_lane": case "archive_rfx_event": return fila(b.row);
     case "generate_outreach_drafts": return Array.isArray(b.rows);
     case "send_outreach_messages": case "send_whatsapp_outreach_messages": return num(b.sent) && num(b.failed) && b.sent <= enviados;
     case "prepare_whatsapp_rfx_reminder": return fila(b.row) && !!b.row.id && typeof b.row.updated_at === "string" && fila(b.whatsapp_approval) && fila(b.preview) && Array.isArray(b.preview.parameters);
@@ -323,6 +345,22 @@ const bloqueoReapertura: Record<string, string> = {
 };
 const reaperturaNoConfigurada = () => new Rechazo("REAPERTURA_NO_CONFIGURADA", bloqueoReapertura.REAPERTURA_NO_CONFIGURADA, 503);
 
+// Una sola foto pura para preparar y confirmar P4. Solo contiene datos estables de
+// Rateware; las rutas se ordenan por id para que el orden de lectura no cambie la huella.
+function fotoPreparacionP4(d: Detalle) {
+  return {
+    id: d.evento.id, folio: d.evento.folio, nombre: d.evento.nombre,
+    shipper: d.evento.shipper, estado: d.evento.estado, plazo: d.evento.plazo,
+    modelos: d.modelosAceptados ?? null, modelos_bloqueados: d.modelosBloqueados ?? false,
+    rutas: d.rutas.map(r => ({ id: r.id, origen: r.origen, destino: r.destino,
+      caja: r.equipo, objetivo: r.objetivo, moneda: r.moneda,
+      updated_at: typeof r.cruda?.updated_at === "string" ? r.cruda.updated_at : null,
+      ofertas: r.participaciones.filter(p => p.versiones.length > 0).length,
+      adjudicaciones: r.participaciones.filter(p => p.rol || p.adjudicada).length
+    })).sort((a, b) => a.id.localeCompare(b.id))
+  };
+}
+
 export function crearEscrituras(t: Transporte, ctx: ContextoEscrituras) {
   const ahora = ctx.ahora ?? (() => new Date());
   const hoy = () => hoyMexico(ahora());
@@ -330,7 +368,7 @@ export function crearEscrituras(t: Transporte, ctx: ContextoEscrituras) {
   // Lista cerrada también aquí, además del transporte HTTP: lecturas + ESCRITURAS_MCP.
   const seguro: Transporte = async (s, body) => {
     const action = String(body.action);
-    if (s !== "rateware-api" || !(LECTURAS[s].has(action) || ESCRITURAS_MCP.has(action))) throw new Rechazo("FUERA_DEL_MCP", "Acción fuera del MCP.", 403);
+    if (s !== "rateware-api" || !(LECTURAS[s].has(action) || ESCRITURAS_MCP.has(action) || escrituraAcotadaValida(body))) throw new Rechazo("FUERA_DEL_MCP", "Acción fuera del MCP.", 403);
     for (const k of ["event_id", "rfx_event_id", "id"]) if (esProtegido(body[k])) throw new Rechazo("EVENTO_PROTEGIDO", "Evento protegido.", 404);
     const patch = body.patch as Record<string, unknown> | undefined;
     // Solo las formas que arma este MCP: captura con tarifa, «ya respondió» sin tarifa, plazo con el previo.
@@ -356,6 +394,11 @@ export function crearEscrituras(t: Transporte, ctx: ContextoEscrituras) {
     if (esProtegido(d.evento.id) || d.evento.id.toLowerCase() !== eventId.toLowerCase()) throw new Rechazo("EVENTO_PROTEGIDO", "Evento protegido.", 404);
     return d;
   }
+  async function leerP4(eventId: string): Promise<Detalle> {
+    const d = await leer(eventId);
+    if (esPrima(d.evento.folio)) throw new Rechazo("EVENTO_PROTEGIDO", "PRIMA está fuera de estas preparaciones.", 404);
+    return d;
+  }
   async function crudo(body: Record<string, unknown>) {
     const r = await seguro("rateware-api", body);
     if (r.status < 200 || r.status >= 300) throw new ErrorApi(r.status, String(r.body?.code || "LECTURA"), "No se pudo completar la lectura");
@@ -372,6 +415,54 @@ export function crearEscrituras(t: Transporte, ctx: ContextoEscrituras) {
   };
 
   const planes: Record<string, (a: any) => Promise<Plan>> = {
+    async publicacion(a: { event_id: string }) {
+      const d = await leerP4(a.event_id);
+      if (d.evento.estado !== "borrador") throw new Rechazo("NO_BORRADOR", "Solo se publica un borrador.");
+      if (!d.rutas.length) throw new Rechazo("SIN_RUTAS", "Agrega rutas antes de publicar.");
+      const plazo = plazoParaPublicar(d.evento.plazo, hoy());
+      if (plazo) throw new Rechazo("PLAZO_INVALIDO", plazo === "vencido" ? "El plazo venció: usa Cambiar plazo antes de publicar." : "Falta un plazo válido: usa Cambiar plazo antes de publicar.");
+      const foto = fotoPreparacionP4(d);
+      return { act: "publicacion", ev: d.evento.id, arg: a, evento: resumenEvento(d), foto,
+        cuerpos: [{ action: "update_rfx_event", event_id: d.evento.id, patch: { status: "open" }, expected_status: "draft" }],
+        vista: { nombre: d.evento.nombre, folio: d.evento.folio, shipper: d.evento.shipper,
+          rutas_conteo: foto.rutas.length, rutas: foto.rutas.map(r => ({ id: r.id, origen: r.origen, destino: r.destino, caja: r.caja, objetivo: r.objetivo, moneda: r.moneda })),
+          plazo: d.evento.plazo, modelos_aceptados: d.modelosAceptados ?? null, null_significa: "todos los modelos",
+          efecto: "Publicar abre el evento; no invita ni envía nada." } };
+    },
+    async modelos_aceptados(a: { event_id: string; modelos: string[] | null }) {
+      const d = await leerP4(a.event_id);
+      if (d.rutas.some(r => r.participaciones.some(p => p.rol || p.adjudicada)) || d.evento.estado === "adjudicado")
+        throw new Rechazo("ADJUDICADO", "El evento ya tiene adjudicaciones; no se cambian modelos.");
+      if (d.modelosBloqueados) throw new Rechazo("MODELOS_BLOQUEADOS", "La política de modelos está bloqueada en Rateware.");
+      if (!["borrador", "abierto"].includes(d.evento.estado)) throw new Rechazo("ESTADO", "Los modelos solo cambian en borrador o abierto.");
+      return { act: "modelos_aceptados", ev: d.evento.id, arg: a, evento: resumenEvento(d), foto: fotoPreparacionP4(d),
+        cuerpos: [{ action: "update_rfx_event", event_id: d.evento.id, patch: { accepted_commercial_models: a.modelos } }],
+        vista: { antes: d.modelosAceptados ?? null, despues: a.modelos, null_significa: "todos los modelos" } };
+    },
+    async objetivo_ruta(a: { event_id: string; ruta_id: string; objetivo: number | null }) {
+      const d = await leerP4(a.event_id);
+      if (!["borrador", "abierto"].includes(d.evento.estado)) throw new Rechazo("ESTADO", "El objetivo solo cambia en borrador o abierto.");
+      const r = d.rutas.find(x => x.id === a.ruta_id);
+      if (!r) throw new Rechazo("RUTA_AJENA", "La ruta no pertenece al evento.", 404);
+      if (r.participaciones.some(p => p.rol || p.adjudicada) || r.desiertaMotivo) throw new Rechazo("RUTA_DECIDIDA", "La ruta ya está decidida.");
+      const version = r.cruda?.updated_at;
+      if (typeof version !== "string" || !version.trim()) throw new Rechazo("SIN_VERSION", "La ruta no trae updated_at; no se escribe sin versión.");
+      return { act: "objetivo_ruta", ev: d.evento.id, arg: a, evento: resumenEvento(d), foto: fotoPreparacionP4(d),
+        cuerpos: [{ action: "update_rfx_lane", event_id: d.evento.id, id: r.id, patch: { target_rate: a.objetivo }, expected_updated_at: version }],
+        vista: { ruta: { id: r.id, origen: r.origen, destino: r.destino, caja: r.equipo }, antes: r.objetivo, despues: a.objetivo, moneda: r.moneda } };
+    },
+    async archivar(a: { event_id: string }) {
+      const d = await leerP4(a.event_id);
+      const ofertas = d.rutas.flatMap(r => r.participaciones).filter(p => p.versiones.length > 0).length;
+      const borradorVencido = d.evento.estado === "borrador" && plazoParaPublicar(d.evento.plazo, hoy()) === "vencido";
+      const cerradoVacio = d.evento.estado === "cerrado" && ofertas === 0;
+      if (!borradorVencido && !cerradoVacio) throw new Rechazo("NO_ARCHIVABLE", ofertas ? "No se archiva un evento con ofertas salvo un borrador vencido." : "Solo se archiva un borrador vencido o un cerrado a ofertas sin ofertas.");
+      if (d.rutas.some(r => r.participaciones.some(p => p.rol || p.adjudicada))) throw new Rechazo("ADJUDICADO", "No se archiva un evento adjudicado.");
+      return { act: "archivar", ev: d.evento.id, arg: a, evento: resumenEvento(d), foto: fotoPreparacionP4(d),
+        cuerpos: [{ action: "archive_rfx_event", id: d.evento.id, confirmed: true, confirmation_action: "archive_rfx_event" }],
+        vista: { estado: d.evento.estado, plazo: d.evento.plazo, ofertas,
+          efecto: "Archivar solo lo saca de las listas activas. No avisa a nadie. Se puede deshacer (restaurar) en la página del evento en Fr8Bid." } };
+    },
     async intentos(a: { event_id: string; participacion_ids?: string[] }) {
       const d = await leer(a.event_id);
       // Mismas reglas que la Mesa: evento abierto y respuestas consultadas (null o
@@ -752,7 +843,14 @@ export function crearEscrituras(t: Transporte, ctx: ContextoEscrituras) {
       }
       log.frase_ok = frase.slice(0, 100);
       if (huellaCuerpos(c.cuerpos, c.fijo) !== c.h) throw new Rechazo("ALTERADA", "La confirmación no coincide con su vista previa.", 400);
-      if (esProtegido(c.ev) || c.cuerpos.some(b => !ESCRITURAS_MCP.has(String(b.action)) || ![b.event_id, b.rfx_event_id].includes(c.ev))) throw new Rechazo("ALTERADA", "La confirmación no coincide con su vista previa.", 400);
+      const accionesP4: Record<string, string> = { publicacion: "update_rfx_event", modelos_aceptados: "update_rfx_event", objetivo_ruta: "update_rfx_lane", archivar: "archive_rfx_event" };
+      const esP4 = Object.hasOwn(accionesP4, c.act);
+      if (esProtegido(c.ev) || (esP4 && (c.cuerpos.length !== 1 || c.cuerpos[0]?.action !== accionesP4[c.act] ||
+          (c.act === "publicacion" && (c.cuerpos[0].patch as any)?.status !== "open") ||
+          (c.act === "modelos_aceptados" && !Object.hasOwn((c.cuerpos[0].patch as Record<string, unknown> | undefined) ?? {}, "accepted_commercial_models")))) ||
+          c.cuerpos.some(b => !(ESCRITURAS_MCP.has(String(b.action)) || escrituraAcotadaValida(b)) ||
+            (b.action === "archive_rfx_event" ? b.id !== c.ev : ![b.event_id, b.rfx_event_id].includes(c.ev))))
+        throw new Rechazo("ALTERADA", "La confirmación no coincide con su vista previa.", 400);
       if (c.act === "reapertura_evento") {
         // La relectura de versión y dependencias se hace con el candado del evento
         // en Rateware. La misma operación devuelve el recibo sin volver a aplicarla.
