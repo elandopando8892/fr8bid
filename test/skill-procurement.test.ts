@@ -50,7 +50,10 @@ describe("skills del rol de Procurement", () => {
     expect(texto).not.toContain("seguimiento_evento");
     // La caja sale de segmento.caja y lo que falta de la ruta se pide antes de buscar.
     expect(texto).toContain("`segmento.caja`");
-    expect(texto).toMatch(/pídelos antes de buscar; no los deduzcas/);
+    expect(texto).toMatch(/sin que el usuario haya dado su CP, pídelos antes de buscar; no los deduzcas/);
+    // Los descartados se separan primero, tengan o no ID de Rateware, y nadie cuenta dos veces.
+    expect(texto).toMatch(/clasifica primero los descartados/);
+    expect(texto).toMatch(/tengan o no `rateware_vendor_id`\. No se proponen para nada/);
     // Ningún candidato desaparece: los que ya están en la ruta se cuentan.
     expect(texto).toMatch(/\*\*Ya en esta ruta\*\*/);
     expect(texto).toMatch(/deben sumar los candidatos que devolvió la herramienta/);
