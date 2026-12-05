@@ -8,12 +8,13 @@ import { ErrorApi } from "../cliente/api.js";
 import { ACTOS_CONTACTOS, actoDe, crearContactos, herramientasContactos, type TransporteContactos } from "./contactos.js";
 import { ACTOS_LISTAS, crearListas, herramientasListas } from "./listas.js";
 import { crearAprobaciones, herramientasAprobaciones } from "./aprobaciones.js";
+import { INSTRUCCIONES } from "./instrucciones.js";
 
 /** Escrituras: transporte de escritura propio (ESCRITURAS_MCP) y la identidad OAuth de la sesión. */
 export type OpcionesEscritura = Omit<ContextoEscrituras, "rol" | "ahora"> & { t: Transporte; tc?: TransporteContactos; tl?: Transporte };
 
 export function crearServidor(t: Transporte, rol: Rol, ahora?: () => Date, escrituras?: OpcionesEscritura) {
-  const servidor = new McpServer({ name: "fr8bid-mcp-server", version: "0.2.0" });
+  const servidor = new McpServer({ name: "fr8bid-mcp-server", version: "0.2.0" }, { instructions: INSTRUCCIONES });
   const leer = crearLecturas(t, ahora, rol);
   for (const [nombre, h] of Object.entries(herramientas)) {
     servidor.registerTool(nombre, {

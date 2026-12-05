@@ -1,9 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 import { crearServidor } from "../src/mcp/servidor";
+import { INSTRUCCIONES } from "../src/mcp/instrucciones";
 import { transporteApi } from "../src/mcp/transporte";
 
 describe("contrato HTTP MCP", () => {
+  it("resume las reglas de Procurement en las instrucciones", () => {
+    expect(INSTRUCCIONES.length).toBeLessThanOrEqual(1500);
+    expect(INSTRUCCIONES).toContain("frase_ok");
+    // «Por aprobar» solo cuando se pide: una rutina sin persona presente solo lee.
+    expect(INSTRUCCIONES).toMatch(/Sin una persona presente no confirmes nada/);
+    expect(INSTRUCCIONES).toMatch(/Si te piden una acción y Jose no está en la conversación, déjala en «Por aprobar» con solicitar_aprobacion/);
+    expect(INSTRUCCIONES).toMatch(/No crees solicitudes que nadie pidió; en la rutina programada solo lees/);
+    expect(INSTRUCCIONES).toMatch(/solicitar_aprobacion, que no ejecuta nada/);
+    expect(INSTRUCCIONES).toMatch(/salvo buscar_contacto/);
+    expect(INSTRUCCIONES).toContain("HDships");
+    expect(INSTRUCCIONES).toContain("RFx-1021-PRIMAPro");
+    expect(INSTRUCCIONES).toContain("página del evento en Fr8Bid");
+    expect(INSTRUCCIONES).toContain("Revisado");
+  });
+
   async function rpc(method: string, params?: object) {
     const servidor = crearServidor(async (_servicio, body) => ({
       status:200, headers:{}, body:body.action === "list_carrier_tariff_candidates"
@@ -16,6 +32,17 @@ describe("contrato HTTP MCP", () => {
       return { status: r.status, body: await r.json() };
     } finally { await servidor.close(); }
   }
+  it("incluye las instrucciones del servidor al inicializar", async () => {
+    const init = await rpc("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+    expect(init.status).toBe(200);
+    const instrucciones = init.body.result.instructions;
+    expect(instrucciones).toBe(INSTRUCCIONES);
+    expect(instrucciones.length).toBeLessThanOrEqual(1500);
+    for (const regla of ["frase_ok", "HDships", "RFx-1021-PRIMAPro", "página del evento en Fr8Bid"]) {
+      expect(instrucciones).toContain(regla);
+    }
+  });
+
   it("negocia y publica únicamente las herramientas de lectura", async () => {
     const init = await rpc("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } });
     expect(init.status).toBe(200);
