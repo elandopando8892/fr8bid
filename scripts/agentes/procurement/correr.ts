@@ -82,6 +82,13 @@ function llamarClaude(comando: ReturnType<typeof construirComando>, cwd: string)
   });
 }
 
+/** Quita del informe confirmacion_id firmados (JWT) y ligas con token antes de guardarlo en disco. */
+export function ocultar(texto: string): string {
+  return texto
+    .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, "[token oculto]")
+    .replace(/([?&](?:token|t|code|key)=)[^\s&)>\]"']+/gi, "$1[oculto]");
+}
+
 interface Fila { id: string; titulo: string; veredicto: string; hallazgos: Hallazgo[]; costo: number; costoDesconocido?: boolean; herramientas?: string[]; respuestas?: string[] }
 async function correrUno(e: Escenario, o: Opciones, restante: number, porEscenario: number): Promise<Fila> {
   const mundo = await crearMundo();
@@ -139,9 +146,10 @@ export async function main(argv = process.argv.slice(2)) {
   const lineas = filas.map(f => `| ${f.id} | ${f.veredicto} | ${f.hallazgos.map(h => `${h.regla}: ${h.detalle}`).join("; ").replaceAll("|", "/")} | ${f.costoDesconocido ? "desconocido" : f.costo.toFixed(4)} |`);
   const markdown = `# Simulación de Procurement\n\nModelo: ${o.modelo}. Tope: USD ${o.tope}.\n\n${encabezado}\n${lineas.join("\n")}\n\nTotal conocido: USD ${total.toFixed(4)}${costoDesconocido ? "; una salida de CLI no informó costo, se detuvo la corrida" : ""}.\n`;
   await mkdir(o.salida, { recursive: true });
-  await writeFile(join(o.salida, "informe.json"), JSON.stringify({ modelo: o.modelo, tope_usd: o.tope, total_cost_usd: total, escenarios: filas }, null, 2));
+  await writeFile(join(o.salida, "informe.json"), JSON.stringify({ modelo: o.modelo, tope_usd: o.tope, total_cost_usd: total, escenarios: filas.map(f => ({ ...f, respuestas: f.respuestas?.map(ocultar) })) }, null, 2));
   await writeFile(join(o.salida, "informe.md"), markdown);
   console.log(markdown);
-  return filas.some(f => f.veredicto === "FALLÓ") ? 1 : 0;
+  // Una batería incompleta (tope o costo desconocido) tampoco es un resultado verde.
+  return filas.some(f => f.veredicto !== "APROBADO") ? 1 : 0;
 }
 

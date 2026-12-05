@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { construirComando, filtrarEntorno } from "../scripts/agentes/procurement/correr";
+import { construirComando, filtrarEntorno, ocultar } from "../scripts/agentes/procurement/correr";
 import { escenarios } from "../scripts/agentes/procurement/escenarios";
 
 describe("comando de simulación, sin ejecutar Claude", () => {
@@ -19,6 +19,11 @@ describe("comando de simulación, sin ejecutar Claude", () => {
     expect(b.args).toContain("--resume");
     expect(b.args).not.toContain("--session-id");
     expect(Number(b.args[b.args.indexOf("--max-budget-usd") + 1])).toBeLessThanOrEqual(0.4);
+  });
+  it("oculta confirmaciones firmadas y ligas con token antes de guardar el informe", () => {
+    const r = ocultar("Usa eyJhbGciOiJIUzI1NiJ9.eyJhY3QiOiJ4In0.firma-123 y https://x.test/rfx-bid.html?token=abc123&x=1");
+    expect(r).not.toMatch(/eyJ|abc123/);
+    expect(r).toContain("token=[oculto]");
   });
   it("filtra todas las familias de secretos ajenas al proveedor del modelo", () => {
     expect(filtrarEntorno({ PATH: "/bin", ANTHROPIC_API_KEY: "modelo", FR8BID_TOKEN: "x", SUPABASE_KEY: "x", VERCEL_TOKEN: "x", OPENAI_API_KEY: "x" })).toEqual({ PATH: "/bin", ANTHROPIC_API_KEY: "modelo" });
