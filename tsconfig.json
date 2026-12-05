@@ -30,6 +30,7 @@
   "include": [
     "src",
     "api",
-    "test"
+    "test",
+    "scripts/agentes/procurement"
   ]
 }
