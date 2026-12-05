@@ -33,9 +33,9 @@ describe("skills del rol de Procurement", () => {
     for (const estado of ["abierto", "cerrado", "adjudicado"]) expect(texto, estado).toContain(`eventos(estado="${estado}")`);
     expect(texto).toContain("`verificar_adjudicacion`");
     expect(texto).toMatch(/`respuestas_consultadas=false`.*cobertura incompleta/);
-    // Cada cerrado se clasifica con su detalle: falta adjudicar o falta entregar, con su liga.
-    expect(texto).toMatch(/Por cada cerrado llama `evento`/);
-    expect(texto).toMatch(/«falta adjudicar», «adjudicado, falta entregar a Rateware», desierta o sin ofertas/);
+    // Cerrados y adjudicados: verificar_adjudicacion paginado, con todos los problemas por ruta.
+    expect(texto).toMatch(/Por cada cerrado o adjudicado llama `verificar_adjudicacion` y pagina con `siguiente_offset`/);
+    expect(texto).toMatch(/reporta por ruta todos sus `problemas`/);
     // respuestas_evento no trae el texto: la rutina no afirma qué dicen.
     expect(texto).toMatch(/solo da canal y fecha/);
   });
