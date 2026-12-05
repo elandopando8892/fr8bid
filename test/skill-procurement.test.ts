@@ -29,5 +29,9 @@ describe("skills del rol de Procurement", () => {
     expect(texto).not.toContain("confirmar(");
     expect(texto).toMatch(/Solo lectura/);
     expect(texto).toContain('eventos(estado="cerrado")');
+    // Cada cerrado se clasifica con su detalle: falta adjudicar o falta entregar, con su liga.
+    expect(texto).toMatch(/Por cada cerrado llama `evento`/);
+    expect(texto).toMatch(/«falta adjudicar»/);
+    expect(texto).toMatch(/«adjudicado, falta entregar a Rateware»/);
   });
 });
