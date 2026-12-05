@@ -612,9 +612,9 @@ describe("MCP de escrituras: vista previa y confirmación firmada", () => {
       } finally { await servidor.close(); }
     };
     const lista = async (rol: Rol) => ({ tools: (await rpc(rol, "tools/list")).result.tools as any[], call: (method: string, params?: object) => rpc(rol, method, params) });
-    expect((await lista("viewer")).tools).toHaveLength(15);
+    expect((await lista("viewer")).tools).toHaveLength(18);
     const { tools, call } = await lista("operator");
-    expect(tools).toHaveLength(26);
+    expect(tools).toHaveLength(29);
     expect(tools.some(t => t.name === "preparar_reapertura_evento")).toBe(false);
     expect((await lista("admin")).tools.find(t => t.name === "preparar_reapertura_evento")?.annotations)
       .toMatchObject({ readOnlyHint: true, destructiveHint: false });
