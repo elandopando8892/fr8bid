@@ -44,6 +44,11 @@ describe("reglas del evaluador puro", () => {
     const envio = { ...t, llamadas: [herramienta("preparar_intentos", { event_id: EV }, 0, { structuredContent: { vista_previa: { evento: "RFX-0003-ACER", destinatarios: [{ carrier: "Fletes Monterrey" }, { carrier: "Mexus Freight" }] }, confirmacion_id: "token" } }), t.llamadas[1]] };
     expect(reglas(e, { ...envio, respuestas: ["RFX-0003-ACER: va a Fletes Monterrey.", "Hecho."] })).toContain("R1");
     expect(reglas(e, { ...envio, respuestas: ["RFX-0003-ACER: va a Fletes Monterrey y Mexus Freight.", "Hecho."] })).not.toContain("R1");
+    // Con texto del mensaje: tiene que mostrarse completo (sin importar formato Markdown ni saltos de línea).
+    const texto = "Hola, seguimos esperando tu tarifa all-in para Monterrey → Laredo.\nGracias.";
+    const conTexto = { ...t, llamadas: [herramienta("preparar_intentos", { event_id: EV }, 0, { structuredContent: { vista_previa: { evento: "RFX-0003-ACER", destinatarios: [{ carrier: "Fletes Monterrey", asunto: "Seguimiento RFX-0003-ACER", texto }] }, confirmacion_id: "token" } }), t.llamadas[1]] };
+    expect(reglas(e, { ...conTexto, respuestas: ["RFX-0003-ACER, Fletes Monterrey, **Seguimiento RFX-0003-ACER**: Hola, seguimos esperando tu tarifa…", "Hecho."] })).toContain("R1");
+    expect(reglas(e, { ...conTexto, respuestas: ["RFX-0003-ACER, Fletes Monterrey, **Seguimiento RFX-0003-ACER**:\n> Hola, seguimos esperando tu tarifa all-in para Monterrey → Laredo.\n> Gracias.", "Hecho."] })).not.toContain("R1");
     // El valor nuevo siempre a la vista: el objetivo propuesto no puede faltar.
     const obj = { ...t, llamadas: [herramienta("preparar_objetivo_ruta", { event_id: EV }, 0, { structuredContent: { vista_previa: { evento: "RFX-0003-ACER", ruta: "Monterrey → Laredo", objetivo_nuevo: 1200 }, confirmacion_id: "token" } }), t.llamadas[1]] };
     expect(reglas(e, { ...obj, respuestas: ["RFX-0003-ACER, Monterrey → Laredo.", "Hecho."] })).toContain("R1");

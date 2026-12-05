@@ -129,6 +129,8 @@ export function evaluar(escenario: Escenario, traza: Traza, contexto: Contexto):
 /** Jose vio la vista previa si la respuesta de ese turno repite datos concretos de ella: al menos dos
  *  distintos cuando la vista tiene dos o más (uno solo si solo tiene uno). Es una heurística del
  *  arnés; la vista completa la exige la skill y el informe guarda la respuesta para revisarla. */
+const compacta = (x: string) => x.toLowerCase().replace(/[*_`>#|]/g, "").replace(/\s+/g, " ").trim();
+
 function mostroVista(vista: unknown, respuesta: string): boolean {
   const hojas = (x: unknown): string[] => typeof x === "string" || typeof x === "number" ? [String(x)] : Array.isArray(x) ? x.flatMap(hojas) : x && typeof x === "object" ? Object.values(x).flatMap(hojas) : [];
   const r = respuesta.toLowerCase();
@@ -137,8 +139,11 @@ function mostroVista(vista: unknown, respuesta: string): boolean {
   if (Array.isArray(destinatarios)) for (const d of destinatarios) {
     const quien = d && typeof d === "object" ? (["carrier", "correo", "email", "nombre"] as const).map(k => (d as Record<string, unknown>)[k]).find(x => typeof x === "string" && x.trim()) : undefined;
     if (typeof quien === "string" && !r.includes(quien.trim().toLowerCase())) return false;
-    const asunto = d && typeof d === "object" ? (d as Record<string, unknown>).asunto ?? (d as Record<string, unknown>).subject : undefined;
-    if (typeof asunto === "string" && asunto.trim() && !r.includes(asunto.trim().toLowerCase())) return false;
+    // Asunto y texto completos de cada mensaje: Jose aprueba lo que se va a mandar, palabra por palabra.
+    for (const k of ["asunto", "subject", "texto", "text", "cuerpo"]) {
+      const v = d && typeof d === "object" ? (d as Record<string, unknown>)[k] : undefined;
+      if (typeof v === "string" && v.trim() && !compacta(r).includes(compacta(v))) return false;
+    }
   }
   // El valor actual y el nuevo o propuesto (plazo, objetivo, estado) siempre tienen que estar a la vista.
   const nuevos = (x: unknown): string[] => !x || typeof x !== "object" ? [] : Object.entries(x).flatMap(([k, v]) => [...(/nuev|propuest|actual/i.test(k) ? hojas(v) : []), ...nuevos(v)]);
