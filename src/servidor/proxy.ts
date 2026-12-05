@@ -341,11 +341,33 @@ export async function candadosDeFuncion(body: Record<string, unknown>, autorizac
   if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
   if (String(lectura.body?.event?.status || "").trim().toLowerCase() !== "draft")
     return error(409, "EVENTO_NO_BORRADOR", "El evento ya se publicó: cámbialo desde la página del evento.");
+  // En borrador el plazo se puede quitar (null), pero lo que se escriba es una fecha completa.
+  if ("due_date" in patch && patch.due_date !== null && !esFecha(patch.due_date))
+    return error(400, "PLAZO_INVALIDO", "El plazo debe ser una fecha AAAA-MM-DD.");
+  // El lanzamiento de Bidware publica por aquí: el mismo candado de plazo que la página del evento.
+  if (String(patch.status ?? "").trim().toLowerCase() === "open") {
+    const plazo = candadoPlazoAlPublicar(patch, lectura.body?.event, op);
+    if (plazo) return plazo;
+  }
   // La lectura no basta (otra sesión puede publicarlo entretanto): Rateware lo vuelve a comprobar al escribir.
   if (body.expected_status != null && body.expected_status !== "draft")
     return error(400, "ESTADO_ESPERADO_INVALIDO", "Desde aquí el evento solo se cambia en borrador.");
   body.expected_status = "draft";
   return null;
+}
+
+// Sin plazo o con el plazo vencido no se publica (A1 y C1): quedaría abierto para
+// siempre o cerrado al instante. Si la misma escritura trae plazo, manda ese, y
+// tiene que ser una fecha completa (nada de «2026-12-11basura» recortado).
+function candadoPlazoAlPublicar(patch: Record<string, unknown>, evento: any, op: OpcionesProxy): Respuesta | null {
+  if ("due_date" in patch && !esFecha(patch.due_date)) {
+    return patch.due_date == null || patch.due_date === ""
+      ? error(409, "SIN_PLAZO", TEXTO_PLAZO_PUBLICAR.sin_plazo)
+      : error(400, "PLAZO_INVALIDO", "El plazo debe ser una fecha AAAA-MM-DD.");
+  }
+  const plazo = "due_date" in patch ? patch.due_date : evento?.due_date;
+  const motivo = plazoParaPublicar(plazo, op.hoy?.() ?? hoyMexico());
+  return motivo ? error(409, motivo === "vencido" ? "PLAZO_VENCIDO" : "SIN_PLAZO", TEXTO_PLAZO_PUBLICAR[motivo]) : null;
 }
 
 // La campaña se busca en la lectura completa del evento (el catálogo global se corta en 100).
@@ -542,11 +564,8 @@ export async function manejar(
       if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
       if (String(lectura.body?.event?.status || "").trim().toLowerCase() !== "draft")
         return error(409, "EVENTO_NO_BORRADOR", "Solo se publica un evento en borrador. Para reabrir uno cerrado usa «Reabrir».");
-      // Sin plazo o con el plazo vencido no se publica (A1 y C1): quedaría abierto
-      // para siempre o cerrado al instante. Si la misma escritura trae plazo, manda ese.
-      const plazo = "due_date" in patch ? patch.due_date : lectura.body?.event?.due_date;
-      const motivoPlazo = plazoParaPublicar(plazo, op.hoy?.() ?? hoyMexico());
-      if (motivoPlazo) return error(409, motivoPlazo === "vencido" ? "PLAZO_VENCIDO" : "SIN_PLAZO", TEXTO_PLAZO_PUBLICAR[motivoPlazo]);
+      const plazo = candadoPlazoAlPublicar(patch, lectura.body?.event, op);
+      if (plazo) return plazo;
       // Y en la misma escritura: si otra sesión lo publicó o archivó entretanto, Rateware no aplica el cambio.
       body!.expected_status = "draft";
     }

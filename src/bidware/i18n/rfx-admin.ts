@@ -3192,7 +3192,17 @@ export const copy = {
   },
   "text796": { "es": "al menos un modelo comercial", "en": "at least one commercial model" },
   "text797": { "es": "Modelos: {0}", "en": "Models: {0}" },
-  "text798": { "es": "Fijo: este evento opera únicamente en compra-venta.", "en": "Fixed: this event runs on buy-sell only." }
+  "text798": { "es": "Fijo: este evento opera únicamente en compra-venta.", "en": "Fixed: this event runs on buy-sell only." },
+  "text799": { "es": "El cierre de cotización ya pasó", "en": "The quote deadline has passed" },
+  "text800": {
+    "es": "Cámbialo en «Datos y cédula» antes de lanzar: publicado así, cerraría a ofertas al instante.",
+    "en": "Change it in «Details & brief» before launching: launched like this, it would close to bids right away."
+  },
+  "text801": { "es": "Falta el cierre de cotización", "en": "The quote deadline is missing" },
+  "text802": {
+    "es": "Ponlo en «Datos y cédula» antes de lanzar: sin plazo nunca cierra solo.",
+    "en": "Set it in «Details & brief» before launching: without one it never closes by itself."
+  }
 };
 
 export const tr = translator(copy);

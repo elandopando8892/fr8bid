@@ -24,6 +24,7 @@ import { isSystem, languageOf, listTemplates } from "@/features/outreach/templat
 import type { CarrierListTemplate, RfxEvent, Vendor } from "@/types/domain";
 import type { LaneWithInvitations } from "./stages";
 import { EVENT_TYPES, VISIBILITY_MODES, type LaneRubrics } from "./newEvent.service";
+import { hoyMexico, plazoParaPublicar } from "../../../dominio/recorrido.js";
 import { updateRfxEvent } from "./rfx.service";
 
 /** The three rubros that invite the right carriers; the other three only warn of cost. */
@@ -163,7 +164,13 @@ export function NewEventLaunch({
   const segmentLabel = SEGMENTS.find((s) => s.value === segment);
   const channels = CHANNEL_CHOICES.find((c) => c.key === channel)!.channels;
 
+  // Lanzar publica el borrador, y el servidor no publica sin plazo vigente (A1 y C1):
+  // se dice aquí, antes de preparar la lista y los borradores.
+  const esBorrador = ["", "draft"].includes(String(event.status ?? "").toLowerCase());
+  const motivoPlazo = esBorrador ? plazoParaPublicar(event.due_date, hoyMexico()) : null;
+  const textoPlazo = motivoPlazo === "vencido" ? tr("text800") : motivoPlazo ? tr("text802") : null;
   const checks: { ok: boolean; warn?: boolean; title: string; detail: string }[] = [
+    ...(motivoPlazo ? [{ ok: false, title: tr(motivoPlazo === "vencido" ? "text799" : "text801"), detail: textoPlazo ?? "" }] : []),
     {
       ok: !missingCore.length,
       warn: missingCore.length > 0,
@@ -201,7 +208,7 @@ export function NewEventLaunch({
       detail: `${visibility.label} — ${visibility.hint}`,
     },
   ];
-  const ready = lanes.length > 0 && Boolean(template) && toAdd.length + inRfx.size > 0 && Boolean(message) && !busy;
+  const ready = !motivoPlazo && lanes.length > 0 && Boolean(template) && toAdd.length + inRfx.size > 0 && Boolean(message) && !busy;
 
   async function launch() {
     if (!ready || !template || !message) return;
@@ -248,7 +255,7 @@ export function NewEventLaunch({
       }
       // Launching opens the Bid Room (2026-09-29): a draft never shows on the
       // public board. Last, so a failed step above leaves nothing half open.
-      if (["", "draft"].includes(String(event.status ?? "").toLowerCase())) {
+      if (esBorrador) {
         setStep(tr("text443"));
         await updateRfxEvent(eventId, { status: "open" });
       }
@@ -454,7 +461,7 @@ export function NewEventLaunch({
           <button
             className="primary"
             disabled={!canWork || !ready}
-            title={canWork ? (ready ? undefined : tr("text484")) : NEED_REASON.operate}
+            title={canWork ? (ready ? undefined : textoPlazo ?? tr("text484")) : NEED_REASON.operate}
             onClick={launch}
           >
             {busy ? step ?? tr("text485") : tr("text486")}

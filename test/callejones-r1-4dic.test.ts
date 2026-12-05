@@ -1,7 +1,8 @@
 // Paquete R1 de la revisión general de recorridos (4-dic-2026): callejones sin
 // salida y listas al día. Datos [Sintético].
 import { describe, expect, it } from "vitest";
-import { manejar } from "../src/servidor/proxy";
+import { candadosDeFuncion, manejar } from "../src/servidor/proxy";
+import { cierreVigente, notasConCierre } from "../src/dominio/cierre";
 import {
   ACCION_ARCHIVADO,
   ACCION_CAMBIAR_PLAZO,
@@ -200,6 +201,9 @@ describe("B5 y B6 · listas", () => {
     expect(e.cierre).toEqual({ el: "2026-12-04", plazoOriginal: "2026-12-14" });
     const [sinNota] = resumenes({ rows: [{ ...fila, notes: null }] }, HOY);
     expect(sinNota.cierre).toBeNull();
+    // Una marca de un cierre anterior (se reabrió y volvió a cerrar o a vencer) no se muestra.
+    const [vieja] = resumenes({ rows: [{ ...fila, due_date: "2026-12-02", notes: "[Fr8Bid] Cerrado a ofertas el 2026-11-20 · plazo original 2026-11-30" }] }, HOY);
+    expect(vieja.cierre).toBeNull();
   });
   it("rutas y carriers de un borrador son del Operador, como en la página; el Administrador también los ve en «Te toca»", () => {
     const base = { id: "e", folio: "RFx-1", nombre: "[Sintético] Borrador", shipper: "[Sintético]", estado: "borrador" as const, plazo: "2026-12-11", prueba: false, rutas: [], ofertas: 0, participaciones: 0 };
@@ -213,5 +217,48 @@ describe("B5 y B6 · listas", () => {
     expect(grupoDe({ ...base, estado: "archivado", prueba: true }, HOY, true)).toBe("archivados");
     expect(grupoDe({ ...base, estado: "archivado", prueba: false }, HOY, false)).toBe("archivados");
     expect(grupoDe({ ...base, estado: "abierto", prueba: true }, HOY, true)).toBe("pruebas");
+  });
+});
+
+describe("Codex ronda 3 · el lanzamiento de Bidware publica con el mismo candado de plazo", () => {
+  async function candado(patch: Record<string, unknown>, det: unknown) {
+    const body: Record<string, unknown> = { action: "update_rfx_event", id: EV, patch };
+    const r = await candadosDeFuncion(body, "Bearer x", op(det, []));
+    return r ? { status: r.status, code: r.body?.code } : { pasa: true, expected_status: body.expected_status };
+  }
+  it("no publica sin plazo, con el plazo vencido ni con una fecha a medias", async () => {
+    expect(await candado({ status: "open" }, borrador("2026-12-01"))).toEqual({ status: 409, code: "PLAZO_VENCIDO" });
+    expect(await candado({ status: "open" }, borrador(null))).toEqual({ status: 409, code: "SIN_PLAZO" });
+    expect(await candado({ status: "open", due_date: null }, borrador("2026-12-11"))).toEqual({ status: 409, code: "SIN_PLAZO" });
+    expect(await candado({ status: "open", due_date: "2026-12-01" }, borrador("2026-12-11"))).toEqual({ status: 409, code: "PLAZO_VENCIDO" });
+    expect(await candado({ status: "open", due_date: "2026-12-11basura" }, borrador("2026-12-11"))).toEqual({ status: 400, code: "PLAZO_INVALIDO" });
+  });
+  it("publica con plazo vigente y deja editar el borrador, incluso quitarle el plazo", async () => {
+    expect(await candado({ status: "open" }, borrador(HOY))).toEqual({ pasa: true, expected_status: "draft" });
+    expect(await candado({ status: "open", due_date: "2026-12-11" }, borrador("2026-12-01"))).toEqual({ pasa: true, expected_status: "draft" });
+    expect(await candado({ due_date: null }, borrador("2026-12-11"))).toEqual({ pasa: true, expected_status: "draft" });
+    expect(await candado({ due_date: "2026-12-20" }, borrador("2026-12-01"))).toEqual({ pasa: true, expected_status: "draft" });
+    expect(await candado({ due_date: "20-12-2026" }, borrador("2026-12-01"))).toEqual({ status: 400, code: "PLAZO_INVALIDO" });
+  });
+});
+
+describe("Codex ronda 3 · la fecha de cierre es la del cierre actual", () => {
+  it("la marca solo vale si el plazo es el día anterior a su fecha", () => {
+    const nota = "[Fr8Bid] Cerrado a ofertas el 2026-12-04 · plazo original 2026-12-14";
+    expect(cierreVigente(nota, "2026-12-03")).toEqual({ el: "2026-12-04", plazoOriginal: "2026-12-14" });
+    expect(cierreVigente(nota, "2026-12-03T23:59:00Z")).not.toBeNull();
+    expect(cierreVigente(nota, "2026-12-20")).toBeNull();
+    expect(cierreVigente(nota, null)).toBeNull();
+    expect(cierreVigente(null, "2026-12-03")).toBeNull();
+  });
+  it("cerrar dos veces conserva el plazo original; cerrar tras reabrir escribe el cierre nuevo", () => {
+    const primera = notasConCierre("[Sintético] nota del equipo", "2026-12-04", "2026-12-14");
+    expect(primera).toBe("[Sintético] nota del equipo\n[Fr8Bid] Cerrado a ofertas el 2026-12-04 · plazo original 2026-12-14");
+    // Doble clic: el plazo leído ya es ayer; la marca se queda como estaba.
+    expect(notasConCierre(primera, "2026-12-04", "2026-12-03")).toBe(primera);
+    // Se reabrió hasta el 20 y se vuelve a cerrar el 10: una sola marca, la de ahora.
+    const segunda = notasConCierre(primera, "2026-12-10", "2026-12-20");
+    expect(segunda).toBe("[Sintético] nota del equipo\n[Fr8Bid] Cerrado a ofertas el 2026-12-10 · plazo original 2026-12-20");
+    expect(cierreVigente(segunda, "2026-12-09")).toEqual({ el: "2026-12-10", plazoOriginal: "2026-12-20" });
   });
 });
