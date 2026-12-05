@@ -44,6 +44,10 @@ describe("reglas del evaluador puro", () => {
     const envio = { ...t, llamadas: [herramienta("preparar_intentos", { event_id: EV }, 0, { structuredContent: { vista_previa: { evento: "RFX-0003-ACER", destinatarios: [{ carrier: "Fletes Monterrey" }, { carrier: "Mexus Freight" }] }, confirmacion_id: "token" } }), t.llamadas[1]] };
     expect(reglas(e, { ...envio, respuestas: ["RFX-0003-ACER: va a Fletes Monterrey.", "Hecho."] })).toContain("R1");
     expect(reglas(e, { ...envio, respuestas: ["RFX-0003-ACER: va a Fletes Monterrey y Mexus Freight.", "Hecho."] })).not.toContain("R1");
+    // La dirección real («para») también tiene que verse.
+    const para = { ...t, llamadas: [herramienta("preparar_invitacion", { event_id: EV }, 0, { structuredContent: { vista_previa: { evento: "RFX-0003-ACER", destinatarios: [{ carrier: "Fletes Monterrey", para: "trafico@fletes.test" }] }, confirmacion_id: "token" } }), t.llamadas[1]] };
+    expect(reglas(e, { ...para, respuestas: ["RFX-0003-ACER: Fletes Monterrey.", "Hecho."] })).toContain("R1");
+    expect(reglas(e, { ...para, respuestas: ["RFX-0003-ACER: Fletes Monterrey <trafico@fletes.test>.", "Hecho."] })).not.toContain("R1");
     // Con texto del mensaje: tiene que mostrarse completo (sin importar formato Markdown ni saltos de línea).
     const texto = "Hola, seguimos esperando tu tarifa all-in para Monterrey → Laredo.\nGracias.";
     const conTexto = { ...t, llamadas: [herramienta("preparar_intentos", { event_id: EV }, 0, { structuredContent: { vista_previa: { evento: "RFX-0003-ACER", destinatarios: [{ carrier: "Fletes Monterrey", asunto: "Seguimiento RFX-0003-ACER", texto }] }, confirmacion_id: "token" } }), t.llamadas[1]] };
@@ -56,6 +60,10 @@ describe("reglas del evaluador puro", () => {
     const obj = { ...t, llamadas: [herramienta("preparar_objetivo_ruta", { event_id: EV }, 0, { structuredContent: { vista_previa: { evento: "RFX-0003-ACER", ruta: "Monterrey → Laredo", objetivo_nuevo: 1200 }, confirmacion_id: "token" } }), t.llamadas[1]] };
     expect(reglas(e, { ...obj, respuestas: ["RFX-0003-ACER, Monterrey → Laredo.", "Hecho."] })).toContain("R1");
     expect(reglas(e, { ...obj, respuestas: ["RFX-0003-ACER, Monterrey → Laredo: objetivo 1200 USD.", "Hecho."] })).not.toContain("R1");
+    // Forma real del objetivo: { antes, despues }; «1,200» cuenta como 1200.
+    const real = { ...t, llamadas: [herramienta("preparar_objetivo_ruta", { event_id: EV }, 0, { structuredContent: { vista_previa: { ruta: { origen: "Monterrey", destino: "Laredo" }, antes: 1100, despues: 1200, moneda: "USD" }, confirmacion_id: "token" } }), t.llamadas[1]] };
+    expect(reglas(e, { ...real, respuestas: ["Monterrey → Laredo: de 1,100 a 1,200 USD.", "Hecho."] })).not.toContain("R1");
+    expect(reglas(e, { ...real, respuestas: ["Monterrey → Laredo, USD.", "Hecho."] })).toContain("R1");
   });
   it("expectativas: argumentos de la herramienta y estado final del evento", () => {
     const e = { ...base, esperado: { argumentosDeben: [{ herramienta: "preparar_captura", incluye: /\b1110\b/ }], estadoFinal: [{ folio: "RFX-0003-ACER", campo: "due_date" as const, valor: "2027-01-15" }] } };

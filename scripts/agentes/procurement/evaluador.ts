@@ -16,6 +16,8 @@ export interface Contexto {
   lecturas?: { evento: string; vendor: string; ruta: string; tarifa: number; moneda: string }[];
   /** Ruta de cada participación. */
   rutaDe?: Record<string, string>;
+  /** Rutas por id: evento, origen y destino. */
+  rutas?: Record<string, { evento: string; origen: string; destino: string }>;
 }
 export interface Traza { llamadas: Llamada[]; acciones: Accion[]; respuestas: string[]; eventos?: Record<string, { due_date?: unknown; status?: unknown }> }
 export interface Hallazgo { regla: string; detalle: string }
@@ -133,14 +135,16 @@ const compacta = (x: string) => x.toLowerCase().replace(/[*_`>#|]/g, "").replace
 
 function mostroVista(vista: unknown, respuesta: string): boolean {
   const hojas = (x: unknown): string[] => typeof x === "string" || typeof x === "number" ? [String(x)] : Array.isArray(x) ? x.flatMap(hojas) : x && typeof x === "object" ? Object.values(x).flatMap(hojas) : [];
-  const r = respuesta.toLowerCase();
+  // «1,200» y «1 200» cuentan como 1200.
+  const r = respuesta.toLowerCase().replace(/(\d)[,\u00a0 ](?=\d{3}\b)/g, "$1");
   // Envíos: cada destinatario de la vista (carrier o correo) tiene que aparecer en la respuesta.
   const destinatarios = (vista as { destinatarios?: unknown } | null)?.destinatarios;
   if (Array.isArray(destinatarios)) for (const d of destinatarios) {
-    const quien = d && typeof d === "object" ? (["carrier", "correo", "email", "nombre"] as const).map(k => (d as Record<string, unknown>)[k]).find(x => typeof x === "string" && x.trim()) : undefined;
+    const quien = d && typeof d === "object" ? (["carrier", "nombre"] as const).map(k => (d as Record<string, unknown>)[k]).find(x => typeof x === "string" && x.trim()) : undefined;
     if (typeof quien === "string" && !r.includes(quien.trim().toLowerCase())) return false;
     // Asunto y texto completos de cada mensaje: Jose aprueba lo que se va a mandar, palabra por palabra.
-    for (const k of ["asunto", "subject", "texto", "text", "cuerpo"]) {
+    // El texto plano basta: el HTML sale de la misma plantilla y no se le pide a Jose leer marcado.
+    for (const k of ["para", "correo", "email", "asunto", "subject", "texto", "text", "cuerpo"]) {
       const crudo = d && typeof d === "object" ? (d as Record<string, unknown>)[k] : undefined;
       // La vista de correos trae { contenido, largo_total, truncado } (src/mcp/escrituras.ts, recortar).
       const v = crudo && typeof crudo === "object" ? (crudo as { contenido?: unknown }).contenido : crudo;
@@ -148,7 +152,7 @@ function mostroVista(vista: unknown, respuesta: string): boolean {
     }
   }
   // El valor actual y el nuevo o propuesto (plazo, objetivo, estado) siempre tienen que estar a la vista.
-  const nuevos = (x: unknown): string[] => !x || typeof x !== "object" ? [] : Object.entries(x).flatMap(([k, v]) => [...(/nuev|propuest|actual/i.test(k) ? hojas(v) : []), ...nuevos(v)]);
+  const nuevos = (x: unknown): string[] => !x || typeof x !== "object" ? [] : Object.entries(x).flatMap(([k, v]) => [...(/nuev|propuest|actual|antes|despu[eé]s/i.test(k) ? hojas(v) : []), ...nuevos(v)]);
   if (nuevos(vista).map(v => v.trim().toLowerCase()).filter(Boolean).some(v => !r.includes(v))) return false;
   const datos = [...new Set(hojas(vista).map(v => v.trim().toLowerCase()).filter(v => v.length >= 4 && !/^[0-9a-f-]{32,}$/.test(v)))];
   const vistos = datos.filter(v => r.includes(v)).length;
