@@ -668,6 +668,18 @@ button.pill:hover { filter: brightness(0.96); }
 /* Paquete H (26-nov): Respuestas con el botón en una línea y Hoy a dos columnas. */
 .lista-respuestas .fila-evento { grid-template-columns: minmax(0, 1fr) auto; }
 .lista-respuestas .fila-evento-accion a { width: auto; white-space: nowrap; padding: 0 16px; }
+/* Bandeja «Por aprobar» (P3): la vista previa de hoy, legible y sin código. */
+.lista-solicitudes .fila-evento { grid-template-columns: minmax(0, 1fr) auto; }
+.lista-solicitudes .fila-evento-accion { display: flex; gap: 8px; align-items: start; }
+.vista-previa { margin-top: 12px; border-top: 1px solid var(--borde, #e3e3e3); padding-top: 12px; }
+.vista-previa .acciones { display: flex; gap: 12px; margin-top: 12px; }
+.vista-campos { display: grid; gap: 6px; margin: 6px 0; }
+.vista-campos > div { display: grid; grid-template-columns: minmax(110px, 180px) minmax(0, 1fr); gap: 8px; }
+.vista-campos dt { color: var(--tenue, #6b6b6b); }
+.vista-campos dd { margin: 0; overflow-wrap: anywhere; }
+.vista-lista { margin: 0; padding-left: 18px; }
+.vista-texto { white-space: pre-wrap; font: inherit; margin: 0; max-height: 320px; overflow: auto; }
+@media (max-width: 640px) { .vista-campos > div { grid-template-columns: 1fr; } .lista-solicitudes .fila-evento { grid-template-columns: 1fr; } }
 @media (min-width: 1180px) {
   .hoy-columna { max-width: 1240px; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
   .hoy-columna > .siguiente-paso, .hoy-columna > .atajos-chips { grid-column: 1 / -1; }
@@ -733,7 +745,7 @@ button.pill:hover { filter: brightness(0.96); }
 }
 /* El botón de la fila dice cuántas ofertas revisar: cabe en una línea. */
 .lista-eventos .fila-evento-accion a { white-space: nowrap; padding-inline: 14px; }
-@media (min-width: 1101px) { .lista-eventos:not(.lista-respuestas) .fila-evento { grid-template-columns: minmax(0, 2fr) 150px minmax(0, 1.4fr) minmax(150px, max-content); } }
+@media (min-width: 1101px) { .lista-eventos:not(.lista-respuestas):not(.lista-solicitudes) .fila-evento { grid-template-columns: minmax(0, 2fr) 150px minmax(0, 1.4fr) minmax(150px, max-content); } }
 
 
 /* ───── 4-dic, concepto A «un paso, una pantalla» ─────

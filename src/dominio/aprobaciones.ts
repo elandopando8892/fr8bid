@@ -3,7 +3,7 @@
 // motivo) con la vista previa que vio. Nada se ejecuta al dejarla: el propietario la abre en
 // Fr8Bid, la acción se vuelve a preparar en SU sesión y solo su «Aprobar» la confirma.
 // Si lo que se va a hacer ya no es lo que vio el agente (otra huella), la solicitud vence.
-// Rateware guarda las solicitudes (fr8bid_pending_approvals, rateware #258).
+// Rateware guarda las solicitudes (fr8bid_pending_approvals).
 
 export const HERRAMIENTAS_APROBABLES = [
   "preparar_intentos", "preparar_ya_respondio", "preparar_captura", "preparar_revision",
@@ -70,6 +70,8 @@ export interface Solicitud {
   argumentos: Record<string, unknown>;
   motivo: string;
   vistaPrevia: Record<string, unknown> | null;
+  /** Huella de la vista previa que vio el agente; null si se pidió sin vista (acción de Administrador). */
+  huella: string | null;
   pidio: string;
   estado: EstadoSolicitud;
   version: number;
@@ -100,6 +102,7 @@ export function aSolicitud(f: any): Solicitud | null {
     herramienta, queHace: QUE_HACE[herramienta], argumentos,
     motivo: texto(f?.reason),
     vistaPrevia: objeto(f?.preview),
+    huella: typeof f?.preview_hash === "string" && /^[0-9a-f]{64}$/.test(f.preview_hash) ? f.preview_hash : null,
     pidio: texto(f?.requested_by),
     estado, version: f.version,
     vence: texto(f?.expires_at), creada: texto(f?.created_at),
@@ -116,4 +119,23 @@ export function resumenResultado(r: Record<string, unknown>): Record<string, unk
   }
   const json = JSON.stringify(limpio);
   return json.length <= 12000 ? limpio : { estado: limpio.estado ?? null, codigo: limpio.codigo ?? null, recortado: true };
+}
+
+/** act firmado en el confirmacion_id que corresponde a cada herramienta (preparar_invitacion depende de la fase). */
+export function actoDeHerramienta(herramienta: HerramientaAprobable, argumentos: Record<string, unknown>): string {
+  return herramienta === "preparar_invitacion" ? `invitacion_${String(argumentos.fase ?? "")}` : herramienta.replace(/^preparar_/, "");
+}
+
+/** Lee act y ev de un confirmacion_id sin verificarlo (confirmar sí lo verifica). */
+export function datosDeConfirmacion(token: unknown): { act: string; ev: string; h: string } | null {
+  if (typeof token !== "string") return null;
+  const partes = token.split(".");
+  if (partes.length !== 3) return null;
+  try {
+    const b64 = partes[1].replace(/-/g, "+").replace(/_/g, "/");
+    const json = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64.padEnd(Math.ceil(b64.length / 4) * 4, "=")), (c) => c.charCodeAt(0))));
+    return typeof json?.act === "string" && typeof json?.ev === "string" && typeof json?.h === "string" ? { act: json.act, ev: json.ev, h: json.h } : null;
+  } catch {
+    return null;
+  }
 }
