@@ -9,12 +9,12 @@ Usa el MCP **Fr8Bid** (OAuth), no el de Supabase. Si no está conectado, explica
 
 ## Recorrido y qué usar
 
-1. Necesidad del shipper → evento en borrador con sus rutas: **fr8bid-crear-evento**.
+1. Necesidad del shipper: `solicitudes_shipper` lista las que esperan al equipo (las spot se confirman en la página de solicitudes). Evento en borrador con sus rutas: **fr8bid-crear-evento**.
 2. A quién invitar: **fr8bid-a-quien-invito** (Carrier fit con evidencia) y **fr8bid-listas**. Contacto faltante o rebotado: **fr8bid-buscar-contacto**. Perfil e historial: **fr8bid-perfil-carrier**.
 3. Invitar por tandas, solo a carriers con «Revisado» vigente: **fr8bid-invitar-tanda**.
 4. Seguimiento por cadencia: **fr8bid-insistir** (2º y 3er intento por correo) y **fr8bid-whatsapp-pendientes** (después, por Meta).
-5. Respuestas por otro canal: **fr8bid-marcar-respondio** (respondió sin tarifa, rechazó o captura en una ruta sin oferta).
-6. Comparar y proponer primario y respaldo con candados: **fr8bid-comparar-ofertas**; histórico de tarifas: **fr8bid-historico-tarifas**; carta oferta en PDF para el shipper: **fr8bid-carta-oferta**.
+5. Respuestas: `lecturas_ia` trae lo que la IA leyó de cada correo; captura o «respondió» con **fr8bid-marcar-respondio** (respondió sin tarifa, rechazó o captura en una ruta sin oferta).
+6. Comparar y proponer primario y respaldo con candados: **fr8bid-comparar-ofertas**; histórico de tarifas: **fr8bid-historico-tarifas**; carta oferta en PDF para el shipper: **fr8bid-carta-oferta**; estado de la propuesta publicada (vigencia y qué aceptó): `propuesta_shipper`.
 7. Plazo: **fr8bid-extender-plazo** (abierto o borrador) y **fr8bid-reopen-event** (cerrado a ofertas).
 8. Después de que Jose adjudica en la página del evento: **fr8bid-verificar-adjudicacion** y **fr8bid-avisos-no-adjudicacion**.
 9. Qué atender hoy: **fr8bid-pendientes**; rutina sin persona presente: **fr8bid-rutina-diaria**.
