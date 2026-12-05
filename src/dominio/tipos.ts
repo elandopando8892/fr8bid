@@ -258,4 +258,6 @@ export interface ResumenEvento {
   numRutas?: number;
   ofertas: number;
   participaciones: number;
+  /** Nota de cierre de Fr8Bid, si el listado trae las notas (B5). */
+  cierre?: { el: string; plazoOriginal: string | null } | null;
 }

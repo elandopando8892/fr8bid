@@ -1,10 +1,10 @@
 // Cómo se presenta un evento en las listas (Hoy y Eventos): qué sigue, a quién
 // le toca, en qué grupo cae y cómo se nombra sin repetir ocho rutas.
-import { ACCION_SIN_OFERTAS, urgenciaDePlazo } from "../dominio/recorrido";
+import { ACCION_CAMBIAR_PLAZO, ACCION_PONER_PLAZO, ACCION_PUBLICAR_DE_NUEVO, ACCION_PUBLICAR_E_INVITAR, ACCION_SIN_OFERTAS, hoyMexico, plazoParaPublicar, urgenciaDePlazo } from "../dominio/recorrido";
 import type { EstadoEvento, ResumenEvento } from "../dominio/tipos";
 import type { EstadoSeguimiento } from "../dominio/seguimiento";
 
-export type Siguiente = { accion: string; quien: "Administrador" | "Carriers" | "—" };
+export type Siguiente = { accion: string; quien: "Administrador" | "Operador" | "Carriers" | "—" };
 
 // Abierto con el plazo hoy (4-dic): le toca al Administrador revisar
 // y cerrar; sin ofertas, revisar seguimiento hoy o archivar si ya venció. Solo acciones que
@@ -20,10 +20,23 @@ export const ACCION_INVITAR_URGENTE = "Cierra hoy sin invitaciones";
 
 // Igual que la página del evento: abierto con todas las ofertas dentro ya no
 // espera a los carriers, le toca al Administrador cerrar. Sin «hoy» no se mira el plazo.
+// Borrador (B4): lo que la página del evento pide primero. Sin rutas, agregarlas;
+// sin carriers (invitation_count cuenta también los elegidos sin invitar),
+// elegirlos; con el plazo vencido o sin plazo, moverlo antes de publicar (A1, C1).
+// El listado no sabe si ya se enviaron invitaciones: «Publicar de nuevo» lo dice
+// la página de un restaurado.
+export const ACCION_AGREGAR_RUTAS = "Agregar rutas";
+export const ACCION_ELEGIR_CARRIERS = "Elegir carriers";
 export function siguiente(e: ResumenEvento, hoy?: string): Siguiente {
   switch (e.estado) {
-    case "borrador":
-      return { accion: "Publicar e invitar", quien: "Administrador" };
+    case "borrador": {
+      // Rutas y carriers son del Operador, como en la página del evento (el Administrador también puede).
+      if (!cuantasRutas(e)) return { accion: ACCION_AGREGAR_RUTAS, quien: "Operador" };
+      if (!e.participaciones) return { accion: ACCION_ELEGIR_CARRIERS, quien: "Operador" };
+      const plazo = plazoParaPublicar(e.plazo, hoy ?? hoyMexico());
+      if (plazo) return { accion: plazo === "vencido" ? ACCION_CAMBIAR_PLAZO : ACCION_PONER_PLAZO, quien: "Administrador" };
+      return { accion: ACCION_PUBLICAR_E_INVITAR, quien: "Administrador" };
+    }
     case "abierto": {
       const urgencia = urgenciaDePlazo(e.estado, e.plazo, hoy);
       // Sin invitaciones ni ofertas lo urgente es invitar, como en la página del evento.
@@ -56,7 +69,7 @@ export const borradorVencido = (e: ResumenEvento, hoy: string) => e.estado === "
 // cada grupo, el plazo más cercano; al adjudicar, el que cerró más reciente
 // (sus ofertas siguen vigentes; uno cerrado hace meses no tapa al de esta
 // semana, recorrido como Administrador 24-nov-2026).
-const PRIORIDAD: Record<string, number> = { "Adjudicar y entregar": 0, [ACCION_CIERRA_HOY]: 0.5, "Cerrar a ofertas": 1, [ACCION_INVITAR_URGENTE]: 1.1, [ACCION_INSISTIR]: 1.2, [ACCION_SIN_OFERTAS]: 1.5, "Avisar a los carriers": 2, "Publicar e invitar": 3 };
+const PRIORIDAD: Record<string, number> = { "Adjudicar y entregar": 0, [ACCION_CIERRA_HOY]: 0.5, "Cerrar a ofertas": 1, [ACCION_INVITAR_URGENTE]: 1.1, [ACCION_INSISTIR]: 1.2, [ACCION_SIN_OFERTAS]: 1.5, "Avisar a los carriers": 2, [ACCION_PUBLICAR_E_INVITAR]: 3, [ACCION_CAMBIAR_PLAZO]: 3, [ACCION_PONER_PLAZO]: 3, [ACCION_ELEGIR_CARRIERS]: 3.1, [ACCION_AGREGAR_RUTAS]: 3.2 };
 export function porUrgencia(a: ResumenEvento, b: ResumenEvento) {
   return porUrgenciaEn()(a, b);
 }
@@ -69,16 +82,19 @@ export const porUrgenciaEn = (hoy?: string) => (a: ResumenEvento, b: ResumenEven
   return (a.plazo || "9999").localeCompare(b.plazo || "9999");
 };
 
-export type Grupo = "te_toca" | "carriers" | "entregados" | "borradores_viejos" | "pruebas" | "todos";
+export type Grupo = "te_toca" | "carriers" | "entregados" | "borradores_viejos" | "pruebas" | "archivados" | "todos";
 
 export function grupoDe(e: ResumenEvento, hoy: string, esAdmin: boolean): Exclude<Grupo, "todos"> | null {
+  // Archivado va aparte, aunque sea de prueba: ya salió de las listas activas (B6).
+  if (e.estado === "archivado") return "archivados";
   if (e.prueba) return "pruebas";
   if (borradorVencido(e, hoy)) return "borradores_viejos";
   if (e.estado === "adjudicado") return "entregados";
   // El plazo solo reordena el trabajo del Administrador; los demás ven lo de antes.
   const sig = siguiente(e, esAdmin ? hoy : undefined);
   if (e.estado === "abierto" && sig.quien === "Carriers") return "carriers";
-  if (esAdmin && sig.quien === "Administrador") return "te_toca";
+  // El Administrador también hace lo del Operador (misma regla que «te toca» en la página).
+  if (esAdmin && (sig.quien === "Administrador" || sig.quien === "Operador")) return "te_toca";
   return null;
 }
 
@@ -124,19 +140,25 @@ export function cuantasRutas(e: ResumenEvento): number {
 // Fila de Eventos (rediseño 25-nov): una frase de qué pasa y un solo botón.
 export function quePasa(e: ResumenEvento, fecha: (iso: string | null) => string, hoy?: string): string {
   const urgencia = urgenciaDePlazo(e.estado, e.plazo, hoy);
-  const cierra = urgencia ? "cierra hoy" : `cierra ${fecha(e.plazo)}`;
+  // Sin plazo se dice, no «cierra —» (C1).
+  const cierra = urgencia ? "cierra hoy" : e.plazo ? `cierra ${fecha(e.plazo)}` : "sin plazo";
   const ofertas = `${e.ofertas.toLocaleString("es-MX")} ${e.ofertas === 1 ? "oferta" : "ofertas"}`;
   switch (e.estado) {
-    case "borrador":
-      return e.plazo ? `Sin publicar. Plazo ${fecha(e.plazo)}.` : "Sin publicar.";
+    case "borrador": {
+      const plazo = plazoParaPublicar(e.plazo, hoy ?? hoyMexico());
+      return plazo === "sin_plazo" ? "Sin publicar y sin plazo." : plazo === "vencido" ? `Sin publicar. El plazo (${fecha(e.plazo)}) ya pasó.` : `Sin publicar. Plazo ${fecha(e.plazo)}.`;
+    }
     case "abierto":
       if (e.participaciones > 0 && e.ofertas >= e.participaciones) return `${ofertas} de ${e.participaciones.toLocaleString("es-MX")} ${e.participaciones === 1 ? "invitación" : "invitaciones"} · ${urgencia ? `${cierra}, ` : ""}puedes cerrar.`;
       // participaciones = invitaciones por carrier y ruta, no ofertas esperadas.
       if (!e.participaciones) return `Sin invitaciones todavía · ${cierra}.`;
       return `${ofertas} de ${e.participaciones.toLocaleString("es-MX")} ${e.participaciones === 1 ? "invitación" : "invitaciones"} · ${cierra}.`;
-    case "cerrado":
-      // e.plazo es la fecha límite; el evento pudo cerrarse antes.
-      return e.ofertas ? `${ofertas} · plazo ${fecha(e.plazo)}. Elige primario y respaldo.` : `Cerrado sin ofertas · plazo ${fecha(e.plazo)}.`;
+    case "cerrado": {
+      // e.plazo no es la fecha de cierre: cerrar a mano lo mueve a ayer (B5). La
+      // fecha sale de la nota de cierre si el listado la trae; si no, no se dice.
+      const cerro = e.cierre ? ` · cerrado el ${fecha(e.cierre.el)}` : "";
+      return e.ofertas ? `${ofertas}${cerro}. Elige primario y respaldo.` : `Cerrado sin ofertas${cerro}.`;
+    }
     case "adjudicado":
       // El listado no trae el recibo ni los avisos: se confirman en la página del evento.
       return "Adjudicado. Confirma la entrega a Rateware y los avisos.";
@@ -151,8 +173,18 @@ export function botonFila(e: ResumenEvento, hoy?: string): string {
       return `Revisar ${e.ofertas.toLocaleString("es-MX")} ${e.ofertas === 1 ? "oferta" : "ofertas"}`;
     case ACCION_INSISTIR:
       return "Revisar";
-    case "Publicar e invitar":
+    case ACCION_PUBLICAR_E_INVITAR:
       return "Invitar";
+    case ACCION_PUBLICAR_DE_NUEVO:
+      return "Publicar";
+    case ACCION_CAMBIAR_PLAZO:
+      return "Cambiar plazo";
+    case ACCION_PONER_PLAZO:
+      return "Poner plazo";
+    case ACCION_ELEGIR_CARRIERS:
+      return "Elegir carriers";
+    case ACCION_AGREGAR_RUTAS:
+      return "Agregar rutas";
     case ACCION_INVITAR_URGENTE:
       // Puede faltar elegirlos o solo enviarlas: la página del evento lo dice.
       return "Ir a invitar";
@@ -178,11 +210,12 @@ export function botonFila(e: ResumenEvento, hoy?: string): string {
 export function avisoSiguiente(
   r: { actual: unknown; siguiente: { teToca: boolean; urgente?: boolean; accion: string } },
   enDestino: boolean,
-  accionConFicha: string
+  accionConFicha: string | readonly string[]
 ): "tarjeta" | "aviso" | "nada" | "linea" {
   const teToca = Boolean(r.actual || r.siguiente.urgente) && r.siguiente.teToca;
   if (!teToca) return "linea";
-  if (enDestino && r.siguiente.accion !== accionConFicha) return r.siguiente.urgente ? "aviso" : "nada";
+  const conFicha = typeof accionConFicha === "string" ? [accionConFicha] : accionConFicha;
+  if (enDestino && !conFicha.includes(r.siguiente.accion)) return r.siguiente.urgente ? "aviso" : "nada";
   return "tarjeta";
 }
 

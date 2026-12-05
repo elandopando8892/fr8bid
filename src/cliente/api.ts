@@ -15,7 +15,7 @@ import type { EntradaCatalogo } from "../dominio/condiciones-r1.js";
 import { MAX_PAGINAS, POR_PAGINA, claveSegmento, consultaSegmento, leerHistorialSegmento, segmentoDeRuta, type HistorialSegmento, type Segmento } from "../dominio/segmento.js";
 import { campanaDelEvento, campanasDelEventoCompletas, campanaFr8bid, elegirPlantilla, plantillasDelEvento } from "../dominio/invitacion.js";
 import { operacionEntrega } from "../dominio/operacion.js";
-import { notasConCierre } from "../dominio/cierre.js";
+import { diaAnterior, notasConCierre } from "../dominio/cierre.js";
 import { leerPropuestaPublicada } from "../dominio/propuesta.js";
 import { env } from "../bidware/config/env.js";
 import { bloqueoVersionEntrega, hoyMexico, primario, respaldosActivos } from "../dominio/recorrido.js";
@@ -97,13 +97,8 @@ export function transporteSimulado(sim: RatewareSimulado, usuario: () => string 
   };
 }
 
-// Día anterior a `hoy` (AAAA-MM-DD). rfx-bid-api cierra la liga al terminar el
-// día de due_date (23:59, hora de México), así que due_date = ayer la cierra ya.
-export function diaAnterior(hoy: string): string {
-  const d = new Date(`${hoy}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() - 1);
-  return d.toISOString().slice(0, 10);
-}
+// diaAnterior vive con la marca de cierre (dominio/cierre.ts); se reexporta aquí.
+export { diaAnterior };
 
 // Revisión de números de WhatsApp (POST /api/telefonos): reglas por lada y,
 // para los dudosos, la IA del servidor.
@@ -672,6 +667,10 @@ export class MesaApi {
   async cerrarAOfertas(eventId: string) {
     const actual = await this.rw({ action: "list_rfx_detail", event_id: eventId });
     const e = actual?.event || {};
+    // Ya cerrado a ofertas (otra pestaña, un reintento al día siguiente): no se vuelve
+    // a mover el plazo, que dejaría la marca de cierre sin coincidir con él.
+    const plazo = typeof e.due_date === "string" ? e.due_date.slice(0, 10) : null;
+    if (plazo && plazo < this.hoy()) return { ok: true, ya_cerrado: true };
     const notes = notasConCierre(e.notes, this.hoy(), e.due_date || null);
     return this.rw({ action: "update_rfx_event", event_id: eventId, patch: { due_date: diaAnterior(this.hoy()), notes } });
   }

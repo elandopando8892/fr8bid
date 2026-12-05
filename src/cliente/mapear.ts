@@ -9,7 +9,7 @@ import { modeloEfectivo, modelosAceptados, modelosBloqueados } from "../dominio/
 import { esProtegido } from "../dominio/protegidos.js";
 import { hoyMexico } from "../dominio/recorrido.js";
 import { revisionesVigentes } from "../dominio/revision.js";
-import { leerCierre } from "../dominio/cierre.js";
+import { cierreVigente } from "../dominio/cierre.js";
 import type {
   AperturaCorreo,
   Aviso,
@@ -321,7 +321,7 @@ export function detalle(
       plazo: e.due_date || null,
       prueba: esPrueba(e.name),
       // Si en Rateware se reabrió con otro plazo, la marca vieja no aplica.
-      cierre: ["cerrado", "adjudicado", "archivado"].includes(estadoEvento(e, hoy)) ? leerCierre(e.notes) : null
+      cierre: ["cerrado", "adjudicado", "archivado"].includes(estadoEvento(e, hoy)) ? cierreVigente(e.notes, e.due_date) : null
     },
     rutas: (crudo.lanes || []).map((l: Fila) => ruta(l, extra.rubros || [], extra.condiciones || [], aceptados)).sort((a: Ruta, b: Ruta) => a.numero - b.numero),
     avisos: mensajes.filter((m) => !m.channel || m.channel === "email" || m.channel === "gmail").map((m) => aviso(m, abiertos)),
@@ -373,6 +373,7 @@ export function resumenes(crudo: Fila, hoy: string = hoyMexico()): ResumenEvento
       rutas: e.lanes_preview || [],
       numRutas: Number(e.lane_count ?? (Array.isArray(e.lanes_preview) ? e.lanes_preview.length : 0)) || 0,
       ofertas: Number(e.bid_count || 0),
-      participaciones: Number(e.invitation_count || 0)
+      participaciones: Number(e.invitation_count || 0),
+      cierre: estadoEvento(e, hoy) === "cerrado" ? cierreVigente(e.notes, e.due_date) : null
     }));
 }

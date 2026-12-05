@@ -316,10 +316,10 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
   const pasos: Paso[] = [];
   pasos.push(paso("necesidad", 1, "hecho", `${evento.shipper} · manual`, "Operador"));
   pasos.push(
-    paso("evento", 2, rutas.length ? "hecho" : "actual", rutas.length ? `${cuenta(rutas.length, "ruta")}${evento.cierre?.plazoOriginal ? ` · plazo original ${diaCorto(evento.cierre.plazoOriginal)}` : evento.plazo ? ` · plazo ${diaCorto(evento.plazo)}` : ""}` : "Agregar al menos una ruta", "Operador")
+    paso("evento", 2, rutas.length ? "hecho" : cerradoOMas ? "pendiente" : "actual", rutas.length ? `${cuenta(rutas.length, "ruta")}${evento.cierre?.plazoOriginal ? ` · plazo original ${diaCorto(evento.cierre.plazoOriginal)}` : evento.plazo ? ` · plazo ${diaCorto(evento.plazo)}` : ""}` : "Agregar al menos una ruta", "Operador")
   );
   pasos.push(
-    paso("carriers", 3, !rutas.length ? "pendiente" : todas.length ? "hecho" : "actual", todas.length ? cuenta(new Set(todas.map((p) => p.carrierId)).size, "carrier") : "Elegir carriers", "Operador")
+    paso("carriers", 3, !rutas.length ? "pendiente" : todas.length ? "hecho" : cerradoOMas ? "pendiente" : "actual", todas.length ? cuenta(new Set(todas.map((p) => p.carrierId)).size, "carrier") : "Elegir carriers", "Operador")
   );
   // Los carriers sin «Revisado» no se invitan y no detienen el paso; si la
   // revisión no se pudo consultar, nadie cuenta como omitido a propósito.
@@ -339,13 +339,24 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
   const omitidasSinInvitar = sinInvitar(omitidas.map((o) => o.p));
   const sinRevisar = detalle.revisiones ? carriers(omitidasSinInvitar) : 0;
   const sinRevision = detalle.revisiones && omitidasSinInvitar.length ? ` · ${carriers(omitidasSinInvitar)} sin revisión (no se invitan)` : "";
+  // Borrador restaurado con invitaciones ya enviadas: falta publicarlo de nuevo, no enviar (D3).
+  const republicar = evento.estado === "borrador" && invitadas > 0 && porInvitar === 0;
+  // Publicar pide un plazo de hoy en adelante (A1 y C1).
+  const plazoPublicar = evento.estado === "borrador" ? plazoParaPublicar(evento.plazo, ctx.hoy) : null;
   pasos.push(
     paso(
       "invitacion",
       4,
-      !todas.length ? "pendiente" : invitacionHecha ? "hecho" : "actual",
+      // Cerrado sin haber invitado ya no se invita (A2): el paso queda atrás sin hacerse.
+      !todas.length ? "pendiente" : invitacionHecha ? "hecho" : cerradoOMas ? "pendiente" : "actual",
       invitacionHecha
         ? `${cuenta(invitadas, "invitación aceptada", "invitaciones aceptadas")}` + sinRevision
+        : cerradoOMas
+          ? invitadas ? `${cuenta(invitadas, "carrier invitado", "carriers invitados")} · ya cerró a ofertas` : "Nadie invitado · ya cerró a ofertas"
+        : plazoPublicar
+          ? plazoPublicar === "vencido" ? "Plazo vencido: cámbialo antes de publicar" : "Sin plazo: ponle uno antes de publicar"
+        : republicar
+          ? `${cuenta(invitadas, "carrier invitado", "carriers invitados")} · falta publicarlo de nuevo`
         : porInvitar === 0 && sinRevisar > 0
           ? `${cuenta(sinRevisar, "carrier")} sin revisión: revisa sus contactos para invitarlos`
           : `${porInvitar} por aprobar y enviar` + sinRevision,
@@ -354,8 +365,10 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
   );
   // Todos respondieron o declinaron: ya no se espera a los carriers, toca cerrar.
   const sinPendientes = todas.filter((p) => p.estado !== "preseleccionada").every((p) => versionVigente(p) || p.estado === "declino");
-  const ofertasEstado: EstadoPaso = !invitacionHecha ? "pendiente" : abierto && !sinPendientes ? "actual" : "hecho";
-  pasos.push(paso("ofertas", 5, ofertasEstado, `${carriers(respondieron)} de ${invitadas} respondieron`, "Carriers"));
+  // Todos declinaron y nadie ofertó: el paso sigue abierto, hace falta sumar carriers o archivar (A4).
+  const todosDeclinaron = abierto && invitacionHecha && sinPendientes && respondieron.length === 0;
+  const ofertasEstado: EstadoPaso = !invitacionHecha ? "pendiente" : abierto && (!sinPendientes || todosDeclinaron) ? "actual" : "hecho";
+  pasos.push(paso("ofertas", 5, ofertasEstado, todosDeclinaron ? `Los ${cuenta(invitadas, "invitado", "invitados")} declinaron` : `${carriers(respondieron)} de ${invitadas} respondieron`, "Carriers"));
   pasos.push(
     paso("comparar", 6, !invitacionHecha || !respondieron.length ? "pendiente" : cerradoOMas || sinPendientes ? "hecho" : "actual", "Comparativo por ruta", "Administrador")
   );
@@ -421,10 +434,45 @@ export function recorrido(detalle: Detalle, ctx: Contexto): Recorrido {
   const siguiente = siguientePaso(actual, ctx.rol);
   // Nada por enviar y carriers sin revisión: lo que sigue es revisarlos, no
   // «Enviar las invitaciones» (recorrido 22-nov, Spot Palos Garza).
-  if (actual?.clave === "invitacion" && porInvitar === 0 && sinRevisar > 0) siguiente.accion = `Revisar ${cuenta(sinRevisar, "contacto")}`;
+  if (actual?.clave === "invitacion" && porInvitar === 0 && sinRevisar > 0 && !republicar) siguiente.accion = `Revisar ${cuenta(sinRevisar, "contacto")}`;
+  // Borrador listo para publicar: lo que sigue es publicarlo (y enviar), como en
+  // Hoy y Eventos. Primero el plazo, si ya pasó o no hay (A1 y C1).
+  if (actual?.clave === "invitacion" && evento.estado === "borrador") {
+    if (plazoPublicar) {
+      siguiente.accion = plazoPublicar === "vencido" ? ACCION_CAMBIAR_PLAZO : ACCION_PONER_PLAZO;
+      siguiente.quien = "Administrador";
+      siguiente.teToca = ctx.rol === "admin";
+      siguiente.porque = plazoPublicar === "vencido"
+        ? "El plazo ya pasó: publicado así, cerraría a ofertas al instante. Muévelo con «Cambiar plazo», junto al título."
+        : "Sin plazo el evento nunca cierra solo. Ponle uno con «Poner plazo», junto al título.";
+    } else if (republicar) {
+      siguiente.accion = ACCION_PUBLICAR_DE_NUEVO;
+      siguiente.porque = `Ya tiene ${cuenta(invitadas, "carrier invitado", "carriers invitados")}: al publicarlo vuelven a poder ofertar.`;
+    } else if (porInvitar > 0) siguiente.accion = ACCION_PUBLICAR_E_INVITAR;
+  }
+  // Todos los invitados declinaron (A4): sumar carriers o archivar.
+  if (actual?.clave === "ofertas" && todosDeclinaron) {
+    siguiente.accion = ACCION_TODOS_DECLINARON;
+    siguiente.quien = "Administrador";
+    siguiente.teToca = ctx.rol === "admin";
+    siguiente.porque = "Nadie quedó por responder. Suma carriers en «Sumar carriers» o, si ya no hace falta, archiva el evento.";
+  }
   // Cerrado sin ninguna oferta no hay a quién adjudicar ni nada que entregar:
   // lo que sigue es archivarlo, igual que dicen Hoy y Eventos.
-  if (actual?.clave === "adjudicar" && respondieron.length === 0) siguiente.accion = ACCION_SIN_OFERTAS;
+  if (actual?.clave === "adjudicar" && respondieron.length === 0) {
+    siguiente.accion = ACCION_SIN_OFERTAS;
+    siguiente.porque = "Cerró sin ofertas: no hay nada que adjudicar ni entregar. Para reabrirlo con un plazo nuevo, pídelo en el chat de Fr8Bid.";
+  }
+  // Archivado: fuera de las listas activas; nada sigue hasta restaurarlo (A4).
+  if (evento.estado === "archivado") {
+    siguiente.accion = ACCION_ARCHIVADO;
+    siguiente.quien = "Nadie";
+    siguiente.teToca = false;
+    // Con rutas decididas no se restaura (bloqueoRestaurar): no se promete.
+    const decidido = rutas.some((r) => r.desiertaMotivo || r.participaciones.some((p) => p.rol));
+    siguiente.porque = decidido ? "Está fuera de las listas activas." : "Está fuera de las listas activas. Restáuralo a borrador si se vuelve a necesitar.";
+    delete siguiente.clave;
+  }
   // El reloj manda (4-dic, comparación con Fr8Link): abierto con el plazo hoy o
   // (abierto con plazo pasado ya llega como «cerrado» desde el mapeador), lo
   // urgente es decidir antes del cierre, no invitar ni esperar.
@@ -481,6 +529,34 @@ export function urgenciaDePlazo(estado: string, plazo: string | null | undefined
 
 // Mismo texto en Hoy, Eventos y la página del evento.
 export const ACCION_SIN_OFERTAS = "Archivar el evento";
+export const ACCION_PUBLICAR_E_INVITAR = "Publicar e invitar";
+export const ACCION_PUBLICAR_DE_NUEVO = "Publicar de nuevo";
+export const ACCION_CAMBIAR_PLAZO = "Cambiar el plazo";
+export const ACCION_PONER_PLAZO = "Poner plazo";
+export const ACCION_TODOS_DECLINARON = "Sumar carriers o archivar";
+export const ACCION_ARCHIVADO = "Archivado";
+
+// Publicar abre el evento a ofertas hasta su plazo. Sin plazo nunca cerraría
+// solo, y con el plazo vencido Rateware lo daría por cerrado al instante, sin
+// salida desde la página (revisión general 4-dic, A1 y C1): primero se mueve el
+// plazo. Las fechas son AAAA-MM-DD de Ciudad de México, como en mapear.ts.
+export type MotivoPlazoPublicar = "sin_plazo" | "vencido";
+// El plazo leído de Rateware puede traer hora; el que se escribe es solo la fecha (esFecha).
+export function plazoParaPublicar(plazo: unknown, hoy: string): MotivoPlazoPublicar | null {
+  const dia = typeof plazo === "string" ? plazo.trim().slice(0, 10) : "";
+  if (!esFecha(dia)) return "sin_plazo";
+  return dia < hoy ? "vencido" : null;
+}
+// AAAA-MM-DD completo y que existe en el calendario (nada de 2026-02-30 ni «2026-12-11basura»).
+export function esFecha(dia: unknown): dia is string {
+  if (typeof dia !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dia)) return false;
+  const f = new Date(`${dia}T12:00:00Z`);
+  return !Number.isNaN(f.getTime()) && f.toISOString().slice(0, 10) === dia;
+}
+export const TEXTO_PLAZO_PUBLICAR: Record<MotivoPlazoPublicar, string> = {
+  sin_plazo: "El evento no tiene plazo: ponle uno con «Poner plazo» antes de publicarlo. Sin plazo nunca cierra solo.",
+  vencido: "El plazo ya pasó: muévelo con «Cambiar plazo» antes de publicarlo. Publicado así, cerraría a ofertas al instante."
+};
 // Abierto, cierra hoy y nada llegó: Seguimiento abierto y «Archivar» a la mano.
 export const ACCION_HOY_SIN_OFERTAS = "Cierra hoy sin ofertas";
 export const ACCION_HOY_ELEGIR = "Cierra hoy sin ofertas: elige carriers";

@@ -4,7 +4,7 @@
 
 import { MOTIVO_SIN_AVISOS, esProtegido, eventoSinAvisos } from "./protegidos.js";
 import { estadoRevision } from "./revision.js";
-import { versionVigente } from "./recorrido.js";
+import { plazoParaPublicar, TEXTO_PLAZO_PUBLICAR, versionVigente } from "./recorrido.js";
 import type { SeguimientoCarrier } from "./seguimiento.js";
 import type { Detalle, Participacion, Ruta } from "./tipos.js";
 
@@ -130,6 +130,43 @@ export function bloqueoCambioPlazo(d: Detalle, nueva: string, hoy: string): stri
   if (nueva <= hoy) return "La fecha nueva debe ser posterior a hoy. Para cerrar hoy usa «Cerrar a ofertas».";
   const actual = d.evento.plazo ? d.evento.plazo.slice(0, 10) : null;
   if (actual && nueva <= actual) return `La fecha nueva debe ser posterior al plazo actual (${actual}). Para cerrar antes usa «Cerrar a ofertas».`;
+  return null;
+}
+
+// Publicar: solo un borrador con plazo de hoy en adelante (A1 y C1; la regla del
+// plazo vive en recorrido.ts, que también la usan las listas).
+export function bloqueoPublicar(d: Detalle, hoy: string): string | null {
+  if (bloqueoEvento(d)) return bloqueoEvento(d);
+  if (d.evento.estado !== "borrador") return "Solo se publica un evento en borrador.";
+  const motivo = plazoParaPublicar(d.evento.plazo, hoy);
+  return motivo ? TEXTO_PLAZO_PUBLICAR[motivo] : null;
+}
+
+// Archivar: Rateware no archiva un evento entregado, y Fr8Bid tampoco uno con
+// primario o respaldo en alguna ruta (la adjudicación quedaría huérfana). Mismo
+// texto en la página y en el servidor; entregar no lo destraba (A5).
+export const MOTIVO_ARCHIVAR_ADJUDICADO = "El evento tiene rutas adjudicadas: quita el primario y el respaldo de cada ruta antes de archivarlo.";
+export const MOTIVO_ARCHIVAR_ENTREGADO = "Un evento entregado a Rateware no se archiva desde Fr8Bid.";
+// Una ruta desierta tampoco: restaurado, el borrador no podría mover su plazo
+// ni reabrir la ruta, y quedaría sin salida (revisión de Codex).
+export const MOTIVO_ARCHIVAR_DESIERTA = "El evento tiene rutas desiertas: reábrelas antes de archivarlo, o entrégalo a Rateware.";
+export function bloqueoArchivar(d: Detalle): string | null {
+  if (bloqueoEvento(d)) return bloqueoEvento(d);
+  if (d.evento.estado === "archivado") return "El evento ya está archivado.";
+  if (d.evento.estado === "adjudicado") return MOTIVO_ARCHIVAR_ENTREGADO;
+  if (d.rutas.some((r) => r.participaciones.some((p) => p.rol))) return MOTIVO_ARCHIVAR_ADJUDICADO;
+  if (d.rutas.some((r) => r.desiertaMotivo)) return MOTIVO_ARCHIVAR_DESIERTA;
+  return null;
+}
+
+// Restaurar a borrador: solo sin rutas decididas. Con primario, respaldo o ruta
+// desierta, el borrador no podría mover su plazo ni volver a publicarse (un
+// archivado así viene de antes de este candado o de Rateware): se queda archivado.
+export const MOTIVO_RESTAURAR_DECIDIDO = "Tiene rutas adjudicadas o desiertas: restaurado a borrador quedaría sin salida, así que se queda archivado.";
+export function bloqueoRestaurar(d: Detalle): string | null {
+  if (bloqueoEvento(d)) return bloqueoEvento(d);
+  if (d.evento.estado !== "archivado") return "Solo se restaura un evento archivado.";
+  if (d.rutas.some((r) => r.desiertaMotivo || r.participaciones.some((p) => p.rol))) return MOTIVO_RESTAURAR_DECIDIDO;
   return null;
 }
 

@@ -14,11 +14,11 @@ import { coincideRetiroVisto, UUID_RATEWARE } from "../dominio/operacion.js";
 import { paginaTarifario } from "../mcp/tarifario.js";
 import { claveCampana, esPlantillaInvitacion } from "../dominio/invitacion.js";
 import { esProtegido, mencionaProtegido, sinClavesProtegidas } from "../dominio/protegidos.js";
-import { bloqueoCambioPlazo, bloqueoDesierta, bloqueoReabrirRuta } from "../dominio/acciones-mesa.js";
+import { bloqueoCambioPlazo, bloqueoDesierta, bloqueoReabrirRuta, MOTIVO_ARCHIVAR_ADJUDICADO, MOTIVO_ARCHIVAR_DESIERTA, MOTIVO_ARCHIVAR_ENTREGADO, MOTIVO_RESTAURAR_DECIDIDO } from "../dominio/acciones-mesa.js";
 import { textoModelosAceptados } from "../dominio/modelo.js";
 import { huellaPropuesta, lanesParaRateware, propuestaDelEvento, rutasDelEvento, textoFaltan } from "../dominio/propuesta.js";
 import { parseAcceptedCommercialModels, teamDefinedCommercialModel } from "../dominio/modelosAceptados.js";
-import { activas, avisoEnviable, bloqueoVersionEntrega, candadosAdjudicacion, hoyMexico, primario, puedeAdjudicar } from "../dominio/recorrido.js";
+import { activas, avisoEnviable, bloqueoVersionEntrega, candadosAdjudicacion, esFecha, hoyMexico, plazoParaPublicar, primario, puedeAdjudicar, TEXTO_PLAZO_PUBLICAR } from "../dominio/recorrido.js";
 import { revisionesVigentes } from "../dominio/revision.js";
 import { MAX_REGISTROS } from "../dominio/contactos.js";
 import { CAJAS_FAMILIA, POR_PAGINA } from "../dominio/segmento.js";
@@ -341,11 +341,33 @@ export async function candadosDeFuncion(body: Record<string, unknown>, autorizac
   if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
   if (String(lectura.body?.event?.status || "").trim().toLowerCase() !== "draft")
     return error(409, "EVENTO_NO_BORRADOR", "El evento ya se publicó: cámbialo desde la página del evento.");
+  // En borrador el plazo se puede quitar (null), pero lo que se escriba es una fecha completa.
+  if ("due_date" in patch && patch.due_date !== null && !esFecha(patch.due_date))
+    return error(400, "PLAZO_INVALIDO", "El plazo debe ser una fecha AAAA-MM-DD.");
+  // El lanzamiento de Bidware publica por aquí: el mismo candado de plazo que la página del evento.
+  if (String(patch.status ?? "").trim().toLowerCase() === "open") {
+    const plazo = candadoPlazoAlPublicar(patch, lectura.body?.event, op);
+    if (plazo) return plazo;
+  }
   // La lectura no basta (otra sesión puede publicarlo entretanto): Rateware lo vuelve a comprobar al escribir.
   if (body.expected_status != null && body.expected_status !== "draft")
     return error(400, "ESTADO_ESPERADO_INVALIDO", "Desde aquí el evento solo se cambia en borrador.");
   body.expected_status = "draft";
   return null;
+}
+
+// Sin plazo o con el plazo vencido no se publica (A1 y C1): quedaría abierto para
+// siempre o cerrado al instante. Si la misma escritura trae plazo, manda ese, y
+// tiene que ser una fecha completa (nada de «2026-12-11basura» recortado).
+function candadoPlazoAlPublicar(patch: Record<string, unknown>, evento: any, op: OpcionesProxy): Respuesta | null {
+  if ("due_date" in patch && !esFecha(patch.due_date)) {
+    return patch.due_date == null || patch.due_date === ""
+      ? error(409, "SIN_PLAZO", TEXTO_PLAZO_PUBLICAR.sin_plazo)
+      : error(400, "PLAZO_INVALIDO", "El plazo debe ser una fecha AAAA-MM-DD.");
+  }
+  const plazo = "due_date" in patch ? patch.due_date : evento?.due_date;
+  const motivo = plazoParaPublicar(plazo, op.hoy?.() ?? hoyMexico());
+  return motivo ? error(409, motivo === "vencido" ? "PLAZO_VENCIDO" : "SIN_PLAZO", TEXTO_PLAZO_PUBLICAR[motivo]) : null;
 }
 
 // La campaña se busca en la lectura completa del evento (el catálogo global se corta en 100).
@@ -523,6 +545,9 @@ export async function manejar(
     // ofertas (plazo y nota) y los modelos que acepta. Nada de shipper, rutas ni dueño.
     const ajenos = Object.keys(patch).filter((k) => !CAMPOS_EVENTO.has(k));
     if (ajenos.length) return error(400, "CAMPOS_NO_PERMITIDOS", `Desde Fr8Bid no se cambia ${ajenos.join(", ")} del evento.`);
+    // El plazo que se escribe es una fecha AAAA-MM-DD completa (cerrar a ofertas la
+    // manda así): nada de «2026-12-11basura» que el candado del plazo recortaría.
+    if ("due_date" in patch && !esFecha(patch.due_date)) return error(400, "PLAZO_INVALIDO", "El plazo debe ser una fecha AAAA-MM-DD.");
     if ("status" in patch && !["open", "draft"].includes(String(patch.status ?? "").trim().toLowerCase()) && !ESTADOS_DE_CIERRE.has(String(patch.status ?? "").trim().toLowerCase()))
       return error(400, "ESTADO_INVALIDO", "El evento solo se publica o se restaura desde aquí.");
     if (ESTADOS_DE_CIERRE.has(String(patch.status ?? "").trim().toLowerCase())) {
@@ -539,6 +564,8 @@ export async function manejar(
       if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
       if (String(lectura.body?.event?.status || "").trim().toLowerCase() !== "draft")
         return error(409, "EVENTO_NO_BORRADOR", "Solo se publica un evento en borrador. Para reabrir uno cerrado usa «Reabrir».");
+      const plazo = candadoPlazoAlPublicar(patch, lectura.body?.event, op);
+      if (plazo) return plazo;
       // Y en la misma escritura: si otra sesión lo publicó o archivó entretanto, Rateware no aplica el cambio.
       body!.expected_status = "draft";
     }
@@ -617,11 +644,15 @@ export async function manejar(
       if (lectura === "sin_respuesta") return error(504, "SIN_RESPUESTA", "No se pudo comprobar el evento. No se archivó.");
       if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
       if (String(lectura.body?.event?.status || "").toLowerCase() === "awarded")
-        return error(409, "EVENTO_ADJUDICADO", "Un evento adjudicado no se archiva desde Fr8Bid.");
+        return error(409, "EVENTO_ADJUDICADO", MOTIVO_ARCHIVAR_ENTREGADO);
+      const lanes = rutasCompletas(lectura.body);
+      if (!lanes) return error(504, "SIN_RESPUESTA", "No se pudieron comprobar las rutas del evento. No se archivó.");
       // Con una ruta ya adjudicada (aún sin entregar) tampoco: la adjudicación quedaría huérfana.
-      const conAdjudicacion = ((lectura.body?.lanes || []) as any[]).some((l) => (l.invitations || []).some((v: any) => v?.award_role === "primary" || v?.award_role === "backup"));
-      if (conAdjudicacion)
-        return error(409, "EVENTO_CON_ADJUDICACION", "El evento tiene rutas adjudicadas. Quita la adjudicación o entrégalo antes de archivarlo.");
+      if (lanes.some(rutaAdjudicadaCruda))
+        return error(409, "EVENTO_CON_ADJUDICACION", MOTIVO_ARCHIVAR_ADJUDICADO);
+      // Ni con una ruta desierta: restaurado quedaría sin salida (ver bloqueoArchivar).
+      if (lanes.some(rutaDesiertaCruda))
+        return error(409, "EVENTO_CON_DESIERTAS", MOTIVO_ARCHIVAR_DESIERTA);
     }
   }
 
@@ -973,7 +1004,22 @@ async function guardaRestaurar(body: Record<string, unknown>, patch: Record<stri
   if (lectura === "sin_respuesta") return error(504, "SIN_RESPUESTA", "No se pudo comprobar el evento. No se restauró.");
   if (lectura.status !== 200) return { ...lectura, body: sinSecretos(lectura.body) };
   if (String(lectura.body?.event?.status || "").toLowerCase() !== "archived") return error(409, "NO_ARCHIVADO", "Solo se restaura un evento archivado.");
+  // Con rutas decididas, el borrador no podría mover su plazo ni publicarse (bloqueoRestaurar).
+  const lanes = rutasCompletas(lectura.body);
+  if (!lanes) return error(504, "SIN_RESPUESTA", "No se pudieron comprobar las rutas del evento. No se restauró.");
+  if (lanes.some((l) => rutaDesiertaCruda(l) || rutaAdjudicadaCruda(l)))
+    return error(409, "RESTAURAR_CON_DECISIONES", MOTIVO_RESTAURAR_DECIDIDO);
   return null;
+}
+// Lo mismo que lee mapear.ts como ruta desierta.
+const rutaDesiertaCruda = (l: any) => Boolean(l?.no_award_reason || l?.no_award_at);
+const rutaAdjudicadaCruda = (l: any) => (l.invitations as any[]).some((v) => v?.award_role === "primary" || v?.award_role === "backup");
+// Archivar y restaurar deciden por las rutas: sin la lista de rutas, o sin la de
+// invitaciones de alguna, no se sabe si hay decisiones y se falla cerrado.
+function rutasCompletas(detalle: any): any[] | null {
+  const lanes = detalle?.lanes;
+  if (!Array.isArray(lanes) || lanes.some((l) => !l || typeof l !== "object" || !Array.isArray(l.invitations))) return null;
+  return lanes;
 }
 
 // Ruta desierta o reabierta: rutas de este evento, confirmación explícita, motivo al

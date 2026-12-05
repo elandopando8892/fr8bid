@@ -2,6 +2,7 @@
 // entradas en español, cada una con sus secciones en pestañas, más «Más»
 // plegado. La búsqueda global y la barra inferior del teléfono salen de aquí.
 import type { ResumenEvento } from "../dominio/tipos";
+import { plazoParaPublicar } from "../dominio/recorrido";
 import { ESTADO_EVENTO, folioCorto, nombreEvento } from "./eventosVista";
 import * as I from "./Iconos";
 
@@ -131,14 +132,22 @@ export function buscar(q: string, entradas: Resultado[], max = 8): Resultado[] {
 export const ETAPAS = ["Necesidad y evento", "Carriers e invitación", "Ofertas y adjudicación", "Entrega a Rateware", "Aviso al carrier"] as const;
 
 /** En qué etapa va (1 a 5) y la palabra corta que la nombra en la fila. */
-export function etapaDe(e: Pick<ResumenEvento, "estado">): { n: number; texto: string } | null {
+// Dice lo mismo que el botón de la fila (B4): un borrador sin rutas o sin
+// carriers no está en «Invitar», y uno cerrado sin ofertas no está en «Adjudicar».
+export function etapaDe(e: Pick<ResumenEvento, "estado"> & Partial<Pick<ResumenEvento, "ofertas" | "participaciones" | "rutas" | "numRutas" | "plazo">>, hoy?: string): { n: number; texto: string } | null {
   switch (e.estado) {
-    case "borrador":
+    case "borrador": {
+      if (e.rutas !== undefined && !e.rutas.length && !e.numRutas) return { n: 1, texto: "Rutas" };
+      if (e.participaciones === 0) return { n: 2, texto: "Carriers" };
+      // Con hoy: el plazo vencido o sin plazo detiene la publicación (A1, C1).
+      const plazo = hoy && e.plazo !== undefined ? plazoParaPublicar(e.plazo, hoy) : null;
+      if (plazo) return { n: 2, texto: plazo === "vencido" ? "Plazo vencido" : "Sin plazo" };
       return { n: 2, texto: "Invitar" };
+    }
     case "abierto":
       return { n: 3, texto: "Ofertas" };
     case "cerrado":
-      return { n: 3, texto: "Adjudicar" };
+      return e.ofertas === 0 ? { n: 3, texto: "Sin ofertas" } : { n: 3, texto: "Adjudicar" };
     case "adjudicado":
       // Sin recibo ni avisos en el listado: queda entre la entrega y el aviso.
       return { n: 4, texto: "Entrega y avisos" };

@@ -225,6 +225,21 @@ describe("§9 recorrido de la rebanada", () => {
     d = await admin.detalle(eventId);
     expect(d.evento.cierre?.plazoOriginal).toBe(antes);
     expect(recorrido(d, ctx()).pasos[6].detalle).toContain(`plazo original ${diaCorto(antes!)}`);
+    // Reintento desde una pestaña abierta al día siguiente: ya estaba cerrado, no se
+    // escribe y la fecha de cierre sigue a la vista (revisión de Codex, ronda 5).
+    const hoyCierre = sim.hoy;
+    const plazoCerrado = d.evento.plazo;
+    const manana = new Date(`${hoyCierre()}T12:00:00Z`);
+    manana.setUTCDate(manana.getUTCDate() + 1);
+    sim.hoy = () => manana.toISOString().slice(0, 10);
+    try {
+      await admin.cerrarAOfertas(eventId);
+      d = await admin.detalle(eventId);
+      expect(d.evento.plazo).toBe(plazoCerrado);
+      expect(d.evento.cierre).toEqual({ el: hoyCierre(), plazoOriginal: antes });
+    } finally {
+      sim.hoy = hoyCierre;
+    }
   });
 
   it("modo «solo borradores»: pasa el borrador de la Cola; invitar, ofertas, adjudicar y enviar no", async () => {
