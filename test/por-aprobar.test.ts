@@ -2,7 +2,7 @@
 // en la sesión del propietario. Nada se escribe sin el confirmar de las escrituras del MCP.
 import { describe, expect, it, vi } from "vitest";
 import { actoDeHerramienta, aSolicitud, datosDeConfirmacion, decisionDeResultado, huellaDeConfirmacion, resumenResultado } from "../src/dominio/aprobaciones";
-import { porAprobar, transporteBandeja, type DepsPorAprobar } from "../src/servidor/porAprobar";
+import { porAprobar, soloDesdeLaBandeja, transporteBandeja, type DepsPorAprobar } from "../src/servidor/porAprobar";
 import { Rechazo } from "../src/mcp/escrituras";
 import { MENU, buscar, entradasDeNavegacion } from "../src/ui/navegacion";
 
@@ -149,15 +149,45 @@ describe("porAprobar en la sesión del propietario", () => {
 });
 
 describe("transporte de la bandeja", () => {
-  it("deja pasar la decisión de la bandeja y lo del MCP, y nada más", async () => {
-    const urls: string[] = [];
-    const request = (async (url: unknown, o?: RequestInit) => { urls.push(String(url)); expect(o?.redirect).toBe("error"); return new Response('{"approval":{}}', { status: 200 }); }) as typeof fetch;
-    const t = transporteBandeja("https://fr8bid.test/api/mcp", "tok", request);
+  it("la decisión va al proxy dentro del paso; lo demás, por el transporte del MCP", async () => {
+    const mcp = vi.fn(async () => ({ status: 200, body: { approvals: [] }, headers: {} }));
+    const decidir = vi.fn(async () => ({ status: 200, body: { approval: {} } }));
+    const t = transporteBandeja(mcp, decidir);
     expect((await t("rateware-api", { action: "decide_fr8bid_pending_approval", id: ID })).status).toBe(200);
-    expect((await t("rateware-api", { action: "list_fr8bid_pending_approvals" })).status).toBe(200);
-    await expect(t("rateware-api", { action: "award_rfx_lane_vendor" })).rejects.toThrow();
-    expect(urls).toEqual(["https://fr8bid.test/api/rateware", "https://fr8bid.test/api/rateware"]);
-    const caida = transporteBandeja("https://fr8bid.test", "tok", (async () => { throw new Error("red"); }) as typeof fetch);
-    expect((await caida("rateware-api", { action: "decide_fr8bid_pending_approval" })).status).toBe(504);
+    expect(decidir).toHaveBeenCalledWith({ action: "decide_fr8bid_pending_approval", id: ID });
+    await t("rateware-api", { action: "list_fr8bid_pending_approvals" });
+    expect(mcp).toHaveBeenCalledTimes(1);
+    expect((await transporteBandeja(mcp, async () => { throw new Error("red"); })("rateware-api", { action: "decide_fr8bid_pending_approval" })).status).toBe(504);
+    expect(soloDesdeLaBandeja({ action: "decide_fr8bid_pending_approval" })).toBe(true);
+    expect(soloDesdeLaBandeja({ action: "list_fr8bid_pending_approvals" })).toBe(false);
+  });
+
+  it("el resumen de un envío parcial conserva qué no salió y cabe en los 8 KB de Rateware", () => {
+    const omisiones = Array.from({ length: 30 }, (_, i) => ({ id: `c${i}`, motivo: "rebotó ".repeat(80) }));
+    const r = resumenResultado({ estado: "parcial", envio: { enviados: 5, fallidos: 30 }, omisiones, pasos: [{ mucho: "x".repeat(20000) }] });
+    expect(r).toMatchObject({ estado: "parcial", envio: { enviados: 5, fallidos: 30 }, omisiones_mas: 10 });
+    expect((r.omisiones as unknown[]).length).toBe(20);
+    expect(new TextEncoder().encode(JSON.stringify(r)).length).toBeLessThanOrEqual(7000);
+    expect(r).not.toHaveProperty("pasos");
+  });
+});
+
+describe("/api/rateware", () => {
+  it("rechaza la decisión de la bandeja si no llega por el paso del propietario, sin llamar a Rateware", async () => {
+    const { default: handler } = await import("../api/rateware");
+    process.env.RATEWARE_SUPABASE_URL = "https://rw.example";
+    process.env.RATEWARE_SUPABASE_ANON_KEY = "anon";
+    const upstream = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", upstream);
+    try {
+      const res: any = { code: 0, body: null, headers: {} };
+      res.status = (c: number) => ((res.code = c), res);
+      res.json = (b: unknown) => ((res.body = b), res);
+      res.setHeader = (k: string, v: string) => (res.headers[k] = v);
+      await handler({ method: "POST", query: {}, headers: { authorization: "Bearer x" }, body: { action: "decide_fr8bid_pending_approval", id: ID, decision: "approved", expected_version: 1 } } as any, res);
+      expect(res.code).toBe(403);
+      expect(res.body.code).toBe("SOLO_POR_APROBAR");
+      expect(upstream).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
   });
 });

@@ -114,11 +114,19 @@ export function aSolicitud(f: any): Solicitud | null {
 /** Lo que se guarda del resultado de confirmar: sin confirmacion_id ni cuerpos crudos, con tope de tamaño. */
 export function resumenResultado(r: Record<string, unknown>): Record<string, unknown> {
   const limpio: Record<string, unknown> = {};
-  for (const k of ["estado", "codigo", "accion", "event_id", "instruccion", "aplicadas", "fallidas", "recibo", "lectura_verificada", "mensaje"]) {
+  for (const k of ["estado", "codigo", "accion", "event_id", "instruccion", "aplicadas", "fallidas", "recibo", "lectura_verificada", "mensaje", "envio", "conflictos"]) {
     if (r[k] !== undefined) limpio[k] = r[k];
   }
-  const json = JSON.stringify(limpio);
-  return json.length <= 12000 ? limpio : { estado: limpio.estado ?? null, codigo: limpio.codigo ?? null, recortado: true };
+  // Parcial: qué no salió (acotado), para que Jose vea el detalle en «Ver las ya decididas».
+  if (Array.isArray(r.omisiones)) {
+    limpio.omisiones = r.omisiones.slice(0, 20).map((o: any) => ({ id: o?.id == null ? null : String(o.id).slice(0, 80), motivo: String(o?.motivo ?? "").slice(0, 200) }));
+    if (r.omisiones.length > 20) limpio.omisiones_mas = r.omisiones.length - 20;
+  }
+  // Rateware guarda hasta 8 KB por resultado.
+  if (new TextEncoder().encode(JSON.stringify(limpio)).length <= 7000) return limpio;
+  delete limpio.omisiones;
+  if (new TextEncoder().encode(JSON.stringify(limpio)).length <= 7000) return { ...limpio, omisiones_recortadas: true };
+  return { estado: limpio.estado ?? null, codigo: limpio.codigo ?? null, envio: limpio.envio ?? null, recortado: true };
 }
 
 /** act firmado en el confirmacion_id que corresponde a cada herramienta (preparar_invitacion depende de la fase). */

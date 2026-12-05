@@ -78,7 +78,9 @@ const RESULTADO: Record<string, { texto: string; clase: string }> = {
   uncertain: { texto: "Sin confirmar: no se sabe si se aplicó. Revisa la página del evento antes de repetir nada.", clase: "estado estado-error" }
 };
 
-function Tarjeta({ s, alCambiar }: { s: Solicitud; alCambiar: () => void }) {
+export interface Hecho { id: string; texto: string; clase: string; queHace: string; evento: string; eventoId: string }
+
+function Tarjeta({ s, alCambiar, alTerminar }: { s: Solicitud; alCambiar: () => void; alTerminar: (h: Hecho) => void }) {
   const { api, rol } = useSesion();
   const [revision, setRevision] = useState<Revision | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -107,7 +109,10 @@ function Tarjeta({ s, alCambiar }: { s: Solicitud; alCambiar: () => void }) {
     try {
       const r = await api.pasoPorAprobar({ paso: "aprobar", id: s.id, version: s.version, confirmacion_id: confirmacionId });
       const fin = RESULTADO[r.estado] ?? RESULTADO.uncertain;
-      setRevision({ tipo: "hecho", texto: r.aviso ? `${fin.texto} ${r.aviso}` : fin.texto, clase: fin.clase });
+      const parcial = r.resultado?.estado === "parcial" ? " Se aplicó solo una parte: revisa en el evento qué salió y qué no." : "";
+      const texto = `${fin.texto}${parcial}${r.aviso ? ` ${r.aviso}` : ""}`;
+      setRevision({ tipo: "hecho", texto, clase: fin.clase });
+      alTerminar({ id: s.id, texto, clase: fin.clase, queHace: s.queHace, evento: s.evento, eventoId: s.eventoId });
       alCambiar();
     } catch (e) { falla(e); }
   };
@@ -117,6 +122,7 @@ function Tarjeta({ s, alCambiar }: { s: Solicitud; alCambiar: () => void }) {
     try {
       await api.pasoPorAprobar({ paso: "descartar", id: s.id, version: s.version });
       setRevision({ tipo: "hecho", texto: "Descartada. No se hizo nada.", clase: "estado" });
+      alTerminar({ id: s.id, texto: "Descartada. No se hizo nada.", clase: "estado", queHace: s.queHace, evento: s.evento, eventoId: s.eventoId });
       alCambiar();
     } catch (e) { falla(e); }
   };
@@ -178,6 +184,9 @@ export function PorAprobar() {
   const datos = pendientes.carga.tipo === "ok" ? pendientes.carga.datos : null;
   const lista = datos?.solicitudes ?? [];
   const recargar = () => { void pendientes.leer(); if (verDecididas) void decididas.leer(); };
+  // El resultado sobrevive a la recarga de la lista (la tarjeta desaparece al decidirse) hasta que Jose lo cierra.
+  const [hechos, setHechos] = useState<Hecho[]>([]);
+  const alTerminar = (h: Hecho) => setHechos((xs) => [h, ...xs.filter((x) => x.id !== h.id)]);
 
   return (
     <section className="pagina">
@@ -189,6 +198,13 @@ export function PorAprobar() {
           </p>
         </div>
       </header>
+      {hechos.map((h) => (
+        <div key={h.id} className={h.clase} role="status">
+          <p className="sin-margen"><b>{h.queHace}</b> · <Liga a={`/eventos/${h.eventoId}`}>{h.evento}</Liga></p>
+          <p className="sin-margen">{h.texto}</p>
+          <button className="btn-texto" onClick={() => setHechos((xs) => xs.filter((x) => x.id !== h.id))}>Cerrar</button>
+        </div>
+      ))}
       {pendientes.carga.tipo === "ok" && <Desactualizado leidoEn={pendientes.carga.leidoEn} actualizar={pendientes.leer} />}
       <EstadoVista carga={pendientes.carga} reintentar={pendientes.leer} />
       {datos && !lista.length && (
@@ -198,7 +214,7 @@ export function PorAprobar() {
       )}
       {lista.length > 0 && (
         <div className="tarjeta lista-eventos lista-solicitudes">
-          {lista.map((s) => <Tarjeta key={s.id} s={s} alCambiar={recargar} />)}
+          {lista.map((s) => <Tarjeta key={s.id} s={s} alCambiar={recargar} alTerminar={alTerminar} />)}
         </div>
       )}
       {datos?.hayMas && <p className="nota">Hay más solicitudes de las que caben aquí. Atiende estas y la lista se completa sola.</p>}
@@ -212,7 +228,7 @@ export function PorAprobar() {
           <EstadoVista carga={decididas.carga} reintentar={decididas.leer} />
           {decididas.carga.tipo === "ok" && (
             decididas.carga.datos.solicitudes.length
-              ? <div className="tarjeta lista-eventos lista-solicitudes">{decididas.carga.datos.solicitudes.map((s) => <Tarjeta key={s.id} s={s} alCambiar={recargar} />)}</div>
+              ? <div className="tarjeta lista-eventos lista-solicitudes">{decididas.carga.datos.solicitudes.map((s) => <Tarjeta key={s.id} s={s} alCambiar={recargar} alTerminar={alTerminar} />)}</div>
               : <div className="estado">Todavía no hay solicitudes decididas.</div>
           )}
         </>

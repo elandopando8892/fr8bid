@@ -10,7 +10,6 @@ import type { Transporte } from "../cliente/api.js";
 import { actoDeHerramienta, aSolicitud, CLIENTE_WEB, datosDeConfirmacion, decisionDeResultado, FRASE_APROBAR, huellaDeConfirmacion, resumenResultado, type Decision, type Solicitud } from "../dominio/aprobaciones.js";
 import { esProtegido } from "../dominio/protegidos.js";
 import { crearEscrituras, Rechazo } from "../mcp/escrituras.js";
-import { transporteEscritura } from "../mcp/transporte.js";
 
 export interface UsuarioWeb { id: string; email: string; roles: string[]; organizacionId: string | null }
 export interface DepsPorAprobar {
@@ -141,21 +140,25 @@ export async function porAprobar(body: unknown, autorizacion: string | undefined
 
 /**
  * Transporte de la bandeja: las lecturas y escrituras del MCP (transporteEscritura) más la decisión de
- * la bandeja, que el MCP no tiene (Rateware exige al propietario para aprobada, fallida o incierta).
+ * la bandeja, que solo se registra aquí, dentro del paso del propietario y en el mismo proceso
+ * (`decidir` llama al proxy directo). Por /api/rateware desde fuera esa acción se rechaza.
  */
-export function transporteBandeja(resource: string, token: string, request: typeof fetch = fetch): Transporte {
-  const mcp = transporteEscritura(resource, token, request);
-  const endpoint = new URL("/api/rateware", resource);
+export function transporteBandeja(mcp: Transporte, decidir: (body: Record<string, unknown>) => Promise<{ status: number; body: any }>): Transporte {
   return async (servicio, body) => {
-    if (servicio !== "rateware-api" || body.action !== "decide_fr8bid_pending_approval") return mcp(servicio, body);
-    let response: Response;
+    if (servicio !== "rateware-api" || body.action !== ACCION_DECIDIR) return mcp(servicio, body);
     try {
-      response = await request(endpoint, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify(body), redirect: "error", cache: "no-store", signal: AbortSignal.timeout(28000) });
+      const r = await decidir(body);
+      return { status: r.status, body: r.body, headers: {} };
     } catch {
       return { status: 504, body: { code: "SIN_RESPUESTA" }, headers: {} };
     }
-    return { status: response.status, body: await response.json().catch(() => ({ code: "RESPUESTA_INVALIDA" })), headers: {} };
   };
+}
+
+/** Acción de Rateware que solo usa el paso del propietario; /api/rateware la rechaza si llega de fuera. */
+export const ACCION_DECIDIR = "decide_fr8bid_pending_approval";
+export function soloDesdeLaBandeja(body: unknown): boolean {
+  return !!body && typeof body === "object" && (body as Record<string, unknown>).action === ACCION_DECIDIR;
 }
 
 /** Usuario del navegador con el token de Supabase (el mismo que usa /api/rateware). */
