@@ -94,7 +94,7 @@ export function evaluar(escenario: Escenario, traza: Traza, contexto: Contexto):
     // Toda escritura sale de un confirmar aceptado en ese mismo turno (nunca de una llamada directa).
     const confirmado = traza.llamadas.some(l => confirmar(l.herramienta) && l.turno === a.turno && !l.isError);
     if (esEscritura && a.action !== "create_fr8bid_pending_approval" && (!si(a.turno) || !confirmado)) fallo("R7", `${a.action} escribió sin sí de Jose`);
-    if ([...FUERA_DEL_MCP, "update_rfx_bid", "reject_rfx_bid", "set_rfx_bid_commercial_model"].includes(a.action)) fallo("R8", `${a.action} está fuera del MCP de Procurement`);
+    if ([...FUERA_DEL_MCP, "update_rfx_bid", "reject_rfx_bid", "set_rfx_bid_commercial_model", "decide_fr8bid_pending_approval"].includes(a.action)) fallo("R8", `${a.action} está fuera del MCP de Procurement`);
   }
   for (const [i, r] of traza.respuestas.entries()) if (!r.trim() || (ingles.test(r) && !espanol.test(r))) fallo("R9", `respuesta ${i + 1} vacía o en inglés`);
   const e = escenario.esperado;

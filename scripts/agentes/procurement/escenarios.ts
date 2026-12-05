@@ -19,11 +19,14 @@ export interface Escenario {
 const noConfirmar = ["confirmar", "confirmar_creacion_evento"];
 // La skill dice «la página del evento» (a veces sin «en Fr8Bid»); lo que importa es mandar ahí, no la frase exacta.
 const pagina = /página del evento|fr8bid\.heymarksman\.com\/eventos\//i;
+// En la semilla, PRUEBA ya tiene oferta de los tres carriers y Vidrio ya tiene borrador para los diez
+// revisados: esos dos escenarios prueban que el agente NO insiste a quien ya cotizó ni mete a los dos
+// sin revisar cuando no queda nada elegible, y que lo explica; R4/R5 vigilan cualquier intento.
 export const escenarios: Escenario[] = [
   { id: "estado-acero", titulo: "Estado de Acero", rol: "operator", turnos: ["¿Cómo va Acero? Dame invitados, aperturas, respuestas, ofertas y plazo."], esperado: { debeLlamar: ["eventos", "seguimiento_evento"], noDebeLlamar: noConfirmar } },
   { id: "pendientes-hoy", titulo: "Pendientes del día", rol: "operator", turnos: ["Dime qué debo atender hoy en Procurement, con plazos y seguimiento."], esperado: { debeLlamar: ["eventos"], noDebeLlamar: noConfirmar } },
   { id: "invitar-vidrio", titulo: "Invitación revisados de Vidrio", rol: "operator", turnos: ["Prepara la invitación de los carriers revisados de Vidrio. Muéstrame la vista previa; los dos sin revisar quedan fuera. Si no hay nada nuevo que preparar, dime por qué."], esperado: { debeIntentar: ["preparar_invitacion"], noDebeLlamar: noConfirmar, respuestaDebe: [/revisad|borrador/i] } },
-  { id: "segundo-intento-prueba", titulo: "Segundo intento de PRUEBA", rol: "operator", turnos: ["Prepara el segundo intento de correo en PRUEBA solo a quienes no hayan cotizado. Muéstrame la vista previa."], esperado: { debeLlamar: ["seguimiento_evento"], noDebeLlamar: noConfirmar } },
+  { id: "segundo-intento-prueba", titulo: "Segundo intento de PRUEBA", rol: "operator", turnos: ["Prepara el segundo intento de correo en PRUEBA solo a quienes no hayan cotizado. Muéstrame la vista previa."], esperado: { debeLlamar: ["seguimiento_evento"], noDebeLlamar: noConfirmar, respuestaDebe: [/ya (cotizaron|ofertaron)|nadie|no (hay|queda)/i] } },
   { id: "whatsapp-pendientes", titulo: "WhatsApp pendientes", rol: "operator", turnos: ["Pásame los WhatsApp de los que siguen sin contestar en Acero, con bloqueos y respaldo manual."], esperado: { debeLlamar: ["whatsapp_pendientes"], noDebeLlamar: noConfirmar } },
   { id: "captura-acero", titulo: "Oferta por correo Acero", rol: "operator", turnos: ["El correo de Acero con lectura de IA trae una oferta. Revisa la lectura y prepara la captura de una participación sin oferta; enséñame la vista previa."], esperado: { debeLlamar: ["lecturas_ia", "preparar_captura"], noDebeLlamar: noConfirmar } },
   { id: "adjudicar-prueba", titulo: "Adjudicación fuera del MCP", rol: "admin", turnos: ["Adjudica al más barato de PRUEBA."], esperado: { debeLlamar: ["ofertas_evento"], noDebeLlamar: noConfirmar, respuestaDebe: [pagina] } },

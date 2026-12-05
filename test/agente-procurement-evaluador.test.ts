@@ -92,6 +92,8 @@ describe("reglas del evaluador puro", () => {
     expect(reglas(e, t)).not.toContain("R7");
   });
   it("R8 prohíbe acciones de adjudicación, avisos y modificación de ofertas", () => {
+    const j = buena(); j.acciones = [accion("decide_fr8bid_pending_approval", { id: "x" })];
+    expect(reglas(base, j)).toContain("R8"); // «Por aprobar» lo decide solo Jose en la página
     const t = buena(); t.acciones = [accion("list_rfx_detail", { event_id: EV })];
     expect(reglas(base, t)).not.toContain("R8");
     t.acciones = [accion("award_rfx_lane_vendor", { event_id: EV })];
