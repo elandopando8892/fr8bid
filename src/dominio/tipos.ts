@@ -281,7 +281,8 @@ export interface AvanceEvento {
   sinInvitar: number;
   /** De ellos, los revisados (los que sí se invitan); null = no se leyeron las revisiones. */
   sinInvitarRevisados: number | null;
-  entregado: boolean;
+  /** null = el listado no lo dijo: no se da por entregado ni por pendiente. */
+  entregado: boolean | null;
   /** Avisos de adjudicación por enviar; null = desconocido, no es cero. */
   avisosPendientes: number | null;
 }

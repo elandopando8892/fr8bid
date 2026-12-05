@@ -375,7 +375,7 @@ export function avanceDelListado(e: Fila): AvanceEvento | null {
     invitados,
     sinInvitar,
     sinInvitarRevisados: numeroONull(e.uninvited_reviewed_carrier_count),
-    entregado: e.handoff_confirmed === true,
+    entregado: typeof e.handoff_confirmed === "boolean" ? e.handoff_confirmed : null,
     avisosPendientes: numeroONull(e.award_notice_pending_count)
   };
 }

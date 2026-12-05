@@ -32,6 +32,7 @@ describe("R2 · el listado de Rateware trae los campos nuevos", () => {
     uninvited_reviewed_carrier_count: 1, handoff_confirmed: false, award_notice_pending_count: 0
   };
   it("se leen tal cual", () => {
+    expect(avanceDelListado({ ...fila, handoff_confirmed: undefined })?.entregado).toBeNull();
     expect(avanceDelListado(fila)).toEqual({
       declinaron: 2, sinResponder: 1, puedeCerrar: false, invitados: 3, sinInvitar: 1, sinInvitarRevisados: 1, entregado: false, avisosPendientes: 0
     });
@@ -107,7 +108,7 @@ describe("R2 · abierto: la lista dice lo que dice la página", () => {
     expect(quePasa(falta, fecha, HOY)).toBe("1 oferta de 4 invitaciones · 1 declinó · cierra 2026-12-20.");
   });
   it("sin ningún carrier elegido lo que sigue es elegirlos", () => {
-    expect(siguiente(evento({ participaciones: 0 }), HOY)).toEqual({ accion: "Elegir carriers", quien: "Operador" });
+    expect(siguiente(evento({ participaciones: 0, avance: avance() }), HOY)).toEqual({ accion: "Elegir carriers", quien: "Operador" });
   });
   it("cierra hoy sin ofertas: invitar o revisar sigue siendo el paso; con invitados, insistir", () => {
     const hoy = evento({ plazo: HOY });
@@ -118,7 +119,8 @@ describe("R2 · abierto: la lista dice lo que dice la página", () => {
     expect(siguiente({ ...hoy, avance: avance({ invitados: 2, sinResponder: 2 }) }, HOY).accion).toBe("Cierra hoy sin ofertas");
     expect(quePasa({ ...hoy, avance: avance({ sinInvitar: 2, sinInvitarRevisados: 2 }) }, fecha, HOY)).toBe("2 carriers por invitar · cierra hoy.");
   });
-  it("sin los campos nuevos la lista es la de antes", () => {
+  it("sin los campos nuevos la lista es la de antes, también sin carriers elegidos", () => {
+    expect(siguiente(evento({ participaciones: 0 }), HOY)).toEqual({ accion: "Esperar ofertas", quien: "Carriers" });
     expect(siguiente(evento({ ofertas: 4, participaciones: 4 }), HOY).accion).toBe("Cerrar a ofertas");
     expect(siguiente(evento({ ofertas: 1, participaciones: 4 }), HOY).accion).toBe("Esperar ofertas");
     expect(quePasa(evento({ ofertas: 4, participaciones: 4 }), fecha, HOY)).toBe("4 ofertas de 4 invitaciones · puedes cerrar.");
@@ -148,6 +150,10 @@ describe("R2 · borrador y entregado", () => {
     expect(siguiente(entregado({ avisosPendientes: 2 }), HOY).accion).toBe("Avisar a los carriers");
     expect(quePasa(entregado({ avisosPendientes: 2 }), fecha, HOY)).toBe("Entregado a Rateware. Faltan 2 avisos por aprobar.");
     expect(quePasa(entregado({ avisosPendientes: 1 }), fecha, HOY)).toBe("Entregado a Rateware. Falta 1 aviso por aprobar.");
+    // Sin saber si ya se entregó, cero avisos no es «completo».
+    expect(siguiente(entregado({ entregado: null, avisosPendientes: 0 }), HOY).accion).toBe("Avisar a los carriers");
+    expect(siguiente(entregado({ entregado: false, avisosPendientes: 0 }), HOY).accion).toBe("Avisar a los carriers");
+    expect(quePasa(entregado({ entregado: null, avisosPendientes: 0 }), fecha, HOY)).toBe("Adjudicado. Confirma la entrega a Rateware y los avisos.");
     // null = desconocido: nunca se toma por cero.
     expect(siguiente(entregado({ avisosPendientes: null }), HOY).accion).toBe("Avisar a los carriers");
     expect(quePasa(entregado({ avisosPendientes: null }), fecha, HOY)).toBe("Adjudicado. Confirma la entrega a Rateware y los avisos.");

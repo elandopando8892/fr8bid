@@ -113,7 +113,7 @@ function porQue(e: ResumenEvento, hoy: string): string {
   if (s === "Cerrar a ofertas") return e.avance
     ? `Ya respondieron todos los carriers invitados (${plural(e.ofertas, "oferta")}). Puedes cerrar antes del plazo.`
     : `Ya llegaron todas las ofertas (${e.ofertas} de ${e.participaciones} invitaciones por ruta). Puedes cerrar antes del plazo.`;
-  if (s === ACCION_ENVIAR_INVITACIONES) return "Ya hay carriers elegidos y revisados que todavía no reciben la invitación. Abre el evento para enviarla.";
+  if (s === ACCION_ENVIAR_INVITACIONES) return "Hay carriers elegidos que todavía no reciben la invitación. Abre el evento para revisar y enviarla.";
   if (esRevisarContactos(s)) return "Hay carriers elegidos sin revisar: revisa sus contactos para poder invitarlos.";
   if (s === ACCION_TODOS_DECLINARON) return "Todos los carriers invitados declinaron y no llegó ninguna oferta. Suma carriers o archiva el evento.";
   if (s === ACCION_PUBLICAR_DE_NUEVO) return "Restaurado con invitaciones ya enviadas: los carriers no pueden ofertar hasta publicarlo de nuevo.";

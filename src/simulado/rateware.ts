@@ -17,6 +17,7 @@ import {
   sameRequirement
 } from "../dominio/condiciones-r1.js";
 import { coincideRetiroVisto, UUID_RATEWARE } from "../dominio/operacion.js";
+import { aviso } from "../cliente/mapear.js";
 import {
   acceptedCommercialModels,
   acceptedCommercialModelsChangeDenial,
@@ -1493,14 +1494,15 @@ export class RatewareSimulado {
     const revisados = sinInvitar.filter((v) => vigente.get(v)?.reviewed === true);
     const pendientes = filas.filter((lv) => !sinEnviar(lv) && !declino(lv) && !conOferta(lv)).length;
     const entregado = event.status === "awarded";
-    const ACEPTADOS = ["sent", "delivered", "read", "manual_sent", "replied"];
+    // Aceptado = lo que la página llama «aceptado» (aviso() de mapear): sin rebote, fallo, supresión ni estado incierto.
+    const aceptadoMsg = (m: Fila) => aviso(m).estado === "aceptado";
     const avisos = this.mensajes.filter((m) => m.rfx_event_id === event.id && m.metadata?.notice_type === "rfx_award_closeout");
-    const aceptado = (lv: Fila) => avisos.some((m) => (m.metadata.rfx_lane_vendor_ids || []).includes(lv.id) && ACEPTADOS.includes(m.status));
+    const aceptado = (lv: Fila) => avisos.some((m) => (m.metadata.rfx_lane_vendor_ids || []).includes(lv.id) && aceptadoMsg(m));
     const primarios = filas.filter((lv) => lv.award_role === "primary");
     // Todas las rutas desiertas: no hay primarios; cuentan los avisos sin aceptar o, sin avisos, los carriers que ofertaron.
     const pendientesAviso = !entregado ? 0
       : primarios.length ? primarios.filter((lv) => !aceptado(lv)).length
-      : avisos.length ? avisos.filter((m) => !ACEPTADOS.includes(m.status)).length
+      : avisos.length ? avisos.filter((m) => !aceptadoMsg(m)).length
       : carriers(filas.filter(conOferta)).size;
     return {
       declined_count: filas.filter(declino).length,

@@ -32,8 +32,9 @@ export const ACCION_ELEGIR_CARRIERS = "Elegir carriers";
 export const ACCION_ENVIAR_INVITACIONES = "Enviar las invitaciones";
 export const ACCION_RECORRIDO_COMPLETO = "Recorrido completo";
 
-// Carriers elegidos que se invitarían ahora (los revisados; sin revisiones leídas, todos),
-// y los que faltan por revisar. Igual que porInvitar y sinRevisar del recorrido.
+// Carriers elegidos que se invitarían ahora (los revisados; sin revisiones leídas, todos,
+// como cuenta la página del evento: ahí la invitación decide al enviar), y los que faltan
+// por revisar. Igual que porInvitar y sinRevisar del recorrido.
 export const porInvitar = (a: AvanceEvento) => a.sinInvitarRevisados ?? a.sinInvitar;
 export const sinRevisar = (a: AvanceEvento) => (a.sinInvitarRevisados === null ? 0 : Math.max(0, a.sinInvitar - a.sinInvitarRevisados));
 const cuentaContactos = (n: number) => `Revisar ${n} ${n === 1 ? "contacto" : "contactos"}`;
@@ -67,7 +68,7 @@ export function siguiente(e: ResumenEvento, hoy?: string): Siguiente {
       }
       if (urgencia) return { accion: e.ofertas ? (urgencia === "hoy" ? ACCION_CIERRA_HOY : "Cerrar a ofertas") : urgencia === "hoy" ? ACCION_INSISTIR : ACCION_SIN_OFERTAS, quien: "Administrador" };
       // Sin ningún carrier elegido lo que sigue es elegirlos (antes decía «Esperar ofertas»).
-      if (!e.participaciones) return { accion: ACCION_ELEGIR_CARRIERS, quien: "Operador" };
+      if (av && !e.participaciones) return { accion: ACCION_ELEGIR_CARRIERS, quien: "Operador" };
       if (av) {
         if (porInvitar(av) > 0) return { accion: ACCION_ENVIAR_INVITACIONES, quien: "Administrador" };
         if (av.invitados === 0 && sinRevisar(av) > 0) return { accion: cuentaContactos(sinRevisar(av)), quien: "Administrador" };
@@ -82,7 +83,7 @@ export function siguiente(e: ResumenEvento, hoy?: string): Siguiente {
       return e.ofertas > 0 ? { accion: "Adjudicar y entregar", quien: "Administrador" } : { accion: ACCION_SIN_OFERTAS, quien: "Administrador" };
     case "adjudicado":
       // Todos los avisos de los primarios aceptados: no queda nada por hacer. Sin saberlo (null), se confirma en la página.
-      if (av?.avisosPendientes === 0) return { accion: ACCION_RECORRIDO_COMPLETO, quien: "—" };
+      if (av?.entregado === true && av.avisosPendientes === 0) return { accion: ACCION_RECORRIDO_COMPLETO, quien: "—" };
       return { accion: "Avisar a los carriers", quien: "Administrador" };
     default:
       return { accion: "—", quien: "—" };
@@ -216,8 +217,8 @@ export function quePasa(e: ResumenEvento, fecha: (iso: string | null) => string,
     }
     case "adjudicado":
       // Sin los campos nuevos el listado no trae los avisos: se confirman en la página del evento.
-      if (e.avance?.avisosPendientes === 0) return "Entregado a Rateware y avisados los ganadores.";
-      if (e.avance && e.avance.avisosPendientes) return `Entregado a Rateware. ${e.avance.avisosPendientes === 1 ? "Falta 1 aviso" : `Faltan ${e.avance.avisosPendientes} avisos`} por aprobar.`;
+      if (e.avance?.entregado === true && e.avance.avisosPendientes === 0) return "Entregado a Rateware y avisados los ganadores.";
+      if (e.avance?.entregado === true && e.avance.avisosPendientes) return `Entregado a Rateware. ${e.avance.avisosPendientes === 1 ? "Falta 1 aviso" : `Faltan ${e.avance.avisosPendientes} avisos`} por aprobar.`;
       return "Adjudicado. Confirma la entrega a Rateware y los avisos.";
     default:
       return "Archivado.";
