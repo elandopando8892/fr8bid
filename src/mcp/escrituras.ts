@@ -92,6 +92,13 @@ const ROL_ACCION: Record<string, Rol> = {
 const RANGO: Record<Rol, number> = { viewer: 0, operator: 1, admin: 2 };
 const permite = (rol: Rol, minimo: Rol) => RANGO[rol] >= RANGO[minimo];
 
+/** Usa el mismo mínimo que preparar y confirmar, incluida la fase de invitación. */
+export function puedePrepararAprobable(rol: Rol, herramienta: string, args: Record<string, unknown>): boolean {
+  const accion = herramienta === "preparar_invitacion" ? `invitacion_${String(args.fase)}` : herramienta.replace(/^preparar_/, "");
+  const minimo = ROL_ACCION[accion];
+  return !!minimo && permite(rol, minimo);
+}
+
 /** Rechazo de negocio: el mensaje es nuestro y se puede mostrar. */
 export class Rechazo extends Error {
   constructor(public codigo: string, mensaje: string, public status = 409) { super(mensaje); }
