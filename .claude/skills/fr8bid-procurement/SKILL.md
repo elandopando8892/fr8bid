@@ -11,7 +11,7 @@ Usa el MCP **Fr8Bid** (OAuth), no el de Supabase. Si no está conectado, explica
 
 1. Necesidad del shipper: `solicitudes_shipper` lista las que esperan al equipo (las spot se confirman en la página de solicitudes). Evento en borrador con sus rutas: **fr8bid-crear-evento**.
    Antes de invitar: objetivo por ruta con `preparar_objetivo_ruta` (usa la versión de la ruta), modelos comerciales aceptados con `preparar_modelos_aceptados` y publicar el borrador con `preparar_publicacion` (bloquea si el plazo venció: primero **fr8bid-extender-plazo**). Publicar no invita ni envía nada.
-2. A quién invitar: **fr8bid-a-quien-invito** (Carrier fit con evidencia) y **fr8bid-listas**. Contacto faltante o rebotado: **fr8bid-buscar-contacto**. Perfil e historial: **fr8bid-perfil-carrier**.
+2. A quién invitar: **fr8bid-a-quien-invito** (Carrier fit con evidencia) y **fr8bid-listas**. Si la base no cubre una ruta: **fr8bid-carriers-fuera-de-base** (busca con Fr8Growth, sin enviar). Contacto faltante o rebotado: **fr8bid-buscar-contacto**. Perfil e historial: **fr8bid-perfil-carrier**.
 3. Invitar por tandas, solo a carriers con «Revisado» vigente: **fr8bid-invitar-tanda**.
 4. Seguimiento por cadencia: **fr8bid-insistir** (2º y 3er intento por correo) y **fr8bid-whatsapp-pendientes** (después, por Meta).
 5. Respuestas: `lecturas_ia` trae lo que la IA leyó de cada correo; captura o «respondió» con **fr8bid-marcar-respondio** (respondió sin tarifa, rechazó o captura en una ruta sin oferta).

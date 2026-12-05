@@ -40,4 +40,22 @@ describe("skills del rol de Procurement", () => {
     // respuestas_evento no trae el texto: la rutina no afirma qué dicen.
     expect(texto).toMatch(/solo da canal y fecha/);
   });
+
+  it("fr8bid-carriers-fuera-de-base busca con Fr8Growth sin escribir, enviar ni inventar CP", () => {
+    const texto = leer("fr8bid-carriers-fuera-de-base");
+    expect(leer("fr8bid-procurement")).toContain("fr8bid-carriers-fuera-de-base");
+    expect(texto).toContain("`buscar_cobertura_ruta`");
+    expect(texto).toContain("`carriers_sugeridos(event_id)`");
+    expect(texto).toMatch(/`REQUIERE_CP`.*nunca lo inventes/);
+    expect(texto).toMatch(/No amplíes el radio/);
+    // Lo nuevo no existe en Rateware: solo Jose lo da de alta en Fr8Bid.
+    expect(texto).toContain("https://fr8bid.heymarksman.com/crm");
+    // Ni escribe ni envía: las altas y la invitación van por sus skills con su «sí».
+    expect(texto).not.toContain("confirmar(");
+    // La única preparar_* que nombra es la de Fr8Growth, para decir que no la usa.
+    expect(texto.replace("`preparar_borrador_ronda`", "")).not.toMatch(/`preparar_/);
+    expect(texto).toMatch(/no usa `buscar_cobertura` ni `preparar_borrador_ronda`/);
+    expect(texto).toMatch(/no revela contactos en Apollo/);
+    expect(texto).toMatch(/HDships está fuera/);
+  });
 });
