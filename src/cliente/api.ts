@@ -9,6 +9,7 @@ import { correoParaLectura, type AdjuntoLectura, type AnexoTexto, type CanalLect
 import type { CorreoRevelado, PersonaApollo } from "../dominio/apollo.js";
 import type { LecturaServidor } from "../dominio/lecturaAutomatica.js";
 import { aBandeja, type Desenlace, type RespuestaBandeja } from "../dominio/bandeja.js";
+import { aSolicitud, type Solicitud } from "../dominio/aprobaciones.js";
 import { MAX_REGISTROS, dominioBuscable, sugerirContactos, type ContactosCarrier } from "../dominio/contactos.js";
 import { configCarrierFit, leerCarrierFit, type CarrierFit } from "../dominio/carrierFit.js";
 import type { EntradaCatalogo } from "../dominio/condiciones-r1.js";
@@ -209,6 +210,32 @@ export const fr8deskNoDisponible: ConsultaFr8Desk = async () => ({
   body: { error: "Integración con Fr8Desk no configurada.", code: "FR8DESK_NO_CONFIGURADO" }
 });
 
+// Bandeja «Por aprobar» (POST /api/rateware?bandeja=por-aprobar): revisar, aprobar o descartar lo que dejó un
+// agente, en la sesión del propietario. En el simulado no hay bandeja.
+export type ConsultaPorAprobar = (body: Record<string, unknown>) => Promise<{ status: number; body: any }>;
+
+export function porAprobarHttp(token: () => Promise<string | null>): ConsultaPorAprobar {
+  return async (body) => {
+    const t = await token();
+    try {
+      const r = await fetch("/api/rateware?bandeja=por-aprobar", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(t ? { authorization: `Bearer ${t}` } : {}) },
+        body: JSON.stringify(body)
+      });
+      return { status: r.status, body: await r.json().catch(() => ({ mensaje: "Respuesta no válida", codigo: "RESPUESTA_INVALIDA" })) };
+    } catch {
+      // Sin respuesta no se sabe si se aplicó: la página relee la bandeja antes de cualquier otro paso.
+      return { status: 504, body: { mensaje: "Sin conexión con Fr8Bid. Revisa la bandeja antes de repetir nada.", codigo: "SIN_RESPUESTA", incierta: true } };
+    }
+  };
+}
+
+export const porAprobarNoDisponible: ConsultaPorAprobar = async () => ({
+  status: 503,
+  body: { mensaje: "La bandeja «Por aprobar» no está disponible en el modo simulado.", codigo: "NO_DISPONIBLE" }
+});
+
 export interface RevisionTelefonos {
   telefonos: Map<string, Telefono>;
   ia: "sin_dudosos" | "ok" | "no_configurada" | "fallo";
@@ -216,7 +243,28 @@ export interface RevisionTelefonos {
 }
 
 export class MesaApi {
-  constructor(private t: Transporte, private hoy: () => string = () => hoyMexico(), private revisor: RevisorTelefonos = revisorSimulado, private apollo: ConsultaApollo = apolloSimulado, private lector: LectorRespuestas = lectorSimulado, private fr8desk: ConsultaFr8Desk = fr8deskNoDisponible) {}
+  constructor(private t: Transporte, private hoy: () => string = () => hoyMexico(), private revisor: RevisorTelefonos = revisorSimulado, private apollo: ConsultaApollo = apolloSimulado, private lector: LectorRespuestas = lectorSimulado, private fr8desk: ConsultaFr8Desk = fr8deskNoDisponible, private aprobar: ConsultaPorAprobar = porAprobarNoDisponible) {}
+
+  // Bandeja «Por aprobar» (P3): lo que dejaron los agentes. scope «pending» = lo que espera al propietario.
+  async solicitudes(scope: "pending" | "decided" = "pending"): Promise<{ solicitudes: Solicitud[]; hayMas: boolean }> {
+    try {
+      const cuerpo: any = await this.rw({ action: "list_fr8bid_pending_approvals", scope });
+      if (!Array.isArray(cuerpo?.approvals)) throw new ErrorApi(502, "RESPUESTA_INCOMPLETA", "Rateware no devolvió la bandeja. Intenta de nuevo.");
+      return { solicitudes: cuerpo.approvals.map(aSolicitud).filter((x: Solicitud | null): x is Solicitud => x !== null), hayMas: cuerpo.has_more === true };
+    } catch (e) {
+      // Sin desplegar, Rateware responde 400 «Unknown action.».
+      if (e instanceof ErrorApi && e.status === 400)
+        throw new ErrorApi(400, "BANDEJA_NO_DISPONIBLE", "Rateware todavía no tiene la bandeja «Por aprobar».");
+      throw e;
+    }
+  }
+
+  /** Un paso de la bandeja (revisar, aprobar o descartar). Devuelve el cuerpo; los errores se lanzan con su mensaje. */
+  async pasoPorAprobar(body: Record<string, unknown>): Promise<Record<string, any>> {
+    const r = await this.aprobar(body);
+    if (r.status >= 200 && r.status < 300) return r.body;
+    throw new ErrorApi(r.status, String(r.body?.codigo || r.status), String(r.body?.mensaje || "No se pudo completar."), Boolean(r.body?.incierta));
+  }
 
   private async pedirFr8Desk(metodo: "GET" | "POST", eventoId: string, body?: Record<string, unknown>) {
     const r = await this.fr8desk(metodo, eventoId, body);

@@ -105,13 +105,14 @@ describe("proxy", () => {
 });
 
 describe("navegación", () => {
-  it("Respuestas es una pestaña de Eventos, que no se repite en la página de un evento", () => {
+  it("Respuestas y Por aprobar son pestañas de Eventos, que no se repiten en la página de un evento", () => {
     const eventos = MODULOS.find((m) => m.etiqueta === "Eventos")!;
-    expect(eventos.secciones?.map((s) => s.a)).toEqual(["/eventos", "/respuestas"]);
+    expect(eventos.secciones?.map((s) => s.a)).toEqual(["/eventos", "/respuestas", "/por-aprobar"]);
     expect(seccionActiva(eventos, "/respuestas")?.etiqueta).toBe("Respuestas");
     expect(seccionActiva(eventos, "/rfx/abc")?.etiqueta).toBe("Eventos");
     expect(eventos.pestanasEn?.("/eventos")).toBe(true);
     expect(eventos.pestanasEn?.("/respuestas")).toBe(true);
+    expect(eventos.pestanasEn?.("/por-aprobar")).toBe(true);
     expect(eventos.pestanasEn?.("/eventos/abc")).toBe(false);
   });
 });

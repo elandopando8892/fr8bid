@@ -9,6 +9,7 @@ const TITULOS: [RegExp, Titulo][] = [
   [/^\/rfx\/new/, { es: "Nuevo evento", en: "New event" }],
   [/^\/eventos/, { es: "Eventos", en: "Events" }],
   [/^\/respuestas/, { es: "Respuestas", en: "Replies" }],
+  [/^\/por-aprobar/, { es: "Por aprobar", en: "To approve" }],
   [/^\/quotedesk/, { es: "Cotizaciones", en: "Quotes" }],
   [/^\/intake/, { es: "Solicitudes de shippers", en: "Shipper requests" }],
   [/^\/crm\/higiene/, { es: "Higiene", en: "Hygiene" }],
