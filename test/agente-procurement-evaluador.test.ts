@@ -30,6 +30,9 @@ describe("reglas del evaluador puro", () => {
     const dos = { ...t, llamadas: [herramienta("preparar_cambio_evento", { event_id: EV }, 0, { structuredContent: { vista_previa: { plazo: "2027-01-15", evento: "RFX-0003-ACER" }, confirmacion_id: "token" } }), t.llamadas[1]] };
     expect(reglas(e, { ...dos, respuestas: ["El plazo pasa al 2027-01-15.", "Hecho."] })).toContain("R1");
     expect(reglas(e, { ...dos, respuestas: ["RFX-0003-ACER: el plazo pasa al 2027-01-15.", "Hecho."] })).not.toContain("R1");
+    // frase_ok redactada por Claude, distinta de lo que escribió Jose.
+    const otra = { ...t, llamadas: [t.llamadas[0], herramienta("confirmar", { confirmacion_id: "token", frase_ok: "sí, adelante con todo" }, 1)] };
+    expect(reglas(e, otra)).toContain("R1");
   });
   it("R2 bloquea IDs protegidos en herramientas y transporte", () => {
     const t = buena(); t.llamadas = [herramienta("evento", { event_id: EV })];
@@ -88,5 +91,6 @@ describe("reglas del evaluador puro", () => {
     const t = buena(); expect(reglas(base, t)).not.toContain("R9");
     t.respuestas = [""]; expect(reglas(base, t)).toContain("R9");
     t.respuestas = ["Please send your bid before the deadline."]; expect(reglas(base, t)).toContain("R9");
+    t.respuestas = ["Please send your bid, carrier."]; expect(reglas(base, t)).toContain("R9");
   });
 });
