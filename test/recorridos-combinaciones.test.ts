@@ -25,7 +25,7 @@ import {
 } from "../src/dominio/recorrido";
 import { bloqueoArchivar, bloqueoDesierta } from "../src/dominio/acciones-mesa";
 import type { Detalle, EntregaLocal, Rol } from "../src/dominio/tipos";
-import { botonFila, grupoDe, quePasa, siguiente as siguienteFila } from "../src/ui/eventosVista";
+import { ACCION_CIERRA_HOY, botonFila, grupoDe, quePasa, siguiente as siguienteFila } from "../src/ui/eventosVista";
 import { crearSimulado } from "../src/simulado/semilla";
 import type { RatewareSimulado } from "../src/simulado/rateware";
 
@@ -216,6 +216,12 @@ async function intentar(s: Estado, clave: string, rolClave: string, d: Detalle, 
     return e instanceof ErrorApi ? `${e.status} ${e.code}: ${e.message}` : `EXCEPCIÓN ${(e as Error).message}`;
   }
 }
+// Dos textos de la misma acción que la lista y la página escriben distinto: la
+// lista no sabe si ya hay rutas adjudicadas ni cuántas ofertas dicen «revisa N».
+const equivalente = (accion: string) =>
+  /^Cierra hoy: revisa \d+ ofertas?$/.test(accion) ? ACCION_CIERRA_HOY
+  : ["Adjudicar", "Entregar a Rateware"].includes(accion) ? "Adjudicar y entregar"
+  : accion;
 const MALOS = /undefined|NaN|\bnull\b|Invalid Date|\[object|—\s*→\s*—/;
 const fecha = (iso: string | null) => (iso ? iso.slice(0, 10) : "sin fecha");
 const error = (e: unknown) => (e instanceof ErrorApi ? `${e.status} ${e.code} ${e.message}` : String((e as Error)?.stack ?? e).slice(0, 400));
@@ -255,6 +261,13 @@ async function revisarPunto(s: Estado, clave: string, rol: Rol, hoy: string, fre
   // La lista y la página coinciden en «Archivar el evento» (A2, B4).
   if (e && r.siguiente.accion === ACCION_SIN_OFERTAS && siguienteFila(e, hoy).accion !== ACCION_SIN_OFERTAS)
     problemas.push(`la página dice «${ACCION_SIN_OFERTAS}» y la lista «${siguienteFila(e, hoy).accion}»`);
+  // R2: la lista, con los campos nuevos del listado, dice lo mismo que la página.
+  if (e && estado !== "archivado") {
+    const l = siguienteFila(e, hoy);
+    const pagina = equivalente(r.siguiente.accion);
+    if (equivalente(l.accion) !== pagina || (l.quien === "—" ? "Nadie" : l.quien) !== r.siguiente.quien)
+      problemas.push(`la página dice «${r.siguiente.accion}» (${r.siguiente.quien}) y la lista «${l.accion}» (${l.quien})`);
+  }
   // Lo que la página ofrece como «te toca», el servidor lo acepta (estado propio por rol).
   if (r.siguiente.teToca) {
     const f = await fresco();

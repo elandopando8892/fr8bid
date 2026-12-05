@@ -260,4 +260,28 @@ export interface ResumenEvento {
   participaciones: number;
   /** Nota de cierre de Fr8Bid, si el listado trae las notas (B5). */
   cierre?: { el: string; plazoOriginal: string | null } | null;
+  /**
+   * Lo que el listado de Rateware sabe de las respuestas, las invitaciones y la
+   * entrega (R2). null = el listado todavía no trae esos campos: la lista cae
+   * al comportamiento de antes, sin inventar ceros.
+   */
+  avance?: AvanceEvento | null;
+}
+
+export interface AvanceEvento {
+  /** Carrier × ruta que declinaron o retiraron. */
+  declinaron: number;
+  /** Invitadas (enviadas) sin oferta ni declinación. */
+  sinResponder: number;
+  /** Sin carriers revisados por invitar, todos los invitados respondieron y hay al menos una oferta. */
+  puedeCerrar: boolean;
+  /** Carriers distintos con invitación enviada. */
+  invitados: number;
+  /** Carriers distintos elegidos que aún no se invitan. */
+  sinInvitar: number;
+  /** De ellos, los revisados (los que sí se invitan); null = no se leyeron las revisiones. */
+  sinInvitarRevisados: number | null;
+  entregado: boolean;
+  /** Avisos de adjudicación por enviar; null = desconocido, no es cero. */
+  avisosPendientes: number | null;
 }
