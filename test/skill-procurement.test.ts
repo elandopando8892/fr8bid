@@ -45,7 +45,13 @@ describe("skills del rol de Procurement", () => {
     const texto = leer("fr8bid-carriers-fuera-de-base");
     expect(leer("fr8bid-procurement")).toContain("fr8bid-carriers-fuera-de-base");
     expect(texto).toContain("`buscar_cobertura_ruta`");
-    expect(texto).toContain("`carriers_sugeridos(event_id)`");
+    // La cobertura y la presencia en el evento se cuentan por ruta, no con Carrier fit del evento.
+    expect(texto).toContain("`seguimiento_evento(event_id)`");
+    expect(texto).toMatch(/no lo uses como prueba de que la ruta está cubierta/);
+    expect(texto).toMatch(/`yaEnEvento` cuenta cualquier ruta/);
+    // Sin ID de Rateware no se afirma que el carrier sea nuevo: se busca antes del alta.
+    expect(texto).toMatch(/Sin vínculo confirmado con la base/);
+    expect(texto).toMatch(/para no duplicar/);
     expect(texto).toMatch(/`REQUIERE_CP`.*nunca lo inventes/);
     expect(texto).toMatch(/No amplíes el radio/);
     // Lo nuevo no existe en Rateware: solo Jose lo da de alta en Fr8Bid.
