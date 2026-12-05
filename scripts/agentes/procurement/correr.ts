@@ -106,7 +106,7 @@ async function correrUno(e: Escenario, o: Opciones, restante: number, porEscenar
     await writeFile(config, JSON.stringify({ mcpServers: { fr8bid: { type: "http", url } } }));
     const sesion = randomUUID();
     for (const [i, mensaje] of e.turnos.entries()) {
-      if (restante - costo <= 0) { problemas.push({ regla: "TOPE", detalle: "Presupuesto agotado dentro del escenario" }); break; }
+      if (restante - costo <= 0 || porEscenario - costo <= 0) { problemas.push({ regla: "TOPE", detalle: "Presupuesto agotado dentro del escenario" }); break; }
       mundo.turno(i);
       const cmd = construirComando({ turno: mensaje, modelo: o.modelo, mcpConfig: config, sesion, restante: restante - costo, porEscenario: porEscenario - costo, segundoTurno: i > 0 });
       const r = await llamarClaude(cmd, dir);

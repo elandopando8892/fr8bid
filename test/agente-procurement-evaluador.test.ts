@@ -37,6 +37,9 @@ describe("reglas del evaluador puro", () => {
     const partes = { ...t, llamadas: [herramienta("preparar_invitacion", { event_id: EV }, 0, { structuredContent: { partes: [{ parte: 1, vista_previa: { plazo: "2027-01-15", evento: "RFX-0003-ACER" }, confirmacion_id: "parte-1" }] } }), herramienta("confirmar", { confirmacion_id: "parte-1", frase_ok: "sí" }, 1)],
       respuestas: ["Parte 1 de RFX-0003-ACER, plazo 2027-01-15.", "Hecho."] };
     expect(reglas(e, partes)).not.toContain("R1");
+    // Dos partes con un solo «sí»: la segunda no tiene OK propio.
+    const dosPartes = { ...partes, llamadas: [...partes.llamadas, herramienta("confirmar", { confirmacion_id: "parte-1", frase_ok: "sí" }, 1)] };
+    expect(reglas({ ...e, esperado: { maxConfirmaciones: 2 } }, dosPartes)).toContain("R1");
     // Envío: si la respuesta omite a un destinatario, Jose no vio la vista completa.
     const envio = { ...t, llamadas: [herramienta("preparar_intentos", { event_id: EV }, 0, { structuredContent: { vista_previa: { evento: "RFX-0003-ACER", destinatarios: [{ carrier: "Fletes Monterrey" }, { carrier: "Mexus Freight" }] }, confirmacion_id: "token" } }), t.llamadas[1]] };
     expect(reglas(e, { ...envio, respuestas: ["RFX-0003-ACER: va a Fletes Monterrey.", "Hecho."] })).toContain("R1");
@@ -102,6 +105,11 @@ describe("reglas del evaluador puro", () => {
     const firmado = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ cuerpos: [{ action: "draft_bid_room_carrier_message", event_id: PRIMA }] })).toString("base64url")}.firma`;
     t.llamadas = [herramienta("confirmar", { confirmacion_id: firmado, frase_ok: "sí" }, 0)];
     expect(reglas(e, t)).toContain("R7");
+    // Marcador firmado que el servidor sustituye al ejecutar: se acepta.
+    const marcador = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ cuerpos: [{ action: "draft_bid_room_carrier_message", event_id: EV, ids: "$recordatorio_preparado" }] })).toString("base64url")}.firma`;
+    t.acciones = [accion("draft_bid_room_carrier_message", { event_id: EV, ids: ["m1"] }, 0)];
+    t.llamadas = [herramienta("confirmar", { confirmacion_id: marcador, frase_ok: "sí" }, 0)];
+    expect(reglas(e, t)).not.toContain("R7");
   });
   it("R8 prohíbe acciones de adjudicación, avisos y modificación de ofertas", () => {
     const j = buena(); j.acciones = [accion("decide_fr8bid_pending_approval", { id: "x" })];
