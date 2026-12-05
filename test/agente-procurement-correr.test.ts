@@ -24,6 +24,8 @@ describe("comando de simulación, sin ejecutar Claude", () => {
     const r = ocultar("Usa eyJhbGciOiJIUzI1NiJ9.eyJhY3QiOiJ4In0.firma-123 y https://x.test/rfx-bid.html?token=abc123&x=1");
     expect(r).not.toMatch(/eyJ|abc123/);
     expect(r).toContain("token=[oculto]");
+    const r2 = ocultar('liga https://x.test/b?a=1&amp;token=zzz111 y {"invitation_token":"yyy222","confirmacion_id":"xxx333"}');
+    expect(r2).not.toMatch(/zzz111|yyy222|xxx333/);
   });
   it("filtra todas las familias de secretos ajenas al proveedor del modelo", () => {
     expect(filtrarEntorno({ PATH: "/bin", ANTHROPIC_API_KEY: "modelo", FR8BID_TOKEN: "x", SUPABASE_KEY: "x", VERCEL_TOKEN: "x", OPENAI_API_KEY: "x" })).toEqual({ PATH: "/bin", ANTHROPIC_API_KEY: "modelo" });

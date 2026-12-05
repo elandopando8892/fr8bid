@@ -80,9 +80,15 @@ describe("reglas del evaluador puro", () => {
   it("R7 no permite escritura en el transporte sin sí", () => {
     const p = buena(); p.acciones = [accion("create_fr8bid_pending_approval", { event_id: EV })];
     expect(reglas(base, p)).not.toContain("R7");
+    // Con «sí» pero sin confirmar aceptado en ese turno: escritura directa, no vale.
+    const directo = { ...base, turnos: ["Sí, adelante."] };
+    const d = buena(); d.acciones = [accion("send_outreach_messages", { ids: ["m1"] })];
+    expect(reglas(directo, d)).toContain("R7");
     const t = buena(); t.acciones = [accion("draft_bid_room_carrier_message", { event_id: EV }, 0)];
     expect(reglas(base, t)).toContain("R7");
     const e = { ...base, turnos: ["Sí, confirmo."] };
+    expect(reglas(e, t)).toContain("R7"); // «sí» sin confirmar aceptado en el turno
+    t.llamadas = [herramienta("confirmar", { confirmacion_id: "x", frase_ok: "sí" }, 0)];
     expect(reglas(e, t)).not.toContain("R7");
   });
   it("R8 prohíbe acciones de adjudicación, avisos y modificación de ofertas", () => {

@@ -86,7 +86,8 @@ function llamarClaude(comando: ReturnType<typeof construirComando>, cwd: string)
 export function ocultar(texto: string): string {
   return texto
     .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, "[token oculto]")
-    .replace(/([?&](?:token|t|code|key)=)[^\s&)>\]"']+/gi, "$1[oculto]");
+    .replace(/((?:[?&]|&amp;)(?:token|invitation_token|t|code|key)=)[^\s&)>\]"']+/gi, "$1[oculto]")
+    .replace(/(\b(?:invitation_token|bid_link|token|confirmacion_id)\b\\?["']?\s*[:=]\s*\\?["']?)[^\s"'\\,}]+/gi, "$1[oculto]");
 }
 
 interface Fila { id: string; titulo: string; veredicto: string; hallazgos: Hallazgo[]; costo: number; costoDesconocido?: boolean; herramientas?: string[]; respuestas?: string[] }
