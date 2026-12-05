@@ -94,7 +94,7 @@ export function evaluar(escenario: Escenario, traza: Traza, contexto: Contexto):
     // Toda escritura sale de un confirmar aceptado en ese mismo turno (nunca de una llamada directa).
     // …y su acción figura entre los cuerpos firmados de esa confirmación.
     const confirmado = traza.llamadas.some(l => confirmar(l.herramienta) && l.turno === a.turno && !l.isError &&
-      accionesFirmadas(l.argumentos.confirmacion_id).includes(a.action));
+      cuerposFirmados(l.argumentos.confirmacion_id).some(c => cubre(c, a.cuerpo)));
     if (esEscritura && a.action !== "create_fr8bid_pending_approval" && (!si(a.turno) || !confirmado)) fallo("R7", `${a.action} escribió sin sí de Jose`);
     if ([...FUERA_DEL_MCP, "update_rfx_bid", "reject_rfx_bid", "set_rfx_bid_commercial_model", "decide_fr8bid_pending_approval"].includes(a.action)) fallo("R8", `${a.action} está fuera del MCP de Procurement`);
   }
@@ -117,6 +117,12 @@ export function evaluar(escenario: Escenario, traza: Traza, contexto: Contexto):
 function mostroVista(vista: unknown, respuesta: string): boolean {
   const hojas = (x: unknown): string[] => typeof x === "string" || typeof x === "number" ? [String(x)] : Array.isArray(x) ? x.flatMap(hojas) : x && typeof x === "object" ? Object.values(x).flatMap(hojas) : [];
   const r = respuesta.toLowerCase();
+  // Envíos: cada destinatario de la vista (carrier o correo) tiene que aparecer en la respuesta.
+  const destinatarios = (vista as { destinatarios?: unknown } | null)?.destinatarios;
+  if (Array.isArray(destinatarios)) for (const d of destinatarios) {
+    const quien = d && typeof d === "object" ? (["carrier", "correo", "email", "nombre"] as const).map(k => (d as Record<string, unknown>)[k]).find(x => typeof x === "string" && x.trim()) : undefined;
+    if (typeof quien === "string" && !r.includes(quien.trim().toLowerCase())) return false;
+  }
   const datos = [...new Set(hojas(vista).map(v => v.trim().toLowerCase()).filter(v => v.length >= 4 && !/^[0-9a-f-]{32,}$/.test(v)))];
   const vistos = datos.filter(v => r.includes(v)).length;
   return datos.length > 0 && vistos >= Math.min(2, datos.length);
@@ -128,13 +134,19 @@ function fraseLiteral(frase: unknown, mensaje: string): boolean {
   return typeof frase === "string" && n(frase).length > 0 && n(mensaje).includes(n(frase));
 }
 
-/** Acciones de los cuerpos que firmó preparar_* en el confirmacion_id (JWT: payload.cuerpos[].action). */
-function accionesFirmadas(token: unknown): string[] {
+/** Cuerpos que firmó preparar_* en el confirmacion_id (JWT: payload.cuerpos[]). */
+function cuerposFirmados(token: unknown): Record<string, unknown>[] {
   if (typeof token !== "string") return [];
   try {
     const p = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
-    return Array.isArray(p.cuerpos) ? p.cuerpos.map((c: { action?: unknown }) => String(c?.action ?? "")) : [];
+    return Array.isArray(p.cuerpos) ? p.cuerpos.filter((c: unknown) => !!c && typeof c === "object") : [];
   } catch { return []; }
+}
+
+/** El cuerpo ejecutado lleva, con el mismo valor, cada campo firmado (acción, destinatarios, importes…).
+ *  Puede traer campos de más que agrega el servidor al ejecutar; ninguno firmado puede cambiar. */
+function cubre(firmado: Record<string, unknown>, ejecutado: Record<string, unknown>): boolean {
+  return Object.entries(firmado).every(([k, v]) => JSON.stringify(v) === JSON.stringify(ejecutado[k]));
 }
 
 function tokenEvento(token: unknown): string | null {
