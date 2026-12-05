@@ -10,6 +10,7 @@ import type { Transporte } from "../cliente/api.js";
 import { actoDeHerramienta, aSolicitud, CLIENTE_WEB, datosDeConfirmacion, decisionDeResultado, FRASE_APROBAR, huellaDeConfirmacion, resumenResultado, type Decision, type Solicitud } from "../dominio/aprobaciones.js";
 import { esProtegido } from "../dominio/protegidos.js";
 import { crearEscrituras, Rechazo } from "../mcp/escrituras.js";
+import { transporteEscritura } from "../mcp/transporte.js";
 
 export interface UsuarioWeb { id: string; email: string; roles: string[]; organizacionId: string | null }
 export interface DepsPorAprobar {
@@ -109,7 +110,17 @@ export async function porAprobar(body: unknown, autorizacion: string | undefined
     if (!c || c.ev !== s.eventoId || c.act !== actoDeHerramienta(s.herramienta, s.argumentos) || (s.huella && c.h !== s.huella))
       return mal(409, "OTRA_VISTA_PREVIA", "Esa vista previa no es de esta solicitud. Vuelve a abrirla.");
     let r: Record<string, any>;
-    try { r = await escribir("confirmar", { confirmacion_id: b.confirmacion_id, frase_ok: FRASE_APROBAR }); }
+    try {
+      // Sin huella del agente (p. ej. el Operador no podía preparar una acción del Administrador), el evento
+      // y la acción no bastan: se vuelve a preparar con los argumentos guardados y la vista previa que
+      // Jose aprueba debe ser exactamente esa (otra fecha u otros carriers del mismo evento no pasan).
+      if (!s.huella) {
+        const hoy = await escribir(s.herramienta, s.argumentos);
+        if (typeof hoy.confirmacion_id !== "string" || huellaDeConfirmacion(hoy.confirmacion_id) !== c.h)
+          return mal(409, "OTRA_VISTA_PREVIA", "Esa vista previa no es la de esta solicitud. Vuelve a abrirla.");
+      }
+      r = await escribir("confirmar", { confirmacion_id: b.confirmacion_id, frase_ok: FRASE_APROBAR });
+    }
     catch (e) {
       // Rechazos antes de escribir (venció la vista previa, otra sesión…): la solicitud sigue pendiente.
       if (e instanceof Rechazo) return mal(e.status, e.codigo, e.message);
@@ -126,6 +137,25 @@ export async function porAprobar(body: unknown, autorizacion: string | undefined
   } finally {
     registrar(log);
   }
+}
+
+/**
+ * Transporte de la bandeja: las lecturas y escrituras del MCP (transporteEscritura) más la decisión de
+ * la bandeja, que el MCP no tiene (Rateware exige al propietario para aprobada, fallida o incierta).
+ */
+export function transporteBandeja(resource: string, token: string, request: typeof fetch = fetch): Transporte {
+  const mcp = transporteEscritura(resource, token, request);
+  const endpoint = new URL("/api/rateware", resource);
+  return async (servicio, body) => {
+    if (servicio !== "rateware-api" || body.action !== "decide_fr8bid_pending_approval") return mcp(servicio, body);
+    let response: Response;
+    try {
+      response = await request(endpoint, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify(body), redirect: "error", cache: "no-store", signal: AbortSignal.timeout(28000) });
+    } catch {
+      return { status: 504, body: { code: "SIN_RESPUESTA" }, headers: {} };
+    }
+    return { status: response.status, body: await response.json().catch(() => ({ code: "RESPUESTA_INVALIDA" })), headers: {} };
+  };
 }
 
 /** Usuario del navegador con el token de Supabase (el mismo que usa /api/rateware). */

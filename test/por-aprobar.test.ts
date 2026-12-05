@@ -2,7 +2,7 @@
 // en la sesión del propietario. Nada se escribe sin el confirmar de las escrituras del MCP.
 import { describe, expect, it, vi } from "vitest";
 import { actoDeHerramienta, aSolicitud, datosDeConfirmacion, decisionDeResultado, huellaDeConfirmacion, resumenResultado } from "../src/dominio/aprobaciones";
-import { porAprobar, type DepsPorAprobar } from "../src/servidor/porAprobar";
+import { porAprobar, transporteBandeja, type DepsPorAprobar } from "../src/servidor/porAprobar";
 import { Rechazo } from "../src/mcp/escrituras";
 import { MENU, buscar, entradasDeNavegacion } from "../src/ui/navegacion";
 
@@ -132,5 +132,32 @@ describe("porAprobar en la sesión del propietario", () => {
     expect((await porAprobar({ paso: "revisar", id: ID }, AUT, montar({ fila: { rfx_event_id: HDSHIPS, args: { event_id: HDSHIPS } } }).deps)).status).toBe(404);
     expect((await porAprobar({ paso: "revisar", id: ID, extra: 1 }, AUT, montar().deps)).status).toBe(400);
     expect((await porAprobar({ paso: "adjudicar", id: ID }, AUT, montar().deps)).status).toBe(400);
+  });
+
+  it("sin huella del agente, aprobar vuelve a preparar con lo guardado y no acepta la vista previa de otra fecha", async () => {
+    const guardada = token({ act: "cambio_evento", ev: EV, h: "d".repeat(64) });
+    const otraFecha = token({ act: "cambio_evento", ev: EV, h: "e".repeat(64) });
+    const sinHuella = { tool: "preparar_cambio_evento", args: { event_id: EV, nuevo_plazo: "2026-12-20" }, preview_hash: null };
+    const preparar = async (n: string) => n === "confirmar" ? { estado: "aplicada" } : { estado: "vista_previa", confirmacion_id: guardada };
+    const mala = montar({ fila: sinHuella, escribir: preparar });
+    expect((await porAprobar({ paso: "aprobar", id: ID, version: 1, confirmacion_id: otraFecha }, AUT, mala.deps)).body.codigo).toBe("OTRA_VISTA_PREVIA");
+    expect(mala.escribir).not.toHaveBeenCalledWith("confirmar", expect.anything());
+    const buena = montar({ fila: sinHuella, escribir: preparar });
+    expect((await porAprobar({ paso: "aprobar", id: ID, version: 1, confirmacion_id: guardada }, AUT, buena.deps)).body.estado).toBe("approved");
+    expect(buena.escribir).toHaveBeenCalledWith("preparar_cambio_evento", { event_id: EV, nuevo_plazo: "2026-12-20" });
+  });
+});
+
+describe("transporte de la bandeja", () => {
+  it("deja pasar la decisión de la bandeja y lo del MCP, y nada más", async () => {
+    const urls: string[] = [];
+    const request = (async (url: unknown, o?: RequestInit) => { urls.push(String(url)); expect(o?.redirect).toBe("error"); return new Response('{"approval":{}}', { status: 200 }); }) as typeof fetch;
+    const t = transporteBandeja("https://fr8bid.test/api/mcp", "tok", request);
+    expect((await t("rateware-api", { action: "decide_fr8bid_pending_approval", id: ID })).status).toBe(200);
+    expect((await t("rateware-api", { action: "list_fr8bid_pending_approvals" })).status).toBe(200);
+    await expect(t("rateware-api", { action: "award_rfx_lane_vendor" })).rejects.toThrow();
+    expect(urls).toEqual(["https://fr8bid.test/api/rateware", "https://fr8bid.test/api/rateware"]);
+    const caida = transporteBandeja("https://fr8bid.test", "tok", (async () => { throw new Error("red"); }) as typeof fetch);
+    expect((await caida("rateware-api", { action: "decide_fr8bid_pending_approval" })).status).toBe(504);
   });
 });
