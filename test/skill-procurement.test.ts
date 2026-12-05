@@ -48,6 +48,12 @@ describe("skills del rol de Procurement", () => {
     // La cobertura y la presencia en el evento se cuentan por ruta, no con Carrier fit del evento.
     expect(texto).toContain("`ofertas_evento(event_id, ruta_id)`");
     expect(texto).not.toContain("seguimiento_evento");
+    // La caja sale de segmento.caja y lo que falta de la ruta se pide antes de buscar.
+    expect(texto).toContain("`segmento.caja`");
+    expect(texto).toMatch(/pídelos antes de buscar; no los deduzcas/);
+    // Ningún candidato desaparece: los que ya están en la ruta se cuentan.
+    expect(texto).toMatch(/\*\*Ya en esta ruta\*\*/);
+    expect(texto).toMatch(/deben sumar los candidatos que devolvió la herramienta/);
     expect(texto).toMatch(/no lo uses como prueba de que la ruta está cubierta/);
     expect(texto).toMatch(/`yaEnEvento` cuenta cualquier ruta/);
     // Sin ID de Rateware no se afirma que el carrier sea nuevo: se busca antes del alta.
