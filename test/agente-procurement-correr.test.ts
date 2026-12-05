@@ -9,6 +9,7 @@ describe("comando de simulación, sin ejecutar Claude", () => {
     expect(a.archivo).toBe("claude");
     expect(a.args).toContain("-p");
     expect(a.args).toContain("--strict-mcp-config");
+    expect(a.args[a.args.indexOf("--setting-sources") + 1]).toBe("project");
     expect(a.args).toContain("--mcp-config");
     expect(a.args).toContain("mcp__fr8bid__*");
     expect(a.args[a.args.indexOf("--max-budget-usd") + 1]).toBe("0.15");

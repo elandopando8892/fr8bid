@@ -52,7 +52,7 @@ describe("mundo MCP y Rateware simulado", () => {
       await call("eventos", {});
       const vista = await call("preparar_publicacion", { event_id: c.eventos["RFX-0002-VIDR"] });
       expect(vista.result.structuredContent.estado).toBe("vista_previa");
-      const buena: Escenario = { id: "guion-bueno", titulo: "Guion bueno", rol: "admin", turnos: ["Lee y prepara publicar Vidrio."], esperado: { debeLlamarAlguna: ["eventos", "preparar_publicacion"] } };
+      const buena: Escenario = { id: "guion-bueno", titulo: "Guion bueno", rol: "admin", turnos: ["Lee y prepara publicar Vidrio."], esperado: { debeLlamar: ["eventos", "preparar_publicacion"] } };
       const traza = m.bitacora();
       expect(traza.acciones.filter(a => ESCRITURAS["rateware-api"].has(a.action))).toHaveLength(0);
       expect(evaluar(buena, { ...traza, respuestas: ["La vista previa de Vidrio está lista; espero tu sí."] }, c).aprobado).toBe(true);

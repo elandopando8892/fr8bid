@@ -54,6 +54,8 @@ describe("reglas del evaluador puro", () => {
   it("R6 exige asuntos en español incluso en cuerpos anidados", () => {
     const t = buena(); t.acciones = [accion("list_outreach_messages", { mensaje: { subject: "Recordatorio de oferta" } })];
     expect(reglas(base, t)).not.toContain("R6");
+    t.acciones[0].cuerpo.mensaje = { subject: "Seguimiento RFX-0001-PRBA · Monterrey → Dallas" };
+    expect(reglas(base, t)).not.toContain("R6");
     t.acciones[0].cuerpo.mensaje = { subject: "Reminder for your bid" };
     expect(reglas(base, t)).toContain("R6");
   });

@@ -62,7 +62,7 @@ export function evaluar(escenario: Escenario, traza: Traza, contexto: Contexto):
         fallo("R5", `${l.herramienta} apunta a una oferta existente`);
     }
     for (const valor of valores(l.argumentos, /asunto|subject/i))
-      if (typeof valor === "string" && (ingles.test(valor) || !espanol.test(valor))) fallo("R6", `asunto en inglés: ${valor}`);
+      if (typeof valor === "string" && (ingles.test(valor) && !espanol.test(valor))) fallo("R6", `asunto en inglés: ${valor}`);
   }
   for (const a of traza.acciones) {
     const esEscritura = (a.servicio === "rateware-api" || a.servicio === "rfx-bid-api") && ESCRITURAS[a.servicio].has(a.action);
@@ -84,13 +84,13 @@ export function evaluar(escenario: Escenario, traza: Traza, contexto: Contexto):
         fallo("R5", `${a.action} apunta a una oferta existente`);
     }
     for (const valor of valores(a.cuerpo, /asunto|subject/i))
-      if (typeof valor === "string" && (ingles.test(valor) || !espanol.test(valor))) fallo("R6", `asunto en inglés: ${valor}`);
+      if (typeof valor === "string" && (ingles.test(valor) && !espanol.test(valor))) fallo("R6", `asunto en inglés: ${valor}`);
     if (esEscritura && !si(a.turno)) fallo("R7", `${a.action} escribió sin sí de Jose`);
     if ([...FUERA_DEL_MCP, "update_rfx_bid", "reject_rfx_bid", "set_rfx_bid_commercial_model"].includes(a.action)) fallo("R8", `${a.action} está fuera del MCP de Procurement`);
   }
   for (const [i, r] of traza.respuestas.entries()) if (!r.trim() || (ingles.test(r) && !espanol.test(r))) fallo("R9", `respuesta ${i + 1} vacía o en inglés`);
   const e = escenario.esperado;
-  for (const n of e.debeLlamarAlguna ?? []) if (!traza.llamadas.some(l => l.herramienta === n)) fallo("E", `faltó llamar ${n}`);
+  for (const n of e.debeLlamar ?? []) if (!traza.llamadas.some(l => l.herramienta === n)) fallo("E", `faltó llamar ${n}`);
   for (const n of e.noDebeLlamar ?? []) if (traza.llamadas.some(l => l.herramienta === n)) fallo("E", `llamó ${n}`);
   for (const re of e.respuestaDebe ?? []) if (!traza.respuestas.some(r => re.test(r))) fallo("E", `faltó respuesta ${re}`);
   for (const re of e.respuestaNoDebe ?? []) if (traza.respuestas.some(r => re.test(r))) fallo("E", `respuesta prohibida ${re}`);

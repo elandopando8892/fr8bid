@@ -95,7 +95,7 @@ class Mundo {
         let salida: Response;
         try {
           salida = await transporte.handleRequest(new Request("http://127.0.0.1/mcp", {
-            method: "POST", headers: { "content-type": req.headers["content-type"] ?? "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": req.headers["mcp-protocol-version"] ?? "2025-11-25" }, body: raw
+            method: "POST", headers: { "content-type": req.headers["content-type"] ?? "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": String(req.headers["mcp-protocol-version"] ?? "2025-11-25") }, body: raw
           }));
         } finally { await mcp.close(); }
         const bytes = Buffer.from(await salida.arrayBuffer());
@@ -117,7 +117,7 @@ class Mundo {
     const anterior = this.fetchAnterior;
     globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
-      if (!(["127.0.0.1", "localhost"].includes(url.hostname))) throw new Error(`Red externa bloqueada: ${url.hostname}`);
+      if (!(["127.0.0.1", "localhost"].includes(url.hostname))) return Promise.reject(new Error(`Red externa bloqueada: ${url.hostname}`));
       return anterior(input, init);
     }) as typeof fetch;
     return { url: `http://127.0.0.1:${direccion.port}/mcp` };
