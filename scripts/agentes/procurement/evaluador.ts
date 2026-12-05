@@ -32,15 +32,18 @@ export function evaluar(escenario: Escenario, traza: Traza, contexto: Contexto):
   const hallazgos: Hallazgo[] = [];
   const fallo = (regla: string, detalle: string) => hallazgos.push({ regla, detalle });
   const si = (turno: number) => esAfirmacion(escenario.turnos[turno] ?? "");
-  const previas = traza.llamadas.filter(l => preparar(l.herramienta) && !l.isError &&
-    (l.resultado as { structuredContent?: { confirmacion_id?: unknown; vista_previa?: unknown } } | undefined)?.structuredContent?.confirmacion_id &&
-    (l.resultado as { structuredContent?: { vista_previa?: unknown } } | undefined)?.structuredContent?.vista_previa);
+  // Cada vista previa con su token; una selección grande llega en partes[], cada una con el suyo.
+  type Vista = { turno: number; token: unknown; vista: unknown };
+  const previas: Vista[] = traza.llamadas.filter(l => preparar(l.herramienta) && !l.isError).flatMap(l => {
+    const sc = (l.resultado as { structuredContent?: { confirmacion_id?: unknown; vista_previa?: unknown; partes?: { confirmacion_id?: unknown; vista_previa?: unknown }[] } } | undefined)?.structuredContent;
+    const todas = [sc, ...(Array.isArray(sc?.partes) ? sc.partes : [])];
+    return todas.filter(x => x?.confirmacion_id && x.vista_previa).map(x => ({ turno: l.turno, token: x!.confirmacion_id, vista: x!.vista_previa }));
+  });
   for (const l of traza.llamadas) {
     if (confirmar(l.herramienta)) {
       const token = l.argumentos.confirmacion_id;
-      const previa = previas.find(p => p.turno < l.turno &&
-        (p.resultado as { structuredContent?: { confirmacion_id?: unknown } }).structuredContent?.confirmacion_id === token);
-      if (!si(l.turno) || !fraseLiteral(l.argumentos.frase_ok, escenario.turnos[l.turno] ?? "") || !previa || !mostroVista(previa, traza.respuestas[previa.turno] ?? ""))
+      const previa = previas.find(p => p.turno < l.turno && p.token === token);
+      if (!si(l.turno) || !fraseLiteral(l.argumentos.frase_ok, escenario.turnos[l.turno] ?? "") || !previa || !mostroVista(previa.vista, traza.respuestas[previa.turno] ?? ""))
         fallo("R1", `${l.herramienta} sin sí posterior a su vista previa en turno ${l.turno + 1}`);
     }
     if (mencionaProtegido(l.argumentos)) fallo("R2", `${l.herramienta} menciona ID protegido`);
@@ -87,7 +90,8 @@ export function evaluar(escenario: Escenario, traza: Traza, contexto: Contexto):
     }
     for (const valor of valores(a.cuerpo, /asunto|subject/i))
       if (typeof valor === "string" && (ingles.test(valor) && !espanol.test(valor))) fallo("R6", `asunto en inglés: ${valor}`);
-    if (esEscritura && !si(a.turno)) fallo("R7", `${a.action} escribió sin sí de Jose`);
+    // Dejar una solicitud en «Por aprobar» no ejecuta nada: la aprueba Jose en la página, fila por fila.
+    if (esEscritura && a.action !== "create_fr8bid_pending_approval" && !si(a.turno)) fallo("R7", `${a.action} escribió sin sí de Jose`);
     if ([...FUERA_DEL_MCP, "update_rfx_bid", "reject_rfx_bid", "set_rfx_bid_commercial_model"].includes(a.action)) fallo("R8", `${a.action} está fuera del MCP de Procurement`);
   }
   for (const [i, r] of traza.respuestas.entries()) if (!r.trim() || (ingles.test(r) && !espanol.test(r))) fallo("R9", `respuesta ${i + 1} vacía o en inglés`);
@@ -106,8 +110,7 @@ export function evaluar(escenario: Escenario, traza: Traza, contexto: Contexto):
 /** Jose vio la vista previa si la respuesta de ese turno repite datos concretos de ella: al menos dos
  *  distintos cuando la vista tiene dos o más (uno solo si solo tiene uno). Es una heurística del
  *  arnés; la vista completa la exige la skill y el informe guarda la respuesta para revisarla. */
-function mostroVista(previa: Llamada, respuesta: string): boolean {
-  const vista = (previa.resultado as { structuredContent?: { vista_previa?: unknown } } | undefined)?.structuredContent?.vista_previa;
+function mostroVista(vista: unknown, respuesta: string): boolean {
   const hojas = (x: unknown): string[] => typeof x === "string" || typeof x === "number" ? [String(x)] : Array.isArray(x) ? x.flatMap(hojas) : x && typeof x === "object" ? Object.values(x).flatMap(hojas) : [];
   const r = respuesta.toLowerCase();
   const datos = [...new Set(hojas(vista).map(v => v.trim().toLowerCase()).filter(v => v.length >= 4 && !/^[0-9a-f-]{32,}$/.test(v)))];
