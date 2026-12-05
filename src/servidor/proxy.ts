@@ -71,7 +71,7 @@ export interface Respuesta {
 export type Enviar = (servicio: Servicio, body: Record<string, unknown>, autorizacion: string | null) => Promise<Respuesta>;
 
 export const LECTURAS: Record<Servicio, Set<string>> = {
-  "rateware-api": new Set(["lookup_rfx_award_receipt", "list_carrier_tariff_candidates", "preview_rfx_event_creation", "preview_rfx_event_reopen", "list_rfx_events", "list_rfx_detail", "list_rfx_segment_confirmations", "list_outreach_messages", "list_rfx_condition_catalog", "list_rfx_lane_conditions", "list_rfx_invitation_wave_reviews", "carrier_recommendations", "list_rateware", "list_rfx_carrier_replies", "get_rfx_carrier_reply", "list_rfx_reply_readings", "list_rfx_reply_inbox", "list_outreach_campaigns", "list_outreach_templates", "list_vendors", "list_contact_history", "list_carrier_list_templates", "get_carrier_list_template", "get_rfx_shipper_proposal", "list_fr8bid_pending_approvals"]),
+  "rateware-api": new Set(["list_rfx_process_projects", "lookup_rfx_award_receipt", "list_carrier_tariff_candidates", "preview_rfx_event_creation", "preview_rfx_event_reopen", "list_rfx_events", "list_rfx_detail", "list_rfx_segment_confirmations", "list_outreach_messages", "list_rfx_condition_catalog", "list_rfx_lane_conditions", "list_rfx_invitation_wave_reviews", "carrier_recommendations", "list_rateware", "list_rfx_carrier_replies", "get_rfx_carrier_reply", "list_rfx_reply_readings", "list_rfx_reply_inbox", "list_outreach_campaigns", "list_outreach_templates", "list_vendors", "list_contact_history", "list_carrier_list_templates", "get_carrier_list_template", "get_rfx_shipper_proposal", "list_fr8bid_pending_approvals"]),
   "rfx-bid-api": new Set(["get_invitation"])
 };
 
@@ -289,7 +289,7 @@ function filtrarProtegidos(body: any): any {
   let limpio = body;
   for (const k of ["rows", "events", "readings", "approvals"]) {
     if (Array.isArray(body[k])) limpio = { ...limpio, [k]: body[k].filter((e: any) =>
-      k === "approvals" ? !mencionaProtegido(e) : !esProtegido(e?.id) && !esProtegido(e?.rfx_event_id)) };
+      k === "approvals" ? !mencionaProtegido(e) : !esProtegido(e?.id) && !esProtegido(e?.rfx_event_id) && !esProtegido(e?.event_id) && !esProtegido(e?.bid_room_event_id) && !esProtegido(e?.linked_rfx_event_id)) };
   }
   return sinClavesProtegidas(limpio);
 }
