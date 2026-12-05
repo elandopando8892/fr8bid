@@ -8,6 +8,7 @@ import { ConsentimientoOAuth, esDominioDeAcceso } from "./ConsentimientoOAuth";
 import { esDominioXbf } from "@/features/shipper-request/link";
 import { Eventos } from "./Eventos";
 import { Respuestas } from "./Respuestas";
+import { PorAprobar } from "./PorAprobar";
 import { Hoy } from "./Hoy";
 import { LigaCarrier } from "./LigaCarrier";
 import { Mesa } from "./Mesa";
@@ -80,6 +81,7 @@ function Rutas() {
         <Route path="/eventos" element={<Eventos />} />
         <Route path="/eventos/:id" element={<MesaDelEvento />} />
         <Route path="/respuestas" element={<Respuestas />} />
+        <Route path="/por-aprobar" element={<PorAprobar />} />
         <Route path="/rfx" element={<Navigate to="/eventos" replace />} />
         <Route path="/rfx/new" element={modulo(<P.NuevoEvento />)} />
         <Route path="/rfx/new/:id" element={modulo(<P.NuevoEvento />)} />

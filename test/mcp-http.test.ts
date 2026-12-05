@@ -21,7 +21,8 @@ describe("contrato HTTP MCP", () => {
     expect(init.status).toBe(200);
     expect(init.body.result.serverInfo.name).toBe("fr8bid-mcp-server");
     const lista = await rpc("tools/list");
-    expect(lista.body.result.tools).toHaveLength(14);
+    expect(lista.body.result.tools).toHaveLength(15);
+    expect(lista.body.result.tools.some((t: {name:string}) => t.name === "por_aprobar")).toBe(true);
     expect(lista.body.result.tools.find((t: {name:string}) => t.name === "consultar_tarifario").annotations.readOnlyHint).toBe(true);
     const tarifas = await rpc("tools/call", {name:"consultar_tarifario", arguments:{
       origen:{ciudad:"Nuevo Laredo",estado:"Tamaulipas",pais:"MX"}, destino:"Monterrey, NL, MX", equipo:"Reefer",

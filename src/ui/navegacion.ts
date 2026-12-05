@@ -42,7 +42,9 @@ const SHIPPERS: Seccion[] = [
 // de un evento no se repiten las pestañas: ahí manda el riel de etapas.
 const EVENTOS: Seccion[] = [
   { etiqueta: "Eventos", a: "/eventos", activo: alguno("/eventos", "/rfx") },
-  { etiqueta: "Respuestas", a: "/respuestas" }
+  { etiqueta: "Respuestas", a: "/respuestas" },
+  // Lo que los agentes dejaron listo para el «sí» del propietario (P3 del rol de Procurement, 5-dic).
+  { etiqueta: "Por aprobar", a: "/por-aprobar" }
 ];
 const deSecciones = (xs: Seccion[]) => (ruta: string) => xs.some((s) => (s.activo ?? bajo(s.a))(ruta));
 
@@ -51,7 +53,7 @@ export const MENU: { grupo: string; plegado?: boolean; modulos: Modulo[] }[] = [
     grupo: "",
     modulos: [
       { etiqueta: "Hoy", a: "/", icono: I.Casa, activo: (r) => r === "/", palabras: "inicio pendientes" },
-      { etiqueta: "Eventos", a: "/eventos", icono: I.Martillo, secciones: EVENTOS, activo: deSecciones(EVENTOS), pestanasEn: (r) => r === "/eventos" || bajo("/respuestas")(r), palabras: "rfx licitaciones concursos respuestas bandeja" },
+      { etiqueta: "Eventos", a: "/eventos", icono: I.Martillo, secciones: EVENTOS, activo: deSecciones(EVENTOS), pestanasEn: (r) => r === "/eventos" || bajo("/respuestas")(r) || bajo("/por-aprobar")(r), palabras: "rfx licitaciones concursos respuestas bandeja aprobar agente" },
       { etiqueta: "Cotizaciones", a: "/quotedesk", icono: I.Calculadora, secciones: COTIZACIONES, activo: deSecciones(COTIZACIONES), palabras: "quotedesk spot intake" },
       { etiqueta: "Carriers", a: "/crm", icono: I.Camion, secciones: CARRIERS,
         // «A quién invitar» ya no es pestaña (recorrido 26-nov, P6): se llega desde la página del evento o desde una lista.
@@ -85,6 +87,7 @@ const ACCIONES: Resultado[] = [
   { etiqueta: "Enviar liga a un shipper", detalle: "Acción", a: "/intake", tipo: "accion", palabras: "solicitud intake" },
   { etiqueta: "Nueva lista de carriers", detalle: "Acción", a: "/templates/new", tipo: "accion", palabras: "template" },
   { etiqueta: "Respuestas de carriers", detalle: "Acción", a: "/respuestas", tipo: "accion", palabras: "bandeja correos ofertas ia leer" },
+  { etiqueta: "Por aprobar", detalle: "Acción", a: "/por-aprobar", tipo: "accion", palabras: "agente aprobar solicitudes pendientes sí" },
   { etiqueta: "Aprobar tarifas", detalle: "Acción", a: "/tarifas", tipo: "accion", palabras: "revisar rates" },
   { etiqueta: "Subir archivo de tarifas", detalle: "Acción", a: "/archivos", tipo: "accion", palabras: "excel upload" },
   { etiqueta: "Duplicados del directorio de carriers", detalle: "Acción", a: "/crm/higiene", tipo: "accion", palabras: "crm higiene" },

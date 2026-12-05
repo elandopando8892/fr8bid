@@ -19,6 +19,7 @@ export function transporteApi(resource: string, token: string, request: typeof f
 // escrituras condicionales atómicas de Rateware (bid_rate IS NULL / due_date = el leído),
 // para que dos confirmaciones concurrentes nunca pisen una oferta ni acorten un plazo.
 export const ESCRITURAS_MCP = new Set([
+  "create_fr8bid_pending_approval",
   "create_rfx_event_draft",
   "draft_bid_room_carrier_message",
   "record_rfx_invitation_wave_review",
