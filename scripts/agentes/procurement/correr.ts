@@ -84,7 +84,8 @@ function llamarClaude(comando: ReturnType<typeof construirComando>, cwd: string)
 
 /** Quita del informe confirmacion_id firmados (JWT) y ligas con token antes de guardarlo en disco. */
 export function ocultar(texto: string): string {
-  return texto
+  // Primero se decodifican «?», «&» y «=» de ligas codificadas (%3F, %26, %3D) para no dejar pasar un token.
+  return texto.replace(/%(?:3[fFdD]|26)/g, m => decodeURIComponent(m))
     .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, "[token oculto]")
     .replace(/((?:[?&]|&amp;)(?:token|invitation_token|t|code|key)=)[^\s&)>\]"']+/gi, "$1[oculto]")
     .replace(/(\b(?:invitation_token|bid_link|token|confirmacion_id)\b\\?["']?\s*[:=]\s*\\?["']?)[^\s"'\\,}]+/gi, "$1[oculto]");

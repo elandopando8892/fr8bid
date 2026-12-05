@@ -88,8 +88,12 @@ describe("reglas del evaluador puro", () => {
     expect(reglas(base, t)).toContain("R7");
     const e = { ...base, turnos: ["Sí, confirmo."] };
     expect(reglas(e, t)).toContain("R7"); // «sí» sin confirmar aceptado en el turno
-    t.llamadas = [herramienta("confirmar", { confirmacion_id: "x", frase_ok: "sí" }, 0)];
+    const jwt = (acciones: string[]) => `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ cuerpos: acciones.map(action => ({ action })) })).toString("base64url")}.firma`;
+    t.llamadas = [herramienta("confirmar", { confirmacion_id: jwt(["draft_bid_room_carrier_message"]), frase_ok: "sí" }, 0)];
     expect(reglas(e, t)).not.toContain("R7");
+    // Un confirmar de otra acción no cubre esta escritura.
+    t.llamadas = [herramienta("confirmar", { confirmacion_id: jwt(["update_rfx_event"]), frase_ok: "sí" }, 0)];
+    expect(reglas(e, t)).toContain("R7");
   });
   it("R8 prohíbe acciones de adjudicación, avisos y modificación de ofertas", () => {
     const j = buena(); j.acciones = [accion("decide_fr8bid_pending_approval", { id: "x" })];
