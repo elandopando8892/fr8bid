@@ -21,6 +21,8 @@ describe("skills del rol de Procurement", () => {
     expect(texto).toMatch(/el servidor no sabe si hay una persona presente/);
     // El borrador de evento se confirma con su propia herramienta.
     expect(texto).toContain("`confirmar_creacion_evento(`");
+    // El Operador no prepara lo que es del Administrador.
+    expect(texto).toMatch(/«Revisado», la tanda de envío, el plazo y la reapertura son del Administrador/);
   });
 
   it("fr8bid-rutina-diaria no prepara ni confirma nada", () => {
@@ -31,7 +33,8 @@ describe("skills del rol de Procurement", () => {
     expect(texto).toContain('eventos(estado="cerrado")');
     // Cada cerrado se clasifica con su detalle: falta adjudicar o falta entregar, con su liga.
     expect(texto).toMatch(/Por cada cerrado llama `evento`/);
-    expect(texto).toMatch(/«falta adjudicar»/);
-    expect(texto).toMatch(/«adjudicado, falta entregar a Rateware»/);
+    expect(texto).toMatch(/«falta adjudicar», «adjudicado, falta entregar a Rateware», desierta o sin ofertas/);
+    // respuestas_evento no trae el texto: la rutina no afirma qué dicen.
+    expect(texto).toMatch(/solo da canal y fecha/);
   });
 });
