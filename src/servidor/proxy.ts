@@ -948,7 +948,9 @@ async function guardaRuta(body: Record<string, unknown>, autorizacion: string | 
   const evento = body.event_id, ruta = body.id;
   if (typeof evento !== "string" || !UUID.test(evento)) return error(400, "FALTA_EVENTO", "Indica el evento.");
   if (typeof ruta !== "string" || !UUID.test(ruta)) return error(400, "FALTA_RUTA", "Indica la ruta.");
-  if (Object.keys(body).some((k) => !["action", "id", "event_id", "patch"].includes(k))) return error(400, "CAMPO_EXTRA", "Corregir una ruta solo lleva id, event_id y patch.");
+  if (Object.keys(body).some((k) => !["action", "id", "event_id", "patch", "expected_updated_at"].includes(k))) return error(400, "CAMPO_EXTRA", "Corregir una ruta solo lleva id, event_id, patch y la versión opcional.");
+  if ("expected_updated_at" in body && (typeof body.expected_updated_at !== "string" || !Number.isFinite(Date.parse(body.expected_updated_at))))
+    return error(400, "VERSION_INVALIDA", "La versión de la ruta no es válida.");
   const patch = body.patch && typeof body.patch === "object" && !Array.isArray(body.patch) ? (body.patch as Record<string, unknown>) : null;
   const claves = patch ? Object.keys(patch) : [];
   if (!patch || !claves.length || claves.some((k) => !CAMPOS_RUTA.has(k))) return error(400, "CAMPOS_NO_PERMITIDOS", "Solo se corrigen datos de la ruta (origen, destino, caja, volumen, objetivo, notas).");
@@ -967,6 +969,8 @@ async function guardaRuta(body: Record<string, unknown>, autorizacion: string | 
   const lanes: any[] = Array.isArray(lectura.body?.lanes) ? lectura.body.lanes : [];
   const fila = lanes.find((l) => l?.id === ruta);
   if (!fila) return error(404, "NOT_FOUND", "La ruta no pertenece a este evento.");
+  if ("expected_updated_at" in body && body.expected_updated_at !== fila.updated_at)
+    return error(409, "RFX_LANE_STATE_CHANGED", "La ruta cambió desde la vista previa. Recárgala antes de corregirla.");
   if (fila.no_award_at) return error(409, "RUTA_DESIERTA", "La ruta está declarada desierta; reábrela antes de corregirla.");
   // Sin la lista de invitaciones no se puede comprobar que la ruta no esté adjudicada.
   if (!Array.isArray(fila.invitations)) return error(504, "SIN_RESPUESTA", "No se pudo comprobar la ruta. No se corrigió nada.");

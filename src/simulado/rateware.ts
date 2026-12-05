@@ -543,7 +543,8 @@ export class RatewareSimulado {
             lane_number: this.lanes.filter((x) => x.rfx_event_id === event.id).length + i + 1,
             currency: "USD",
             no_award_reason: null,
-            ...l
+            ...l,
+            updated_at: this.marca()
           };
           return lane;
         });
@@ -1150,8 +1151,11 @@ export class RatewareSimulado {
       case "update_rfx_lane": {
         const lane = this.lanes.find((l) => l.id === body.id);
         if (!lane) throw new Falla(404, "Lane not found.", "NOT_FOUND");
+        if (body.expected_updated_at !== undefined && body.expected_updated_at !== lane.updated_at)
+          throw new Falla(409, "La ruta cambió desde la vista previa.", "RFX_LANE_STATE_CHANGED");
         const patch = body.patch && typeof body.patch === "object" ? body.patch : {};
         Object.assign(lane, patch);
+        lane.updated_at = this.marca();
         this.bitacorar(u.email, "rfx.lane.update", "rfx_lanes", lane.id, null, null, { fields: Object.keys(patch) });
         return ok({ row: lane });
       }
