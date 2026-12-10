@@ -54,6 +54,7 @@ export function preguntarAClaude(apiKey: string): Preguntar {
     });
     registrarUso("telefonos", r);
     if (r.stop_reason === "refusal") throw new Error("La IA no respondió esta consulta.");
+    if (r.stop_reason === "max_tokens") throw new Error("La respuesta de la IA quedó incompleta.");
     const texto = r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
     return JSON.parse(texto).telefonos;
   };
