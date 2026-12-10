@@ -9,8 +9,11 @@ import type { ConsultaDocumentos, LeerDocumentos } from "./documentos.js";
 export const MODELO_TELEFONOS = "claude-opus-5-5";
 
 // Uso por llamada en los logs de Vercel (sin contenido): base para medir effort y modelo.
-function registrarUso(ruta: string, r: { model: string; stop_reason: string | null; usage: unknown }) {
-  console.info(JSON.stringify({ ia: ruta, modelo: r.model, stop: r.stop_reason, uso: r.usage }));
+// Un rechazo (stop_reason "refusal") se registra en la misma línea con su categoría; la
+// explicación no se guarda. Si un fallback rescató la llamada, usage.iterations lo muestra.
+function registrarUso(ruta: string, r: { model: string; stop_reason: string | null; usage: unknown; stop_details?: { category?: string | null } | null }) {
+  const rechazo = r.stop_reason === "refusal" ? { rechazo: { categoria: r.stop_details?.category ?? null } } : {};
+  console.info(JSON.stringify({ ia: ruta, modelo: r.model, stop: r.stop_reason, ...rechazo, uso: r.usage }));
 }
 
 const INSTRUCCIONES = `Eres parte de Fr8Bid, la mesa de licitaciones de fletes de Marksman (México–EE. UU.).
