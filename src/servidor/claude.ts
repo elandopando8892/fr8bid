@@ -8,6 +8,14 @@ import type { ConsultaDocumentos, LeerDocumentos } from "./documentos.js";
 
 export const MODELO_TELEFONOS = "claude-opus-5-5";
 
+// Uso por llamada en los logs de Vercel (sin contenido): base para medir effort y modelo.
+// Un rechazo (stop_reason "refusal") se registra en la misma línea con su categoría; la
+// explicación no se guarda. Si un fallback rescató la llamada, usage.iterations lo muestra.
+function registrarUso(ruta: string, r: { model: string; stop_reason: string | null; usage: unknown; stop_details?: { category?: string | null } | null }) {
+  const rechazo = r.stop_reason === "refusal" ? { rechazo: { categoria: r.stop_details?.category ?? null } } : {};
+  console.info(JSON.stringify({ ia: ruta, modelo: r.model, stop: r.stop_reason, ...rechazo, uso: r.usage }));
+}
+
 const INSTRUCCIONES = `Eres parte de Fr8Bid, la mesa de licitaciones de fletes de Marksman (México–EE. UU.).
 Para cada número de WhatsApp de un carrier decide si es de México (+52) o de EE. UU. (+1).
 Los números vienen de Rateware casi siempre con 10 dígitos y sin código de país. Usa la lada, el nombre (LLC, Inc. → EE. UU.; S.A. de C.V., S. de R.L. → México, aunque muchos carriers mexicanos tienen LLC en Texas) y el dominio.
@@ -47,7 +55,9 @@ export function preguntarAClaude(apiKey: string): Preguntar {
       system: INSTRUCCIONES,
       messages: [{ role: "user", content: JSON.stringify(dudosos.map((x) => ({ id: x.id, numero: x.valor, carrier: x.carrier, dominio: x.dominio }))) }]
     });
+    registrarUso("telefonos", r);
     if (r.stop_reason === "refusal") throw new Error("La IA no respondió esta consulta.");
+    if (r.stop_reason === "max_tokens") throw new Error("La respuesta de la IA quedó incompleta.");
     const texto = r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
     return JSON.parse(texto).telefonos;
   };
@@ -138,6 +148,7 @@ export function leerConClaude(apiKey: string): Leer {
         }
       ]
     });
+    registrarUso("lectura", r);
     if (r.stop_reason === "refusal") throw new Error("La IA no respondió esta consulta.");
     if (r.stop_reason === "max_tokens") throw new Error("La respuesta de la IA quedó incompleta.");
     return JSON.parse(r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""));
@@ -222,6 +233,7 @@ export function leerDocumentosConClaude(apiKey: string): LeerDocumentos {
         }
       ]
     });
+    registrarUso("documentos", r);
     if (r.stop_reason === "refusal") throw new Error("La IA no respondió esta consulta.");
     if (r.stop_reason === "max_tokens") throw new Error("La respuesta de la IA quedó incompleta.");
     return JSON.parse(r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""));

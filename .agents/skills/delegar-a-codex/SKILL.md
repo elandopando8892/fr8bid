@@ -5,7 +5,7 @@ description: Delegar a Codex una tarea acotada de fr8bid, pedirle una revisión 
 
 # Delegar a Codex (arnés Claude Code + Codex)
 
-Fuente: `.claude/skills/delegar-a-codex/SKILL.md`; la copia de `.agents/skills/` debe ser idéntica (lo comprueba `test/agentes.test.ts`, igual que con todos los skills). Reglas y definición de terminado: `AGENTS.md`, sección «Arnés Claude + Codex».
+Fuente: `.agents/skills/delegar-a-codex/SKILL.md`; `.claude/skills/` es copia generada con `node scripts/sync-skills.mjs` (lo comprueba `test/agentes.test.ts`). Reglas y definición de terminado: `AGENTS.md`, sección «Arnés Claude + Codex».
 
 ## Roles
 
