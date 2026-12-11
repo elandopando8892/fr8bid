@@ -174,7 +174,7 @@ export function crearContactos(t: TransporteContactos, ctx: ContextoContactosMcp
     }
     const firma = await firmar({ sub: ctx.userId, client_id: ctx.clientId, act, ev: String(arg.carrier_id), arg, cuerpos, fijo, pre: huella(foto(c)) }, ctx.secreto, ahora());
     return { estado: "vista_previa", escrito: false, accion: act, vista_previa: vistaPrevia, confirmacion_id: firma.token, vence_en: firma.vence,
-      instruccion: "Nada se escribió ni se consumió. Muestra esta vista previa completa (persona o correo, costo y efecto en el CRM) y pide un «sí» explícito del propietario. Solo después llama a confirmar con este confirmacion_id y frase_ok = su respuesta literal." };
+      instruccion: "Nada se escribió ni se consumió. Muestra la vista previa; esta acción debe realizarse en Fr8Bid, pues no se confirma desde MCP." };
   }
 
   async function confirmar(args: { confirmacion_id: string; frase_ok?: string }) {
