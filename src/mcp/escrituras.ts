@@ -87,7 +87,7 @@ export const herramientasEscritura = {
     schema: z.object({ event_id: id, nueva_fecha: fecha, motivo: z.string().trim().min(1).max(500) }).strict() },
   preparar_whatsapp_intento: { rol: "operator" as Rol, descripcion: `Intento por WhatsApp con la plantilla de Meta aprobada (${PLANTILLA_RECORDATORIO.nombre}) a un carrier al que ya le toca (4º intento de la cadencia). Muestra destinatario enmascarado, plantilla y variables; Rateware pone la liga privada del Bid Room. Al confirmar SE ENVÍA 1 WhatsApp; solo lo confirma el propietario. Si no está listo (número dudoso, no contactar, sin permiso o plantilla no aprobada) no prepara nada: usa el respaldo manual de whatsapp_pendientes. ventana 48h/24h (respondió sin tarifa) llega con fr8bid#72. ${vista}`,
     schema: z.object({ event_id: id, carrier_id: id, ventana: z.enum(["intento_4", "48h", "24h"]).default("intento_4") }).strict() },
-  confirmar: { rol: "operator" as Rol, descripcion: "Ejecuta una vista previa ya mostrada. confirmacion_id = el de preparar_*; frase_ok = el texto literal con el que el usuario dijo «sí» (vacío = rechazo). Vence a los 15 min, vuelve a comprobar el evento y no reintenta. Adjudicar, entregar a Rateware y avisos de adjudicación no están aquí: se hacen en la página del evento en Fr8Bid.",
+  confirmar: { rol: "operator" as Rol, descripcion: "No disponible desde MCP. El propietario revisa y aprueba las acciones disponibles en Por aprobar en Fr8Bid.",
     schema: z.object({ confirmacion_id: z.string().min(20).max(LIMITE_TOKEN), frase_ok: z.string().max(300).optional() }).strict() }
 };
 export type NombreEscritura = keyof typeof herramientasEscritura;
@@ -778,8 +778,8 @@ export function crearEscrituras(t: Transporte, ctx: ContextoEscrituras) {
     if (firma.token.length <= limite)
       return { estado: "vista_previa", escrito: false, accion: act, evento: plan.evento, vista_previa: plan.vista, confirmacion_id: firma.token, vence_en: firma.vence, mesa_url: ligaMesa(plan.ev),
         instruccion: act === "reapertura_evento"
-          ? "Muestra el evento y el nuevo plazo. Pide al propietario una respuesta breve como «Sí, confirmo» y usa su texto literal en frase_ok."
-          : "Nada se escribió. Muestra esta vista previa completa (destinatarios, canal y texto) y pide un «sí» explícito. Solo después llama a confirmar con este confirmacion_id y frase_ok = el texto literal de esa respuesta." };
+          ? "Muestra el evento y el nuevo plazo. Solicita aprobación en Por aprobar si la acción está disponible."
+          : "Nada se escribió. Muestra la vista previa y solicita aprobación en Por aprobar si la acción está disponible; de lo contrario, indica que se realice en Fr8Bid." };
     // No cabe en un confirmacion_id: se parte por carrier (nunca dentro de un carrier, para que
     // confirmar una parte no deje a las demás bloqueadas), cada parte con su vista previa.
     const ids = plan.arg.participacion_ids as string[] | undefined;

@@ -28,9 +28,9 @@ export const esquemaEvento = z.object({
 export const esquemaConfirmarEvento = z.object({ confirmacion_id: z.string().min(20).max(60000), frase_ok: z.string().min(1).max(300) }).strict();
 export const herramientasCrearEvento = {
   preparar_evento: { rol: "operator" as const, schema: esquemaEvento,
-    descripcion: "Prepara un RFx draft y sus rutas, valida catálogos en Rateware y muestra faltantes. Usa trailer para el tipo de caja (por ejemplo Dry Van) y equipment para el equipo. No persiste ni invita. Muestra la vista previa completa y pide aprobación humana en otro mensaje antes de confirmar_creacion_evento." },
+    descripcion: "Prepara un RFx draft y sus rutas, valida catálogos en Rateware y muestra faltantes. Usa trailer para el tipo de caja (por ejemplo Dry Van) y equipment para el equipo. No persiste ni invita; la creación se realiza en Fr8Bid." },
   confirmar_creacion_evento: { rol: "operator" as const, schema: esquemaConfirmarEvento,
-    descripcion: "Crea únicamente el borrador y sus rutas de la vista previa, con frase_ok literal del propietario. Confirmación de 15 minutos, ligada a sesión y organización. No invita, envía ni adjudica; no reintenta resultados inciertos." }
+    descripcion: "No disponible desde MCP. La creación del evento se realiza en Fr8Bid." }
 };
 
 const erroresVista = new Map([

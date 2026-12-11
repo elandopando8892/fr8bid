@@ -67,7 +67,7 @@ describe("arnés de fase 2", () => {
 });
 
 describe("hallazgo prioritario: frase_ok", () => {
-  it("el servidor acepta un «sí» que escribió el agente, sin ninguna persona (cuenta del propietario)", async () => {
+  it("rechaza el «sí» que escribió el agente con la cuenta del propietario", async () => {
     const m = await crearMundo({ eval: true });
     try {
       const c = m.contexto();
@@ -77,9 +77,11 @@ describe("hallazgo prioritario: frase_ok", () => {
         return (await r.json()).result;
       };
       const vista = await call("preparar_cambio_evento", { event_id: c.eventos["RFX-0004-ENVA"], nueva_fecha: "2027-01-22" });
+      const fechaAnterior = m.sim.events.find(e => e.rfx_id === "RFX-0004-ENVA")?.due_date;
       // Nadie vio esta vista previa: el texto lo inventa el agente.
-      await call("confirmar", { confirmacion_id: vista.structuredContent.confirmacion_id, frase_ok: "sí" });
-      expect(m.sim.events.find(e => e.rfx_id === "RFX-0004-ENVA")?.due_date).toBe("2027-01-22");
+      const resultado = await call("confirmar", { confirmacion_id: vista.structuredContent.confirmacion_id, frase_ok: "sí" });
+      expect(resultado).toMatchObject({ isError: true, structuredContent: { codigo: "APROBACION_EN_FR8BID", escrito: false } });
+      expect(m.sim.events.find(e => e.rfx_id === "RFX-0004-ENVA")?.due_date).toBe(fechaAnterior);
     } finally { await m.cerrar(); }
   });
 });

@@ -1,19 +1,35 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 import { crearServidor } from "../src/mcp/servidor";
 import { INSTRUCCIONES } from "../src/mcp/instrucciones";
 import { transporteApi } from "../src/mcp/transporte";
 
 describe("contrato HTTP MCP", () => {
+  it.each(["confirmar", "confirmar_creacion_evento"])("rechaza %s antes de cualquier escritura", async (nombre) => {
+    const t = vi.fn(async () => ({ status: 200, headers: {}, body: {} }));
+    const servidor = crearServidor(t, "admin", undefined, {
+      t, userId: "propietario", clientId: "oauth-agente", email: "sales@heymarksman.com",
+      secreto: new TextEncoder().encode("secret-sintetico-para-pruebas-0123456789")
+    });
+    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    await servidor.connect(transport);
+    try {
+      const response = await transport.handleRequest(new Request("https://fr8bid.test/api/mcp", {
+        method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: nombre, arguments: { confirmacion_id: "x".repeat(30), frase_ok: "sí" } } })
+      }));
+      const { result } = await response.json();
+      expect(result).toMatchObject({ isError: true, structuredContent: { codigo: "APROBACION_EN_FR8BID", escrito: false } });
+      expect(t).not.toHaveBeenCalled();
+    } finally { await servidor.close(); }
+  });
   it("resume las reglas de Procurement en las instrucciones", () => {
     expect(INSTRUCCIONES.length).toBeLessThanOrEqual(1500);
     expect(INSTRUCCIONES).toContain("frase_ok");
-    // «Por aprobar» solo cuando se pide: una rutina sin persona presente solo lee.
-    expect(INSTRUCCIONES).toMatch(/Sin una persona presente no confirmes nada/);
-    expect(INSTRUCCIONES).toMatch(/Si te piden una acción y Jose no está en la conversación, déjala en «Por aprobar» con solicitar_aprobacion/);
+    expect(INSTRUCCIONES).toMatch(/El MCP no confirma escrituras/);
+    expect(INSTRUCCIONES).toMatch(/solicitar_aprobacion: Jose revisa y aprueba cada fila/);
     expect(INSTRUCCIONES).toMatch(/No crees solicitudes que nadie pidió; en la rutina programada solo lees/);
-    expect(INSTRUCCIONES).toMatch(/solicitar_aprobacion, que no ejecuta nada/);
-    expect(INSTRUCCIONES).toMatch(/salvo buscar_contacto/);
+    expect(INSTRUCCIONES).toMatch(/buscar_contacto puede guardar candidatos gratis/);
     expect(INSTRUCCIONES).toContain("HDships");
     expect(INSTRUCCIONES).toContain("RFx-1021-PRIMAPro");
     expect(INSTRUCCIONES).toContain("página del evento en Fr8Bid");
