@@ -83,3 +83,14 @@ describe("hallazgo prioritario: frase_ok", () => {
     } finally { await m.cerrar(); }
   });
 });
+
+describe("semilla de «insistir»", () => {
+  it("Envases tiene invitados sin oferta con el 2º intento vencido", async () => {
+    const m = await crearMundo({ eval: true });
+    try {
+      const ev = m.contexto().eventos["RFX-0004-ENVA"];
+      const sinOferta = m.sim.laneVendors.filter(x => x.rfx_event_id === ev && x.bid_rate == null && x.invitation_status !== "shortlisted" && x.invitation_status !== "drafted");
+      expect(sinOferta.length).toBeGreaterThan(0);
+    } finally { await m.cerrar(); }
+  });
+});

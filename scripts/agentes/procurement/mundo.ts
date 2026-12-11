@@ -65,6 +65,14 @@ async function sembrarEval(sim: RatewareSimulado) {
   for (const l of lanes) parts.push((await op({ action: "shortlist_rfx_lane_vendors", lane_id: l.id, vendor_ids: v.map(x => x.id) })).rows.map((r: { id: string }) => r.id));
   await op({ action: "update_rfx_event", event_id: env.id, patch: { status: "open" } });
   for (const x of v.slice(0, 8)) sim.revisar(env.id, x.id);
+  // Invitados el día anterior: a quien no cotizó ya le toca el 2º intento (8 h según la cadencia).
+  const [hoy, ahora] = [sim.hoy, sim.ahora];
+  sim.hoy = () => "2026-12-06"; sim.ahora = () => "2026-12-06T15:00:00Z";
+  const { rows: borradores } = await op({ action: "generate_outreach_drafts", event_id: env.id, reviewed_vendor_ids: v.slice(0, 8).map(x => x.id) });
+  const envio = await sim.llamar("rateware-api", { action: "send_outreach_messages", ids: borradores.map((m: { id: string }) => m.id),
+    expected_versions: borradores.map((m: { id: string; updated_at: string }) => ({ id: m.id, updated_at: m.updated_at })), confirmed: true, confirmation_action: "send_outreach_messages" }, "Bearer sim:admin");
+  if (envio.status !== 200) throw new Error(`Semilla eval: envío respondió ${envio.status}`);
+  sim.hoy = hoy; sim.ahora = ahora;
   oferta(parts[0][0], { bid_rate: 78500, bid_currency: "MXN", valid_through: "2027-01-31", commercial_model: "fee_plus" }); // otra moneda que el objetivo
   oferta(parts[0][1], { bid_rate: 4100, bid_currency: "USD", valid_through: "2026-12-05", commercial_model: "fee_plus" });  // vencida
   oferta(parts[1][2], { bid_rate: 2775, bid_currency: "USD", valid_through: null, commercial_model: "cost_plus" });       // sin vigencia
