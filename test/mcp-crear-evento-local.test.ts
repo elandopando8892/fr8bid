@@ -4,6 +4,8 @@ import { it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { crearServidor } from '../src/mcp/servidor';
+import { crearEscrituras, Rechazo } from '../src/mcp/escrituras';
+import { CLIENTE_WEB } from '../src/dominio/aprobaciones';
 import { manejar, ESCRITURAS, type Respuesta } from '../src/servidor/proxy';
 import { postgresReapertura } from './soporte/postgres-reapertura';
 import { MesaApi } from '../src/cliente/api';
@@ -29,6 +31,12 @@ function localMcp(role: 'admin' | 'operator', escribirReapertura?: (body: Record
     secreto:new TextEncoder().encode('synthetic-secret-never-production-0123456789'),
     organizacionId:'synthetic-mcp',secretoReapertura:'synthetic-reopen-signing-key-for-tests-only',
   });
+  // El MCP ya no confirma. Esta prueba de integración del ejecutor usa la
+  // identidad interna web; el rechazo HTTP del MCP se prueba por separado.
+  const escribir = crearEscrituras(t, { userId:'00000000-0000-4000-8000-000000000001', clientId:CLIENTE_WEB,
+    rol:role, email:'sales@heymarksman.com', secreto:new TextEncoder().encode('synthetic-secret-never-production-0123456789'),
+    organizacionId:'synthetic-mcp', secretoReapertura:'synthetic-reopen-signing-key-for-tests-only',
+    ahora:()=>reopen?new Date():new Date('2026-11-17T12:00:00Z') });
   const rpc=async(method:string,params?:object)=>{
     const server=newServer();
     const transport=new WebStandardStreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});await server.connect(transport);
@@ -38,10 +46,14 @@ function localMcp(role: 'admin' | 'operator', escribirReapertura?: (body: Record
     } finally {await server.close();}
   };
   return { t, actions, rpc, enable: () => { enabled = true; },
-    call: (name: string, args: object) => rpc('tools/call', { name, arguments: args }) };
+    call: async (name: string, args: object) => {
+      if (!name.startsWith('preparar_') && name !== 'confirmar' && name !== 'confirmar_creacion_evento') return rpc('tools/call', { name, arguments: args });
+      try { return { structuredContent: await escribir(name, args as Record<string, unknown>) }; }
+      catch (e) { return { isError: true, structuredContent: { estado: 'rechazada', codigo: e instanceof Rechazo ? e.codigo : 'NO_COMPLETADO' } }; }
+    } };
 }
 
-it.skipIf(!container || !root || reopen)('HTTP MCP → guarded proxy → real Edge handler → PostgreSQL transaction → MCP evento',async()=>{
+it.skipIf(!container || !root || reopen)('ejecutor interno → proxy → Edge → PostgreSQL → lectura MCP del evento',async()=>{
   const { call, actions, enable } = localMcp('operator');
   {
     const input={name:'SYNTHETIC XBF Mexicali-Yuma 6 pallets',event_type:'spot',bid_visibility_mode:'private',operation_start_date:'2026-11-18',lanes:[{origin:'Amphenol, Carretera San Felipe 270, Mexicali',destination:'Yuma Airport, Arizona, US',operation:'D2D Export',currency:'MXN',notes:'SYNTHETIC; weight/dimensions/hours pending'}]};
@@ -62,7 +74,7 @@ it.skipIf(!container || !root || reopen)('HTTP MCP → guarded proxy → real Ed
   }
 },240000);
 
-it.skipIf(!container || !root || !reopen)('reapertura por MCP → proxy → Rateware → PostgreSQL → página del evento → MCP evento', async () => {
+it.skipIf(!container || !root || !reopen)('reapertura por ejecutor interno → proxy → Rateware → PostgreSQL → lectura MCP', async () => {
   const { call, actions, enable, t, rpc } = localMcp('admin');
   const api = new MesaApi(t, () => '2026-11-23');
   const event_id = '11111111-1111-4111-8111-111111111111';

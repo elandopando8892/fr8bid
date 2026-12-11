@@ -138,7 +138,7 @@ export function crearListas(t: Transporte, ctx: ContextoListasMcp) {
         efecto: `Rateware agrega a ${c.nombre} a «${l.segment_name}» (${tipo}) y lo registra en la auditoría (carrier_template.add_members). Solo se aplica si la lista sigue en la versión ${version}.`,
         no_hace: `No lo agrega a ${tipo === "principal" ? "la lista «· Ampliada»" : "la lista principal"}, no lo preselecciona en ningún evento, no marca «Revisado», no invita ni envía mensajes.` },
       confirmacion_id: firma.token, vence_en: firma.vence,
-      instruccion: "Nada se escribió. Muestra esta vista previa completa (carrier, lista exacta, evidencia y efecto) y pide un «sí» explícito del propietario. Solo después llama a confirmar." };
+      instruccion: "Nada se escribió. Muestra esta vista previa; esta acción debe realizarse en Fr8Bid, pues no se confirma desde MCP." };
   }
 
   async function confirmar(args: { confirmacion_id: string; frase_ok?: string }) {

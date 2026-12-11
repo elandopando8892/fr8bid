@@ -137,6 +137,8 @@ export class RatewareSimulado {
   correosCarrier = new Map<string, Fila>();
   // Borradores de la lectura automática (rfx_carrier_reply_readings, rateware #216 y la bandeja).
   lecturasIA: Fila[] = [];
+  /** Bandeja «Por aprobar» (fr8bid_pending_approvals): solo guarda; nada se ejecuta al dejarla. */
+  porAprobar: Fila[] = [];
   // outreach_email_opens: aperturas del píxel por mensaje (7-nov-2026).
   aperturasCorreo: Fila[] = [];
   // Resultado de send_outreach_messages por operation_id (repetirlo no reenvía).
@@ -390,6 +392,18 @@ export class RatewareSimulado {
           opens: this.aperturasCorreo.filter((a) => mensajes.has(a.outreach_message_id)).map((a) => ({ ...a }))
         });
       }
+      case "create_fr8bid_pending_approval": {
+        const event = this.evento(u, body.event_id);
+        const previa = this.porAprobar.find((x) => x.request_key === body.request_key && x.requested_by_email === u.email);
+        if (previa) return ok({ approval: { ...previa }, already: true });
+        const fila = { id: `aprob-${this.porAprobar.length + 1}`, rfx_event_id: event.id, tool: body.tool, args: body.args, reason: body.reason, request_key: body.request_key,
+          preview: body.preview ?? null, preview_hash: body.preview_hash ?? null, client: body.client ?? null, status: "pending",
+          requested_by_email: u.email, requested_by: u.email, version: 1, event_name: event.name, event_rfx_id: event.rfx_id, created_at: this.ahora(), expires_at: new Date(Date.parse(this.ahora()) + 72 * 3600_000).toISOString() };
+        this.porAprobar.push(fila);
+        return ok({ approval: { ...fila }, already: false });
+      }
+      case "list_fr8bid_pending_approvals":
+        return ok({ approvals: this.porAprobar.filter((x) => this.events.some((e) => e.id === x.rfx_event_id && e.owner_email === u.ownerEmail)).map((x) => ({ ...x })), has_more: false });
       case "list_rfx_reply_readings": {
         const event = this.evento(u, body.event_id);
         const filas = this.lecturasIA.filter((l) => l.rfx_event_id === event.id).sort((a, b) => String(b.received_at).localeCompare(String(a.received_at)));

@@ -25,7 +25,7 @@ describe("skills de Fr8Bid", () => {
 
   it("las herramientas de contactos, listas y creación de eventos tienen skill", () => {
     const todo = skills.map(n => readFileSync(`.claude/skills/${n}/SKILL.md`, "utf8")).join("\n");
-    for (const h of ["buscar_contacto", "preparar_revelar_contacto", "preparar_elegir_contacto", "listas_carrier", "preparar_alta_lista", "preparar_evento", "confirmar_creacion_evento"])
+    for (const h of ["buscar_contacto", "preparar_revelar_contacto", "preparar_elegir_contacto", "listas_carrier", "preparar_alta_lista", "preparar_evento"])
       expect(todo, h).toContain(`\`${h}(`);
   });
 });

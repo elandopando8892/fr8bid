@@ -59,7 +59,7 @@ const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(s => {
   const d = new Date(`${s}T12:00:00Z`);
   return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }, "Fecha inválida");
-const vista = "Solo lee y devuelve una vista previa con confirmacion_id; no escribe nada. Muestra la vista previa completa y pide un «sí» explícito antes de llamar a confirmar.";
+const vista = "Solo lee y devuelve una vista previa; no escribe nada. Muéstrala completa. El MCP no confirma: si se pide la acción y es aprobable, déjala en «Por aprobar» con solicitar_aprobacion (misma herramienta y argumentos); si no, se hace en la página del evento en Fr8Bid.";
 
 export const herramientasEscritura = {
   ...herramientasCrearEvento,
@@ -71,7 +71,7 @@ export const herramientasEscritura = {
     schema: z.object({ event_id: id, ruta_id: id, objetivo: z.number().finite().positive().nullable() }).strict() },
   preparar_archivar: { rol: "admin" as Rol, descripcion: `Archiva un borrador vencido o un evento cerrado a ofertas sin ninguna oferta. Se puede restaurar desde la página del evento. ${vista}`,
     schema: z.object({ event_id: id }).strict() },
-  preparar_intentos: { rol: "operator" as Rol, descripcion: `Seguimiento (2º/3º intento por correo) a carriers que no han contestado, según la cadencia; excluye a quien ya respondió u ofertó. Al confirmar quedan como BORRADOR en la Cola de Rateware (no se envían). ${vista}`,
+  preparar_intentos: { rol: "operator" as Rol, descripcion: `Seguimiento (2º/3º intento por correo) a carriers que no han contestado, según la cadencia; excluye a quien ya respondió u ofertó. Al aprobarse en «Por aprobar» quedan como BORRADOR en la Cola de Rateware (no se envían). ${vista}`,
     schema: z.object({ event_id: id, participacion_ids: ids.optional() }).strict() },
   preparar_ya_respondio: { rol: "operator" as Rol, descripcion: `Marca que un carrier respondió o rechazó sin tarifa (lo saca de los intentos). Indica carrier_id o participacion_ids. Nunca sobre una participación con oferta: Rateware solo lo aplica si sigue sin tarifa. ${vista}`,
     schema: z.object({ event_id: id, carrier_id: id.optional(), participacion_ids: ids.optional(), respuesta: z.enum(["respondio", "rechazo"]), canal: z.enum(["email", "whatsapp", "phone"]), nota: z.string().trim().max(300).default("") }).strict() },
@@ -85,9 +85,9 @@ export const herramientasEscritura = {
     schema: z.object({ event_id: id, nueva_fecha: fecha }).strict() },
   preparar_reapertura_evento: { rol: "admin" as Rol, descripcion: `Administrador: prepara la reapertura de un RFx cerrado a ofertas con un plazo futuro. Conserva rutas, ofertas y participaciones. Si hay adjudicaciones o procesos posteriores, informa el bloqueo. ${vista}`,
     schema: z.object({ event_id: id, nueva_fecha: fecha, motivo: z.string().trim().min(1).max(500) }).strict() },
-  preparar_whatsapp_intento: { rol: "operator" as Rol, descripcion: `Intento por WhatsApp con la plantilla de Meta aprobada (${PLANTILLA_RECORDATORIO.nombre}) a un carrier al que ya le toca (4º intento de la cadencia). Muestra destinatario enmascarado, plantilla y variables; Rateware pone la liga privada del Bid Room. Al confirmar SE ENVÍA 1 WhatsApp; solo lo confirma el propietario. Si no está listo (número dudoso, no contactar, sin permiso o plantilla no aprobada) no prepara nada: usa el respaldo manual de whatsapp_pendientes. ventana 48h/24h (respondió sin tarifa) llega con fr8bid#72. ${vista}`,
+  preparar_whatsapp_intento: { rol: "operator" as Rol, descripcion: `Intento por WhatsApp con la plantilla de Meta aprobada (${PLANTILLA_RECORDATORIO.nombre}) a un carrier al que ya le toca (4º intento de la cadencia). Muestra destinatario enmascarado, plantilla y variables; Rateware pone la liga privada del Bid Room. Al aprobarlo Jose en «Por aprobar» SE ENVÍA 1 WhatsApp. Si no está listo (número dudoso, no contactar, sin permiso o plantilla no aprobada) no prepara nada: usa el respaldo manual de whatsapp_pendientes. ventana 48h/24h (respondió sin tarifa) llega con fr8bid#72. ${vista}`,
     schema: z.object({ event_id: id, carrier_id: id, ventana: z.enum(["intento_4", "48h", "24h"]).default("intento_4") }).strict() },
-  confirmar: { rol: "operator" as Rol, descripcion: "Ejecuta una vista previa ya mostrada. confirmacion_id = el de preparar_*; frase_ok = el texto literal con el que el usuario dijo «sí» (vacío = rechazo). Vence a los 15 min, vuelve a comprobar el evento y no reintenta. Adjudicar, entregar a Rateware y avisos de adjudicación no están aquí: se hacen en la página del evento en Fr8Bid.",
+  confirmar: { rol: "operator" as Rol, descripcion: "No disponible desde MCP. El propietario revisa y aprueba las acciones disponibles en Por aprobar en Fr8Bid.",
     schema: z.object({ confirmacion_id: z.string().min(20).max(LIMITE_TOKEN), frase_ok: z.string().max(300).optional() }).strict() }
 };
 export type NombreEscritura = keyof typeof herramientasEscritura;
@@ -778,8 +778,8 @@ export function crearEscrituras(t: Transporte, ctx: ContextoEscrituras) {
     if (firma.token.length <= limite)
       return { estado: "vista_previa", escrito: false, accion: act, evento: plan.evento, vista_previa: plan.vista, confirmacion_id: firma.token, vence_en: firma.vence, mesa_url: ligaMesa(plan.ev),
         instruccion: act === "reapertura_evento"
-          ? "Muestra el evento y el nuevo plazo. Pide al propietario una respuesta breve como «Sí, confirmo» y usa su texto literal en frase_ok."
-          : "Nada se escribió. Muestra esta vista previa completa (destinatarios, canal y texto) y pide un «sí» explícito. Solo después llama a confirmar con este confirmacion_id y frase_ok = el texto literal de esa respuesta." };
+          ? "Muestra el evento y el nuevo plazo. Solicita aprobación en Por aprobar si la acción está disponible."
+          : "Nada se escribió. Muestra la vista previa y solicita aprobación en Por aprobar si la acción está disponible; de lo contrario, indica que se realice en Fr8Bid." };
     // No cabe en un confirmacion_id: se parte por carrier (nunca dentro de un carrier, para que
     // confirmar una parte no deje a las demás bloqueadas), cada parte con su vista previa.
     const ids = plan.arg.participacion_ids as string[] | undefined;
@@ -803,14 +803,14 @@ export function crearEscrituras(t: Transporte, ctx: ContextoEscrituras) {
       for (const b of bloques) {
         const p = await planes[act]({ ...plan.arg, participacion_ids: b.ids });
         const f = await firmarPlan(p);
-        if (f.token.length <= limite) { partes.push({ vista_previa: p.vista, confirmacion_id: f.token, vence_en: f.vence }); continue; }
+        if (f.token.length <= limite) { partes.push({ vista_previa: p.vista, confirmacion_id: f.token, vence_en: f.vence, argumentos: { ...plan.arg, participacion_ids: b.ids } }); continue; }
         if (b.n === 1) throw new Rechazo("DEMASIADO_GRANDE", `${b.carrier} por sí solo excede el límite de una confirmación (${b.ids.length} participaciones). Acota sus rutas o hazlo en la página del evento.`, 413);
         cabe = false;
         break;
       }
       if (cabe) return { estado: "vista_previa", escrito: false, accion: act, evento: plan.evento, mesa_url: ligaMesa(plan.ev),
         partes: partes.map((x, i) => ({ parte: i + 1, de: partes.length, ...x })),
-        instruccion: `Nada se escribió. La selección no cabe en una sola confirmación: son ${partes.length} partes (cada carrier completo en una sola). Muestra cada parte completa y pide un «sí» explícito para cada una; confirma cada confirmacion_id por separado.` };
+        instruccion: `Nada se escribió. La selección no cabe en una sola confirmación: son ${partes.length} partes (cada carrier completo en una sola). Muestra cada parte completa y, si se pide la acción, deja cada parte en «Por aprobar» con solicitar_aprobacion por separado, con la misma herramienta y los argumentos de esa parte; el MCP no confirma.` };
       objetivo = objetivo / 2;
     }
   }

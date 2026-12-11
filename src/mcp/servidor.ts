@@ -5,8 +5,8 @@ import { crearEscrituras, herramientasEscritura, Rechazo, type ContextoEscritura
 import type { Transporte } from "../cliente/api.js";
 import type { Rol } from "../dominio/tipos.js";
 import { ErrorApi } from "../cliente/api.js";
-import { ACTOS_CONTACTOS, actoDe, crearContactos, herramientasContactos, type TransporteContactos } from "./contactos.js";
-import { ACTOS_LISTAS, crearListas, herramientasListas } from "./listas.js";
+import { crearContactos, herramientasContactos, type TransporteContactos } from "./contactos.js";
+import { crearListas, herramientasListas } from "./listas.js";
 import { crearAprobaciones, herramientasAprobaciones } from "./aprobaciones.js";
 import { INSTRUCCIONES } from "./instrucciones.js";
 
@@ -61,15 +61,15 @@ export function crearServidor(t: Transporte, rol: Rol, ahora?: () => Date, escri
     const { t: te, tc, tl, ...identidad } = escrituras;
     const escribir = crearEscrituras(te, { ...identidad, rol, ahora });
     registrarAprobacion("solicitar_aprobacion", crearAprobaciones(t, te, { ...identidad, rol, ahora }));
-    // Contactos (carrier-contacts-api por /api/contactos-empresa) y listas (vendor_segments por
-    // /api/rateware). confirmar se enruta por el acto del confirmacion_id; cada módulo verifica
-    // firma, sesión, rol y propietario completos.
+    // Contactos y listas mantienen sus preparaciones; ninguna confirmación sale del MCP.
     const contactos = tc ? crearContactos(tc, { ...identidad, rol, ahora }) : null;
     const listas = tl ? crearListas(tl, { ...identidad, rol, ahora }) : null;
     const ejecutar = (nombre: string, args: Record<string, unknown>) => {
-      const acto = nombre === "confirmar" ? actoDe(String(args.confirmacion_id ?? "")) ?? "" : "";
-      if (contactos && ACTOS_CONTACTOS.has(acto)) return contactos(nombre, args);
-      if (listas && ACTOS_LISTAS.has(acto)) return listas(nombre, args);
+      // La identidad OAuth y una frase escrita por el agente no acreditan una
+      // aprobación humana. La bandeja web confirma por su propia ruta interna.
+      if (nombre === "confirmar" || nombre === "confirmar_creacion_evento") {
+        throw new Rechazo("APROBACION_EN_FR8BID", "No se confirma desde MCP. Jose debe aprobar en Por aprobar en Fr8Bid; si la acción no está disponible allí, realízala en Fr8Bid.", 403);
+      }
       return escribir(nombre, args);
     };
     const modulos: [Record<string, { descripcion: string; schema: z.ZodObject<any> }>, (n: string, a: Record<string, unknown>) => Promise<Record<string, any>>][] = [];
