@@ -10,17 +10,12 @@ describe("skills del rol de Procurement", () => {
     const texto = leer("fr8bid-procurement");
     for (const s of ["fr8bid-insistir", "fr8bid-invitar-tanda", "fr8bid-whatsapp-pendientes", "fr8bid-avisos-no-adjudicacion", "fr8bid-verificar-adjudicacion", "fr8bid-rutina-diaria"])
       expect(texto, s).toContain(s);
-    expect(texto).toContain("frase_ok");
-    expect(texto).toMatch(/Nunca inventes, completes ni reutilices `frase_ok`/);
-    // El «sí» va después de la vista previa y vale solo para ella.
-    expect(texto).toMatch(/escrito después de esa vista previa/);
-    expect(texto).toMatch(/Un «sí» vale para la vista previa que se mostró, nunca para la siguiente/);
-    // Sin persona presente no se confirma, y la rutina corre como Operador (el servidor no detecta presencia).
-    expect(texto).toMatch(/sin una persona presente \(rutina programada\), no confirmas nada/);
-    expect(texto).toMatch(/Corre siempre con la cuenta del Operador \(agentes@heymarksman\.com\)/);
-    expect(texto).toMatch(/el servidor no sabe si hay una persona presente/);
-    // El borrador de evento se confirma con su propia herramienta.
-    expect(texto).toContain("`confirmar_creacion_evento(`");
+    // Desde el 11-dic el MCP no confirma: lo aprobable va a «Por aprobar» y lo demás se hace en Fr8Bid.
+    expect(texto).toMatch(/Nunca llames `confirmar` ni `confirmar_creacion_evento`/);
+    expect(texto).toContain("APROBACION_EN_FR8BID");
+    expect(texto).toMatch(/Prepara y deja en «Por aprobar»/);
+    expect(texto).toMatch(/Sin una persona presente \(rutina programada\) solo lees/);
+    expect(texto).toMatch(/Corre con la cuenta del Operador \(agentes@heymarksman\.com\)/);
     // El Operador no prepara lo que es del Administrador.
     expect(texto).toMatch(/«Revisado», la tanda de envío, el plazo y la reapertura son del Administrador/);
   });

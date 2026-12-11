@@ -810,7 +810,7 @@ export function crearEscrituras(t: Transporte, ctx: ContextoEscrituras) {
       }
       if (cabe) return { estado: "vista_previa", escrito: false, accion: act, evento: plan.evento, mesa_url: ligaMesa(plan.ev),
         partes: partes.map((x, i) => ({ parte: i + 1, de: partes.length, ...x })),
-        instruccion: `Nada se escribió. La selección no cabe en una sola confirmación: son ${partes.length} partes (cada carrier completo en una sola). Muestra cada parte completa y pide un «sí» explícito para cada una; confirma cada confirmacion_id por separado.` };
+        instruccion: `Nada se escribió. La selección no cabe en una sola confirmación: son ${partes.length} partes (cada carrier completo en una sola). Muestra cada parte completa y, si se pide la acción, deja cada parte en «Por aprobar» con solicitar_aprobacion por separado; el MCP no confirma.` };
       objetivo = objetivo / 2;
     }
   }
