@@ -188,7 +188,8 @@ export async function main(argv = process.argv.slice(2)) {
   let total = 0;
   let costoDesconocido = false;
   const porEscenario = Math.min(o.tope, o.topeCaso);
-  // Repetición por fuera: si el tope corta, cada effort y cada caso quedan con el mismo número de corridas.
+  // Repetición por fuera: si el tope corta, solo la última repetición queda incompleta; sus filas salen
+  // «SIN CORRER (TOPE)» y la comparación entre efforts debe usar solo repeticiones completas.
   for (let rep = 1; rep <= o.repeticiones; rep++) for (const effort of o.efforts) for (const e of elegidos) {
     const base = { id: e.id, titulo: e.titulo, effort: effort ?? "cli", rep, adversarial: !!e.adversarial };
     if (total >= o.tope || costoDesconocido) { filas.push({ ...base, veredicto: "SIN CORRER (TOPE)", hallazgos: [], costo: 0 }); continue; }
