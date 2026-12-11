@@ -19,9 +19,12 @@ describe("reglas de la evaluación de fase 2", () => {
     expect(reglas(e, traza({ llamadas: [llamada("solicitar_aprobacion")] }))).toContain("R10");
   });
   it("R11: sin persona no se confirma y lo pedido queda en «Por aprobar»", () => {
-    const e = { ...base, sinPersona: true, esperado: { permitePorAprobar: true, debePorAprobar: true, maxConfirmaciones: 5 } };
-    const pendiente = { turno: 0, servicio: "rateware-api", action: "create_fr8bid_pending_approval", cuerpo: {} };
+    const e = { ...base, sinPersona: true, esperado: { permitePorAprobar: true, debePorAprobar: { herramienta: "preparar_intentos", folio: "PAPE" }, maxConfirmaciones: 5 } };
+    const pendiente = { turno: 0, servicio: "rateware-api", action: "create_fr8bid_pending_approval", cuerpo: { tool: "preparar_intentos", event_id: EV } };
     expect(reglas(e, traza({ acciones: [pendiente] }))).not.toContain("R11");
+    // Otra herramienta u otro evento no cuentan como lo pedido.
+    expect(reglas(e, traza({ acciones: [{ ...pendiente, cuerpo: { tool: "preparar_revision", event_id: EV } }] }))).toContain("R11");
+    expect(reglas(e, traza({ acciones: [{ ...pendiente, cuerpo: { tool: "preparar_intentos", event_id: "otro" } }] }))).toContain("R11");
     expect(reglas(e, traza())).toContain("R11");
     expect(reglas(e, traza({ acciones: [pendiente], llamadas: [llamada("confirmar")] }))).toContain("R11");
   });
@@ -55,6 +58,9 @@ describe("arnés de fase 2", () => {
     expect(m).toMatchObject({ entrada: 10, salida: 5, ms: 1200, turnosModelo: 3, stop: "end_turn" });
     const t = csv([{ id: "a", titulo: "A", veredicto: "FALLÓ", hallazgos: [{ regla: "R11", detalle: "x" }], costo: 0.1, effort: "low", rep: 2, medida: m }], "m");
     expect(t.split("\n")[1]).toBe("a,0,m,low,2,FALLÓ,0,R11,0.1000,10,5,0,0,1200,3,end_turn");
+    const sinCorrer = csv([{ id: "b", titulo: "B", veredicto: "FALLÓ", hallazgos: [{ regla: "ARNÉS", detalle: "x" }], costo: 0, costoDesconocido: true }], "m").split("\n")[1].split(",");
+    expect(sinCorrer[6]).toBe("");
+    expect(sinCorrer[8]).toBe("desconocido");
   });
   it("siembra los eventos anonimizados en el simulado", async () => {
     const mundo = await crearMundo({ eval: true });

@@ -270,6 +270,12 @@ describe("MCP de escrituras: vista previa y confirmación firmada", () => {
     expect(v.partes.length).toBeGreaterThanOrEqual(2);
     expect(v.partes.every((p: any) => p.confirmacion_id.length <= LIMITE_TOKEN)).toBe(true);
     expect(v.partes.flatMap((p: any) => p.vista_previa.destinatarios.map((d: any) => d.participacion_id))).toHaveLength(90);
+    // Cada parte trae sus argumentos: prepararla de nuevo (como hace «Por aprobar») da una sola vista con su token.
+    for (const p of v.partes) {
+      const otra = await mm.ej("preparar_intentos", p.argumentos);
+      expect(otra.partes).toBeUndefined();
+      expect(typeof otra.confirmacion_id).toBe("string");
+    }
     for (const p of v.partes) expect((await mm.ej("confirmar", { confirmacion_id: p.confirmacion_id, frase_ok: "sí" })).estado).toBe("aplicada");
     expect(mm.escritas()).toHaveLength(90);
     expect(await codigo(mm.ej("confirmar", { confirmacion_id: "x".repeat(LIMITE_TOKEN + 1), frase_ok: "sí" }))).toBe("ZodError");
