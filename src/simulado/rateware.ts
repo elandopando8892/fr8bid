@@ -398,12 +398,12 @@ export class RatewareSimulado {
         if (previa) return ok({ approval: { ...previa }, already: true });
         const fila = { id: `aprob-${this.porAprobar.length + 1}`, rfx_event_id: event.id, tool: body.tool, args: body.args, reason: body.reason, request_key: body.request_key,
           preview: body.preview ?? null, preview_hash: body.preview_hash ?? null, client: body.client ?? null, status: "pending",
-          requested_by_email: u.email, created_at: this.ahora(), expires_at: new Date(Date.parse(this.ahora()) + 72 * 3600_000).toISOString() };
+          requested_by_email: u.email, requested_by: u.email, version: 1, event_name: event.name, event_rfx_id: event.rfx_id, created_at: this.ahora(), expires_at: new Date(Date.parse(this.ahora()) + 72 * 3600_000).toISOString() };
         this.porAprobar.push(fila);
         return ok({ approval: { ...fila }, already: false });
       }
       case "list_fr8bid_pending_approvals":
-        return ok({ rows: this.porAprobar.filter((x) => this.events.some((e) => e.id === x.rfx_event_id && e.owner_email === u.ownerEmail)).map((x) => ({ ...x })) });
+        return ok({ approvals: this.porAprobar.filter((x) => this.events.some((e) => e.id === x.rfx_event_id && e.owner_email === u.ownerEmail)).map((x) => ({ ...x })), has_more: false });
       case "list_rfx_reply_readings": {
         const event = this.evento(u, body.event_id);
         const filas = this.lecturasIA.filter((l) => l.rfx_event_id === event.id).sort((a, b) => String(b.received_at).localeCompare(String(a.received_at)));
