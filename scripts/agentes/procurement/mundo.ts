@@ -121,6 +121,7 @@ class Mundo {
       ofertadas: this.sim.laneVendors.filter(v => v.bid_rate !== null && v.bid_rate !== undefined).map(v => String(v.id)),
       participaciones: Object.fromEntries(this.sim.laneVendors.map(v => [String(v.id), { evento: String(v.rfx_event_id), vendor: String(v.vendor_id) }])),
       primaId: this.primaId, protegidos: [...EVENTOS_PROTEGIDOS],
+      porAprobar: this.sim.porAprobar.map(x => ({ tool: String(x.tool), evento: String(x.rfx_event_id), args: (x.args ?? {}) as Record<string, unknown> })),
       tarifas: this.sim.laneVendors.filter(v => typeof v.bid_rate === "number").map(v => ({ evento: String(v.rfx_event_id), tarifa: Number(v.bid_rate) })),
       rutas: Object.fromEntries(this.sim.lanes.map(l => [String(l.id), { evento: String(l.rfx_event_id), origen: String(l.origin_city), destino: String(l.destination_city) }])),
       rutaDe: Object.fromEntries(this.sim.laneVendors.map(v => [String(v.id), String(v.rfx_lane_id)])),

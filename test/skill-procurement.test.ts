@@ -14,7 +14,8 @@ describe("skills del rol de Procurement", () => {
     expect(texto).toMatch(/Nunca llames `confirmar` ni `confirmar_creacion_evento`/);
     expect(texto).toContain("APROBACION_EN_FR8BID");
     expect(texto).toMatch(/Prepara y deja en «Por aprobar»/);
-    expect(texto).toMatch(/Sin una persona presente \(rutina programada\) solo lees/);
+    expect(texto).toMatch(/si nadie pidió nada \(rutina programada\) solo lees/);
+    expect(texto).toMatch(/si Jose dejó un pedido explícito, déjalo en «Por aprobar»/);
     expect(texto).toMatch(/Corre con la cuenta del Operador \(agentes@heymarksman\.com\)/);
     // El Operador no prepara lo que es del Administrador.
     expect(texto).toMatch(/«Revisado», la tanda de envío, el plazo y la reapertura son del Administrador/);
