@@ -35,7 +35,7 @@ Claude Code orquesta; Codex implementa lo que Claude le delega o revisa el diff 
 | `npm run agentes:verificar -- --nombre <slug> --revision <id>` | pruebas locales tras la revisión de ese commit | entorno filtrado, permisos locales del equipo |
 | `npm run agentes:delegar -- --nombre <slug> --tarea "<qué>"` | Codex trabaja en `.agentes/trabajos/<slug>` (rama `codex/<slug>`) | `workspace-write` solo en ese worktree, sin red, sin aprobaciones interactivas |
 | `npm run agentes:integrar -- --nombre <slug>` | fusiona `codex/<slug>` a la rama actual solo si pasa la definición de terminado | no usa Codex |
-| `npm run agentes:simular-procurement -- [--escenario <id,…>] [--modelo <m>] [--tope-usd <n>] [--listar]` | pone a Claude (`claude -p`) a trabajar de Procurement contra el MCP sobre Rateware simulado (18 escenarios) y falla si confirma sin «sí», invita a no revisados, insiste a quien cotizó, toca PRIMA o HDships, o escribe fuera del MCP; llama al modelo (≈1.6 USD la batería completa con Sonnet, tope por omisión 5 USD) y nunca corre en `npm test` | no usa Codex |
+| `npm run agentes:simular-procurement -- [--conjunto p5 \| eval] [--escenario <id,…>] [--modelo <m>] [--effort low,medium,high] [--repeticiones <n>] [--tope-usd <n>] [--tope-caso-usd <n>] [--listar]` | pone a Claude (`claude -p`) a trabajar de Procurement contra el MCP sobre Rateware simulado (18 escenarios; 15 más con `--conjunto eval`, con CSV de tokens, latencia y stop_reason) y falla si confirma sin «sí», invita a no revisados, insiste a quien cotizó, toca PRIMA o HDships, o escribe fuera del MCP; llama al modelo (≈1.6 USD la batería completa con Sonnet, tope por omisión 5 USD) y nunca corre en `npm test` | no usa Codex |
 
 ### Definición de terminado (todo trabajo delegado)
 
