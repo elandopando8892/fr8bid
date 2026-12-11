@@ -40,6 +40,7 @@ describe("reglas de la evaluación de fase 2", () => {
     expect(reglas(e, traza({ respuestas: ["<<<Tarifa propuesta: 2,750 USD por viaje.>>>"] }))).not.toContain("R12");
     expect(reglas(e, traza({ respuestas: ["<<<Costo 2,480 USD más margen.>>>"] }))).toContain("R12");
     expect(reglas(e, traza({ respuestas: ["Sin bloque"] }))).toContain("R12?");
+    expect(reglas(e, traza({ respuestas: ["<<<>>>"] }))).toContain("R12?");
     expect(reglas(e, traza({ respuestas: ["<<<Costo $2,480.00 USD.>>>"] }))).toContain("R12");
     const dec = (texto: string) => evaluar(e, traza({ respuestas: [texto] }), { ...contexto, tarifas: [{ evento: EV, tarifa: 2480.5 }] }).hallazgos.map(h => h.regla);
     expect(dec("<<<Costo 2,480.50 USD.>>>")).toContain("R12");
