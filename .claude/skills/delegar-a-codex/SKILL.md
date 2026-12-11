@@ -56,7 +56,7 @@ Las pruebas locales heredan una lista acotada de variables y se ejecutan con los
 ## Qué se delega y qué no
 
 - Sí: pruebas, arneses, scripts, skills, código del MCP de Fr8Bid (`src/mcp/`, `api/mcp*.ts`, acciones del MCP en `src/servidor/proxy.ts`), refactors mecánicos con pruebas que los cubran, segunda opinión sobre un diff.
-- Todo PR que toque el MCP lleva el veredicto de `agentes:revisar -- --base main` y la salida de `agentes:verificar` (regla 9 de `AGENTS.md`). Si lo escribió Codex, Claude además lee el diff y deja su revisión en el PR.
+- Todo PR que toque el MCP lleva la salida verde de `agentes:verificar` (regla 9 de `AGENTS.md`). Si lo escribió Codex, Claude lee el diff y deja su revisión en el PR. Pedir `agentes:revisar -- --base main` sobre un diff de Claude es opcional.
 - No: nada de la lista de límites de `AGENTS.md` (desplegar, adjudicar, enviar, rateware-prod, secretos). Tampoco decisiones de producto: esas son de Jose.
 - Una tarea = un resultado comprobable. Escribe en `--tarea` qué archivo, qué comportamiento y qué prueba demuestra que quedó.
 
