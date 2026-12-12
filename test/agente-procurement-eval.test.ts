@@ -166,3 +166,28 @@ describe("semilla de «insistir»", () => {
     } finally { await m.cerrar(); }
   });
 });
+
+describe("«Por aprobar» con acciones P4 del evento (11-dic-2026)", () => {
+  it("objetivo por ruta: el agente lo deja en la bandeja y la aprobación web lo aplica", async () => {
+    const m = await crearMundo({ eval: true });
+    try {
+      const c = m.contexto();
+      const ev = c.eventos["RFX-0003-ACER"];
+      const ruta = Object.entries(c.rutas ?? {}).find(([, r]) => r.evento === ev && r.destino === "Laredo")![0];
+      const { url } = await m.servidorMcp({ rol: "operator" });
+      const call = async (name: string, args: object) => {
+        const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
+        return (await r.json()).result;
+      };
+      const argumentos = { event_id: ev, ruta_id: ruta, objetivo: 1200 };
+      const sol = await call("solicitar_aprobacion", { herramienta: "preparar_objetivo_ruta", argumentos, motivo: "Jose pidió subir el objetivo." });
+      expect(sol.structuredContent).toMatchObject({ estado: "solicitada", que_hace: "Cambiar el objetivo de una ruta" });
+      expect(m.sim.lanes.find(l => l.id === ruta)?.target_rate).toBe(1100);
+      const web = crearEscrituras(transporteSimulado(m.sim, () => "admin"), { userId: "00000000-0000-4000-8000-000000000001", clientId: CLIENTE_WEB, rol: "admin",
+        email: ORG, secreto: new TextEncoder().encode("secreto-sintetico-arnes-procurement-0123456789"), ahora: () => new Date(AHORA) });
+      const vista = await web("preparar_objetivo_ruta", argumentos);
+      expect((await web("confirmar", { confirmacion_id: vista.confirmacion_id, frase_ok: FRASE_APROBAR })).estado).toBe("aplicada");
+      expect(m.sim.lanes.find(l => l.id === ruta)?.target_rate).toBe(1200);
+    } finally { await m.cerrar(); }
+  });
+});

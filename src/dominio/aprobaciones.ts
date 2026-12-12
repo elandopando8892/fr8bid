@@ -7,7 +7,9 @@
 
 export const HERRAMIENTAS_APROBABLES = [
   "preparar_intentos", "preparar_ya_respondio", "preparar_captura", "preparar_revision",
-  "preparar_invitacion", "preparar_cambio_evento", "preparar_reapertura_evento", "preparar_whatsapp_intento"
+  "preparar_invitacion", "preparar_cambio_evento", "preparar_reapertura_evento", "preparar_whatsapp_intento",
+  // P4 del evento (11-dic-2026): el MCP ya no confirma, así que vuelven al chat por la bandeja (rateware#por-aprobar-p4).
+  "preparar_publicacion", "preparar_modelos_aceptados", "preparar_objetivo_ruta", "preparar_archivar"
 ] as const;
 export type HerramientaAprobable = typeof HERRAMIENTAS_APROBABLES[number];
 export const esAprobable = (x: unknown): x is HerramientaAprobable =>
@@ -31,7 +33,11 @@ export const QUE_HACE: Record<HerramientaAprobable, string> = {
   preparar_invitacion: "Invitar por tandas",
   preparar_cambio_evento: "Extender el plazo",
   preparar_reapertura_evento: "Reabrir el evento",
-  preparar_whatsapp_intento: "Mandar un WhatsApp con la plantilla aprobada"
+  preparar_whatsapp_intento: "Mandar un WhatsApp con la plantilla aprobada",
+  preparar_publicacion: "Publicar el borrador del evento",
+  preparar_modelos_aceptados: "Cambiar los modelos comerciales aceptados",
+  preparar_objetivo_ruta: "Cambiar el objetivo de una ruta",
+  preparar_archivar: "Archivar el evento"
 };
 
 export const ETIQUETA_ESTADO: Record<EstadoSolicitud, string> = {
